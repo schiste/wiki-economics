@@ -2454,6 +2454,22 @@ pub fn month_partition_dir(root: &Path, year: i32, year_month: &str) -> PathBuf 
         .join(format!("year_month={year_month}"))
 }
 
+/// List just the direct children used for a single artifact inventory.
+/// A partial directory listing must never be treated as a complete snapshot.
+pub(crate) fn paths_with_extension(root: &Path, extension: &str) -> Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(root).with_context(|| format!("opening {}", root.display()))? {
+        let path = entry
+            .with_context(|| format!("listing {}", root.display()))?
+            .path();
+        if path.extension().is_some_and(|ext| ext == extension) {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    Ok(paths)
+}
+
 pub fn collect_parquet_files(root: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     collect_parquet_files_recursive(root, &mut files)?;
@@ -2755,6 +2771,22 @@ mod tests {
         let mut value: Value = serde_json::from_slice(original)?;
         mutate(&mut value);
         fs::write(marker, serde_json::to_vec(&value)?)?;
+        Ok(())
+    }
+
+    #[test]
+    fn artifact_inventory_is_flat_sorted_and_reports_missing_roots() -> Result<()> {
+        let directory = TestDir::new()?;
+        let root = directory.path();
+        fs::create_dir(root.join("nested"))?;
+        for name in ["z.parquet", "a.parquet", "nested/b.parquet", "a.bz2"] {
+            fs::write(root.join(name), b"")?;
+        }
+        assert_eq!(
+            paths_with_extension(root, "parquet")?,
+            [root.join("a.parquet"), root.join("z.parquet")]
+        );
+        assert!(paths_with_extension(&root.join("missing"), "bz2").is_err());
         Ok(())
     }
 

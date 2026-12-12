@@ -2338,6 +2338,23 @@ fn is_ip_block_target(target: &str) -> bool {
     address.parse::<std::net::IpAddr>().is_ok()
 }
 
+fn serialized_block_duration(params: &str) -> Option<&str> {
+    static NAMED_DURATION: OnceLock<Regex> = OnceLock::new();
+    let named = NAMED_DURATION.get_or_init(|| {
+        Regex::new(r#"5::duration\";s:\d+:\"([^\"]*)\""#)
+            .expect("block duration expression is valid")
+    });
+    static LEGACY_DURATION: OnceLock<Regex> = OnceLock::new();
+    let legacy = LEGACY_DURATION.get_or_init(|| {
+        Regex::new(r#"i:0;s:\d+:\"([^\"]*)\""#).expect("legacy block duration expression is valid")
+    });
+    named
+        .captures(params)
+        .or_else(|| legacy.captures(params))
+        .and_then(|capture| capture.get(1))
+        .map(|capture| capture.as_str())
+}
+
 fn classify_block_duration(params: Option<&str>) -> AccountBlockState {
     let Some(params) = params.map(str::trim) else {
         return AccountBlockState::Indefinite;
@@ -2348,21 +2365,7 @@ fn classify_block_duration(params: Option<&str>) -> AccountBlockState {
         return AccountBlockState::Indefinite;
     }
 
-    static NAMED_DURATION: OnceLock<Regex> = OnceLock::new();
-    let named = NAMED_DURATION.get_or_init(|| {
-        Regex::new(r#"5::duration\";s:\d+:\"([^\"]*)\""#)
-            .expect("block duration expression is valid")
-    });
-    static LEGACY_DURATION: OnceLock<Regex> = OnceLock::new();
-    let legacy = LEGACY_DURATION.get_or_init(|| {
-        Regex::new(r#"i:0;s:\d+:\"([^\"]*)\""#).expect("legacy block duration expression is valid")
-    });
-    if let Some(duration) = named
-        .captures(params)
-        .or_else(|| legacy.captures(params))
-        .and_then(|capture| capture.get(1))
-        .map(|capture| capture.as_str())
-    {
+    if let Some(duration) = serialized_block_duration(params) {
         return if is_indefinite_duration(duration) {
             AccountBlockState::Indefinite
         } else {
@@ -2398,20 +2401,8 @@ fn normalized_block_duration(params: Option<&str>) -> Option<String> {
     if params.is_empty() {
         return None;
     }
-    static NAMED_DURATION: OnceLock<Regex> = OnceLock::new();
-    let named = NAMED_DURATION.get_or_init(|| {
-        Regex::new(r#"5::duration\";s:\d+:\"([^\"]*)\""#)
-            .expect("block duration expression is valid")
-    });
-    static LEGACY_DURATION: OnceLock<Regex> = OnceLock::new();
-    let legacy = LEGACY_DURATION.get_or_init(|| {
-        Regex::new(r#"i:0;s:\d+:\"([^\"]*)\""#).expect("legacy block duration expression is valid")
-    });
-    if let Some(value) = named
-        .captures(params)
-        .or_else(|| legacy.captures(params))
-        .and_then(|capture| capture.get(1))
-        .map(|capture| capture.as_str().trim())
+    if let Some(value) = serialized_block_duration(params)
+        .map(str::trim)
         .filter(|value| !value.is_empty())
     {
         return Some(value.to_string());
@@ -3590,12 +3581,14 @@ fn refresh_patrol_dashboard_artifacts(
     output_dir: &Path,
     _wiki_output: Option<&Path>,
 ) -> Result<()> {
-    let mut metric_files: Vec<PathBuf> = fs::read_dir(output_dir)?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().map(|ty| ty.is_dir()).unwrap_or(false))
-        .map(|entry| entry.path().join("patrol.parquet"))
-        .filter(|path| path.exists())
-        .collect();
+    let mut metric_files = Vec::new();
+    for entry in fs::read_dir(output_dir)? {
+        let entry = entry?;
+        let path = entry.path().join("patrol.parquet");
+        if entry.file_type()?.is_dir() && path.try_exists()? {
+            metric_files.push(path);
+        }
+    }
     if metric_files.is_empty() {
         return Ok(());
     }

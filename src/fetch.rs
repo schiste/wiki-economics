@@ -1763,18 +1763,16 @@ fn adopt_source_download(
 ) -> Result<PathBuf> {
     let current = source_download_temp_path(staging_dir, source_id, run_id);
     let prefix = format!(".{source_id}.");
-    let mut recoverable = fs::read_dir(staging_dir)?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| {
-                    name.starts_with(&prefix) && name.ends_with(SOURCE_WINDOW_DOWNLOAD_SUFFIX)
-                })
-        })
-        .collect::<Vec<_>>();
+    let mut recoverable = Vec::new();
+    for entry in fs::read_dir(staging_dir)? {
+        let entry = entry?;
+        if entry.file_name().to_str().is_some_and(|name| {
+            name.starts_with(&prefix) && name.ends_with(SOURCE_WINDOW_DOWNLOAD_SUFFIX)
+        }) && entry.file_type()?.is_file()
+        {
+            recoverable.push(entry.path());
+        }
+    }
     if final_path.exists() {
         recoverable.push(final_path.to_path_buf());
     }

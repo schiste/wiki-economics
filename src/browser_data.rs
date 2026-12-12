@@ -202,12 +202,7 @@ fn build_index_with_previous(
         if !metric_root.is_dir() {
             continue;
         }
-        let mut shards = fs::read_dir(&metric_root)?
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("parquet"))
-            .collect::<Vec<_>>();
-        shards.sort();
-        for source in shards {
+        for source in crate::storage::paths_with_extension(&metric_root, "parquet")? {
             let shard = source
                 .file_stem()
                 .and_then(|value| value.to_str())

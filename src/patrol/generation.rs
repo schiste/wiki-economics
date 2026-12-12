@@ -621,8 +621,8 @@ pub(super) fn tracked_inputs(
     )])
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn load_indefinitely_blocked_accounts(
+#[cfg(test)]
+pub(super) fn load_indefinitely_blocked_accounts(
     data_dir: &Path,
     wiki: &str,
     snapshot: &str,

@@ -222,11 +222,7 @@ fn benchmark_iteration(
 
 fn collect_output_summaries(output_dir: &Path, wiki: &str) -> Result<Vec<OutputSummary>> {
     let wiki_dir = output_dir.join(wiki);
-    let mut paths: Vec<PathBuf> = fs::read_dir(&wiki_dir)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.extension().is_some_and(|ext| ext == "parquet"))
-        .collect();
-    paths.sort();
+    let paths = crate::storage::paths_with_extension(&wiki_dir, "parquet")?;
 
     let mut outputs = Vec::new();
     for path in paths {

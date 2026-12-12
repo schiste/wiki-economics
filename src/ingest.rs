@@ -731,15 +731,11 @@ fn ingest_wiki_for_snapshot(
             return storage::snapshot_fragment_files(data_dir, wiki, version, layer);
         }
     }
-    let mut src_files: Vec<PathBuf> = if raw_dir.exists() {
-        fs::read_dir(&raw_dir)?
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.extension().is_some_and(|ext| ext == "bz2"))
-            .collect()
+    let src_files = if raw_dir.try_exists()? {
+        storage::paths_with_extension(&raw_dir, "bz2")?
     } else {
         Vec::new()
     };
-    src_files.sort();
 
     let (snapshot_version, src_files) = match requested_snapshot {
         Some(version) => {

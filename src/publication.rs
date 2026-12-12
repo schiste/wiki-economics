@@ -6728,15 +6728,12 @@ fn validate_artifact_inventory(
         candidate_names == expected,
         "publication candidate artifact set is incomplete or stale"
     );
-    let actual_parquets: BTreeSet<_> = fs::read_dir(output_dir)?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| {
-            entry
-                .path()
-                .extension()
-                .is_some_and(|extension| extension == "parquet")
+    let actual_parquets: BTreeSet<_> = storage::paths_with_extension(output_dir, "parquet")?
+        .into_iter()
+        .filter_map(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
         })
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     let expected_parquets: BTreeSet<_> = METRICS
         .iter()
