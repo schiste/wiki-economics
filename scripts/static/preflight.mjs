@@ -16,9 +16,22 @@ if (process.argv.includes("--probe") && !inventoryDropsErrors("entries.filter_ma
   throw new Error("Missed discarded inventory error");
 }
 
+function boundedValidation(source) {
+  return /cache\.truncate\(MAX_VALIDATED_GENERATIONS\)/.test(source);
+}
+function exclusiveStaging(source) {
+  return /File::create_new\(&temporary\)/.test(source);
+}
+if (process.argv.includes("--probe") &&
+    (boundedValidation("cache.push_front(item);") || exclusiveStaging("File::create(&temporary)"))) {
+  throw new Error("Missed unbounded cache or shared staging file");
+}
+
 const rustFiles = globSync("src/**/*.rs");
 for (const path of rustFiles) {
   const source = readFileSync(path, "utf8");
+  if (path === "src/storage.rs" && !boundedValidation(source)) fail(path, "Bound retained generation manifests");
+  if (path === "src/atomic_json.rs" && !exclusiveStaging(source)) fail(path, "Create report staging files exclusively");
   if (inventoryDropsErrors(source)) fail(path, "Propagate directory entry errors");
   if (path === "src/patrol.rs" && (source.match(/static NAMED_DURATION:/g) ?? []).length > 1) {
     fail(path, "Share serialized duration matching between patrol readers");

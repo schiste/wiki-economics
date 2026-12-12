@@ -4,7 +4,7 @@ use polars::prelude::{DataFrame, ParallelStrategy, ParquetReader, SerReader};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -29,9 +29,9 @@ const DIRECT_METRIC_INPUT_MANIFEST_SCHEMA_VERSION: u64 = 2;
 const COMPACTED_METRIC_INPUT_MANIFEST_SCHEMA_VERSION: u64 = 3;
 static GENERATION_MANIFEST_TEMP_NONCE: AtomicU64 = AtomicU64::new(0);
 static GENERATION_COPY_TEMP_NONCE: AtomicU64 = AtomicU64::new(0);
-static GENERATION_VALIDATION_CACHE: OnceLock<
-    Mutex<BTreeMap<GenerationValidationKey, GenerationManifest>>,
-> = OnceLock::new();
+const MAX_VALIDATED_GENERATIONS: usize = 16;
+type ValidatedGenerations = VecDeque<(GenerationValidationKey, GenerationManifest)>;
+static GENERATION_VALIDATION_CACHE: OnceLock<Mutex<ValidatedGenerations>> = OnceLock::new();
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct GenerationValidationKey {
@@ -690,9 +690,8 @@ fn validate_generation_manifest_structure(
     Ok(())
 }
 
-fn generation_validation_cache()
--> &'static Mutex<BTreeMap<GenerationValidationKey, GenerationManifest>> {
-    GENERATION_VALIDATION_CACHE.get_or_init(|| Mutex::new(BTreeMap::new()))
+fn generation_validation_cache() -> &'static Mutex<ValidatedGenerations> {
+    GENERATION_VALIDATION_CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
 /// Authenticate the compact generation manifest through the ingest receipt.
@@ -731,20 +730,6 @@ fn read_receipted_generation_manifest(
     {
         return Ok(None);
     }
-    let key = GenerationValidationKey {
-        data_dir: data_dir.to_path_buf(),
-        wiki: wiki.to_string(),
-        snapshot_version: snapshot_version.to_string(),
-        manifest_fingerprint: manifest_identity.sha256.clone(),
-    };
-    if let Some(manifest) = generation_validation_cache()
-        .lock()
-        .expect("generation validation cache lock poisoned")
-        .get(&key)
-        .cloned()
-    {
-        return Ok(Some(manifest));
-    }
     let Some(plan_identity) = receipt
         .inputs
         .iter()
@@ -762,6 +747,21 @@ fn read_receipted_generation_manifest(
     {
         return Ok(None);
     }
+    let key = GenerationValidationKey {
+        data_dir: data_dir.to_path_buf(),
+        wiki: wiki.to_string(),
+        snapshot_version: snapshot_version.to_string(),
+        manifest_fingerprint: manifest_identity.sha256.clone(),
+    };
+    {
+        let mut cache = generation_validation_cache()
+            .lock()
+            .expect("generation validation cache lock poisoned");
+        if let Some(index) = cache.iter().position(|(existing, _)| existing == &key) {
+            cache.make_contiguous()[..=index].rotate_right(1);
+            return Ok(Some(cache[0].1.clone()));
+        }
+    }
     let manifest_bytes = fs::read(&manifest_path).with_context(|| {
         format!(
             "failed to read receipted generation manifest {}",
@@ -776,10 +776,12 @@ fn read_receipted_generation_manifest(
             )
         })?;
     validate_generation_manifest_structure(data_dir, wiki, snapshot_version, &manifest)?;
-    generation_validation_cache()
+    let mut cache = generation_validation_cache()
         .lock()
-        .expect("generation validation cache lock poisoned")
-        .insert(key, manifest.clone());
+        .expect("generation validation cache lock poisoned");
+    cache.retain(|(existing, _)| existing != &key);
+    cache.push_front((key, manifest.clone()));
+    cache.truncate(MAX_VALIDATED_GENERATIONS);
     Ok(Some(manifest))
 }
 
@@ -2459,9 +2461,7 @@ pub fn month_partition_dir(root: &Path, year: i32, year_month: &str) -> PathBuf 
 pub(crate) fn paths_with_extension(root: &Path, extension: &str) -> Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     for entry in fs::read_dir(root).with_context(|| format!("opening {}", root.display()))? {
-        let path = entry
-            .with_context(|| format!("listing {}", root.display()))?
-            .path();
+        let path = entry.context("listing inventory directory")?.path();
         if path.extension().is_some_and(|ext| ext == extension) {
             paths.push(path);
         }
@@ -3199,6 +3199,8 @@ mod tests {
         assert!(read_receipted_generation_manifest(data.path(), wiki, snapshot)?.is_none());
 
         record("snapshot-plan", "generation-manifest")?;
+        assert!(read_receipted_generation_manifest(data.path(), wiki, snapshot)?.is_some());
+        assert!(read_receipted_generation_manifest(data.path(), wiki, snapshot)?.is_some());
         let plan_bytes = fs::read(&plan_path)?;
         let mut reformatted_plan = plan_bytes.clone();
         reformatted_plan.push(b'\n');
@@ -3207,6 +3209,10 @@ mod tests {
         fs::write(&plan_path, &plan_bytes)?;
 
         record("snapshot-plan", "generation-manifest")?;
+        generation_validation_cache()
+            .lock()
+            .expect("fixture cache")
+            .retain(|(key, _)| key.data_dir != data.path());
         let mut unreadable_permissions = fs::metadata(&manifest_path)?.permissions();
         unreadable_permissions.set_mode(0o000);
         fs::set_permissions(&manifest_path, unreadable_permissions)?;

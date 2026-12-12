@@ -28,3 +28,12 @@ Run `node scripts/static/preflight.mjs --probe` from the repository root before 
 | 6. Payloads | Inspect full row materialization, browser metadata scans and artifact selection. | Preserve raw downloads and full source reads needed for calculations. | Select only required shards and keep payloads separate from metadata. | Reject payload scans and intermediate table copies. |
 | 10. CPU | Inspect repeated membership scans, sorting, synchronous file reads and repeated DOM updates. | Keep simple leaf rendering and startup-only work. | Use sets and indexed metadata, avoid repeated copies and batch costly work. | Reject known nested scans and synchronous metric reads. |
 | 15. Caches | Test oversized writes, repeated evictions, version changes, account switches, logout and failed fills. | Preserve immutable public data keyed by content. | Bound retention, share reads, purge private state and refresh index metadata. | Check storage adapters, atomic cache writes and logout cleanup. Test two tabs against one byte budget. |
+
+## Running the checks
+
+Run `node scripts/static/preflight.mjs --probe` from the repository root before tests.
+For the full source checks, run `npm ci`, then `npm ci --prefix scripts/static --ignore-scripts`
+and `scripts/static/check.sh`. The latter runs jscpd on production sources with
+a 60-token minimum and a 2% ceiling, then Knip, Stylelint and the two-tab cache test.
+CI runs Gitleaks with redaction on a clean checkout before dependency installation.
+Review individual fixture fingerprints when line numbers change. Keep new matches visible.

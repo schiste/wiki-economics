@@ -1,8 +1,7 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Component, Path};
 
 const CONTRACT_JSON: &str = include_str!("../config/determinism-contract.json");
@@ -147,7 +146,7 @@ pub(crate) fn qualify_concurrency(
         aggregate_sha256,
         artifacts: baseline,
     };
-    write_atomic_json(report_path, &report)?;
+    crate::atomic_json::write(report_path, &report)?;
     Ok(report)
 }
 
@@ -228,33 +227,6 @@ pub(crate) fn aggregate_digest(artifacts: &[ArtifactDigest]) -> String {
         digest.update(b"\n");
     }
     hex::encode(digest.finalize())
-}
-
-fn write_atomic_json(path: &Path, report: &ConcurrencyQualificationReport) -> Result<()> {
-    let parent = path
-        .parent()
-        .context("qualification report has no parent")?;
-    fs::create_dir_all(parent)?;
-    let temporary = parent.join(format!(
-        ".{}.{}.tmp",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .context("qualification report has no valid filename")?,
-        std::process::id()
-    ));
-    let result = (|| -> Result<()> {
-        let mut file = File::create(&temporary)?;
-        serde_json::to_writer_pretty(&mut file, report)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
 }
 
 #[cfg(test)]

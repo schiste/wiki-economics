@@ -1,0 +1,8 @@
+# Synthetic values in admin test fixtures
+site/admin-auth.test.cjs:generic-api-key:49
+site/admin-server.test.cjs:generic-api-key:27
+# Vendored object-store documentation examples and test vectors
+vendor/object-store/src/gcp/client.rs:curl-auth-header:309
+vendor/object-store/src/aws/mod.rs:generic-api-key:818
+vendor/object-store/src/aws/credential.rs:generic-api-key:1094
+vendor/object-store/src/aws/builder.rs:aws-access-token:822

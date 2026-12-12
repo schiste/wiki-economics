@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use serde::Serialize;
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -204,7 +203,7 @@ pub fn run(options: CapacityBenchmarkOptions<'_>) -> Result<CapacityBenchmarkRep
         output_sha256,
         aggregation,
     };
-    atomic_write_json(options.report_path, &report)?;
+    crate::atomic_json::write(options.report_path, &report)?;
 
     anyhow::ensure!(
         report.storage_gate_passed,
@@ -333,37 +332,6 @@ fn directory_bytes(path: &Path) -> Result<u64> {
     Ok(total)
 }
 
-fn atomic_write_json(path: &Path, report: &CapacityBenchmarkReport) -> Result<()> {
-    let parent = path
-        .parent()
-        .context("capacity report path has no parent")?;
-    fs::create_dir_all(parent)?;
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let temporary = parent.join(format!(
-        ".{}.{}-{nonce}.tmp",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .context("capacity report has no valid filename")?,
-        std::process::id()
-    ));
-    let result = (|| -> Result<()> {
-        let mut file = File::create(&temporary)?;
-        serde_json::to_writer_pretty(&mut file, report)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,7 +363,8 @@ mod tests {
                 "page_title" => vec!["Capacity"; rows],
             )
             .expect("capacity fixture frame");
-            ParquetWriter::new(File::create(directory.join("part.parquet"))?).finish(&mut frame)?;
+            ParquetWriter::new(fs::File::create(directory.join("part.parquet"))?)
+                .finish(&mut frame)?;
         }
         storage::write_test_generation_manifest_from_files(data_dir, wiki, snapshot_version)?;
         storage::publish_test_snapshot_pointer(data_dir, wiki, snapshot_version)?;
@@ -529,7 +498,7 @@ mod tests {
 
         let blocked_report = reports.path().join("blocked.json");
         fs::create_dir(&blocked_report)?;
-        assert!(atomic_write_json(&blocked_report, &report).is_err());
+        assert!(crate::atomic_json::write(&blocked_report, &report).is_err());
         assert!(fs::read_dir(reports.path())?.all(|entry| {
             !entry
                 .expect("report directory entry")

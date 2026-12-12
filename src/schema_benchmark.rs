@@ -2,7 +2,6 @@ use anyhow::{Context, Result, ensure};
 use polars::prelude::*;
 use serde::Serialize;
 use std::fs::{self, File};
-use std::io::Write;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -209,33 +208,6 @@ fn benchmark_wiki(data_dir: &Path, scratch: &Path, wiki: &str) -> Result<WikiSch
     })
 }
 
-fn atomic_json(path: &Path, report: &SchemaBenchmarkReport) -> Result<()> {
-    let parent = path
-        .parent()
-        .context("schema benchmark report has no parent")?;
-    fs::create_dir_all(parent)?;
-    let temporary = parent.join(format!(
-        ".{}.{}.tmp",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .context("schema benchmark report has no valid filename")?,
-        std::process::id()
-    ));
-    let result = (|| -> Result<()> {
-        let mut file = File::create(&temporary)?;
-        serde_json::to_writer_pretty(&mut file, report)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
-}
-
 pub(crate) fn run(
     data_dir: &Path,
     scratch_root: &Path,
@@ -277,7 +249,7 @@ pub(crate) fn run(
             .or_else(|| std::env::var("WIKI_ECON_RUN_ID").ok()),
         wikis: reports,
     };
-    atomic_json(report_path, &report)?;
+    crate::atomic_json::write(report_path, &report)?;
     Ok(report)
 }
 
@@ -495,7 +467,7 @@ mod tests {
         };
         let blocked = root.path().join("blocked-report");
         fs::create_dir(&blocked)?;
-        assert!(atomic_json(&blocked, &report).is_err());
+        assert!(crate::atomic_json::write(&blocked, &report).is_err());
         assert!(
             !root
                 .path()

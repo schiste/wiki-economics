@@ -1261,21 +1261,7 @@ pub fn write(artifact: &Path, receipt: ArtifactReceipt) -> Result<ArtifactReceip
         receipt,
     };
     let path = sidecar_path(artifact)?;
-    let parent = path.parent().context("receipt path has no parent")?;
-    let temp = parent.join(format!(".artifact-receipt-{}.tmp", std::process::id()));
-    let result = (|| -> Result<()> {
-        let mut file = File::create(&temp)?;
-        serde_json::to_writer_pretty(&mut file, &document)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(&temp, &path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result?;
+    crate::atomic_json::write(&path, &document)?;
     Ok(document)
 }
 
@@ -1527,23 +1513,7 @@ fn scrub_status_path(output_dir: &Path) -> PathBuf {
 }
 
 fn write_scrub_status(output_dir: &Path, status: &ScrubStatus) -> Result<()> {
-    let path = scrub_status_path(output_dir);
-    let parent = path.parent().context("scrub status path has no parent")?;
-    fs::create_dir_all(parent)?;
-    let temporary = parent.join(format!(".scrub-status-{}.tmp", std::process::id()));
-    let result = (|| -> Result<()> {
-        let mut file = File::create(&temporary)?;
-        serde_json::to_writer_pretty(&mut file, status)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(&temporary, &path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    crate::atomic_json::write(&scrub_status_path(output_dir), status)
 }
 
 pub fn record_scrub_success(output_dir: &Path, run_id: &str, report: &ScrubReport) -> Result<()> {
@@ -1613,22 +1583,7 @@ pub fn ensure_publication_allowed(output_dir: &Path) -> Result<()> {
 }
 
 pub fn write_scrub_report(path: &Path, report: &ScrubReport) -> Result<()> {
-    let parent = path.parent().context("scrub report path has no parent")?;
-    fs::create_dir_all(parent)?;
-    let temporary = parent.join(format!(".artifact-scrub-{}.tmp", std::process::id()));
-    let result = (|| -> Result<()> {
-        let mut file = File::create(&temporary)?;
-        serde_json::to_writer_pretty(&mut file, report)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    crate::atomic_json::write(path, report)
 }
 
 #[cfg(test)]
@@ -1776,13 +1731,13 @@ mod tests {
         let receipt = scan(&write_failure, "write-failure.parquet", "v1", "input")?;
         fs::create_dir(sidecar_path(&write_failure)?)?;
         assert!(write(&write_failure, receipt).is_err());
-        assert!(
-            !write_failure
-                .parent()
-                .context("write failure parent")?
-                .join(format!(".artifact-receipt-{}.tmp", std::process::id()))
-                .exists()
-        );
+        assert!(fs::read_dir(directory.path())?.all(|entry| {
+            !entry
+                .expect("fixture entry")
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".tmp")
+        }));
         Ok(())
     }
 
@@ -2431,12 +2386,13 @@ mod tests {
         let blocked_report = directory.path().join("blocked-report");
         fs::create_dir(&blocked_report)?;
         assert!(write_scrub_report(&blocked_report, &report).is_err());
-        assert!(
-            !directory
-                .path()
-                .join(format!(".artifact-scrub-{}.tmp", std::process::id()))
-                .exists()
-        );
+        assert!(fs::read_dir(directory.path())?.all(|entry| {
+            !entry
+                .expect("fixture entry")
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".tmp")
+        }));
 
         let empty = TestDir::new()?;
         assert!(scrub_published(empty.path()).is_err());
@@ -2458,11 +2414,11 @@ mod tests {
         fs::create_dir(&status_path)?;
         assert!(record_scrub_success(directory.path(), "blocked-status", &report).is_err());
         assert!(
-            !status_path
-                .parent()
-                .context("scrub status parent")?
-                .join(format!(".scrub-status-{}.tmp", std::process::id()))
-                .exists()
+            fs::read_dir(status_path.parent().context("scrub status parent")?)?.all(|entry| !entry
+                .expect("fixture entry")
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".tmp"))
         );
         Ok(())
     }

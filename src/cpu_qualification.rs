@@ -1,8 +1,9 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
-use std::io::Write;
+#[cfg(test)]
+use std::fs;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -404,7 +405,7 @@ pub(crate) fn run(paths: &[PathBuf], report_path: &Path) -> Result<CpuQualificat
         profiles,
         cells,
     };
-    atomic_write_json(report_path, &report)?;
+    crate::atomic_json::write(report_path, &report)?;
     anyhow::ensure!(
         report.promotion_eligible,
         "CPU qualification failed; inspect {}",
@@ -446,37 +447,6 @@ fn percentage(numerator: u64, denominator: u64) -> f64 {
     } else {
         numerator as f64 * 100.0 / denominator as f64
     }
-}
-
-fn atomic_write_json(path: &Path, report: &CpuQualificationReport) -> Result<()> {
-    let parent = path
-        .parent()
-        .context("CPU qualification report has no parent")?;
-    fs::create_dir_all(parent)?;
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let temporary = parent.join(format!(
-        ".{}.{}-{nonce}.tmp",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .context("CPU qualification report has no UTF-8 filename")?,
-        std::process::id()
-    ));
-    let result = (|| -> Result<()> {
-        let mut file = File::create(&temporary)?;
-        serde_json::to_writer_pretty(&mut file, report)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        File::open(parent)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
 }
 
 #[cfg(test)]

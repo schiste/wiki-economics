@@ -587,6 +587,10 @@ struct TransportResponse {
 }
 
 trait HttpTransport: Sync {
+    fn wait_for_retry(&self, attempt: usize, limited: bool, after: Option<Duration>) {
+        sleep_before_retry(attempt, limited, after);
+    }
+
     fn head(&self, url: &str) -> Result<TransportHead>;
     fn get(&self, url: &str, range_start: Option<u64>) -> Result<TransportResponse>;
 }
@@ -1407,7 +1411,7 @@ fn probe_remote_file<T: HttpTransport>(transport: &T, url: &str) -> Result<Optio
         }
 
         if attempt < FETCH_MAX_RETRIES {
-            sleep_before_retry(attempt, rate_limited, retry_after);
+            transport.wait_for_retry(attempt, rate_limited, retry_after);
         }
     }
 
@@ -1711,7 +1715,7 @@ fn download_file_with_transport<T: HttpTransport>(
                     error = %error.error,
                     "download attempt failed; retrying"
                 );
-                sleep_before_retry(attempt, error.rate_limited, error.retry_after);
+                transport.wait_for_retry(attempt, error.rate_limited, error.retry_after);
                 if plan.accepts_ranges && dest.exists() {
                     plan.resume_from = fs::metadata(dest)?.len();
                 } else {
@@ -2541,7 +2545,6 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread;
-    use std::time::Instant;
 
     const TEST_URL: &str = "http://example.invalid/dump.tsv.bz2";
     type RequestLog = Arc<Mutex<Vec<String>>>;
@@ -2567,6 +2570,7 @@ mod tests {
 
     #[derive(Default)]
     struct FakeTransportState {
+        retry_delays: Vec<Duration>,
         head_outcomes: VecDeque<FakeHeadOutcome>,
         get_outcomes: VecDeque<FakeGetOutcome>,
         head_requests: usize,
@@ -2713,6 +2717,14 @@ mod tests {
     }
 
     impl HttpTransport for FakeTransport {
+        fn wait_for_retry(&self, attempt: usize, limited: bool, after: Option<Duration>) {
+            self.state
+                .lock()
+                .expect("fake transport state")
+                .retry_delays
+                .push(retry_delay(attempt, limited, after));
+        }
+
         fn head(&self, _url: &str) -> Result<TransportHead> {
             let mut state = self.state.lock().expect("fake transport state");
             state.head_requests += 1;
@@ -3008,19 +3020,17 @@ mod tests {
             .collect::<Vec<_>>(),
         );
 
-        let started = Instant::now();
         let err = download_file_with_transport(&transport, TEST_URL, &dest, false)
             .expect_err("exhausted 429 retries should fail");
-        let elapsed = started.elapsed();
 
         assert!(err.to_string().contains("HTTP 429"));
-        // FETCH_MAX_RETRIES - 1 inter-attempt sleeps of ~100ms each honoring
-        // Retry-After — well under what the default (unlimited-status)
-        // backoff schedule would take for the same number of sleeps.
-        let retry_after_budget = configured_retry_after * (FETCH_MAX_RETRIES as u32 - 1) * 2;
-        assert!(
-            elapsed < retry_after_budget,
-            "expected Retry-After to be honored instead of the rate-limit backoff, took {elapsed:?}"
+        assert_eq!(
+            transport
+                .state
+                .lock()
+                .expect("fake transport state")
+                .retry_delays,
+            vec![configured_retry_after; FETCH_MAX_RETRIES - 1]
         );
         Ok(())
     }
@@ -3381,6 +3391,7 @@ mod tests {
 
     #[test]
     fn retry_delay_honors_retry_after_over_backoff() {
+        ConcurrencyTrackingTransport::default().wait_for_retry(1, true, Some(Duration::ZERO));
         assert_eq!(
             retry_delay(1, true, Some(Duration::from_secs(7))),
             Duration::from_secs(7)
@@ -4163,17 +4174,15 @@ mod tests {
             .collect::<Vec<_>>(),
         );
 
-        let started = Instant::now();
         assert_eq!(probe_remote_file(&transport, TEST_URL)?, None);
-        let elapsed = started.elapsed();
 
-        // FETCH_MAX_RETRIES - 1 inter-attempt sleeps of ~100ms each honoring
-        // Retry-After — well under what the default (unlimited-status)
-        // backoff schedule would take for the same number of sleeps.
-        let retry_after_budget = configured_retry_after * (FETCH_MAX_RETRIES as u32 - 1) * 2;
-        assert!(
-            elapsed < retry_after_budget,
-            "expected Retry-After to be honored instead of the default backoff, took {elapsed:?}"
+        assert_eq!(
+            transport
+                .state
+                .lock()
+                .expect("fake transport state")
+                .retry_delays,
+            vec![configured_retry_after; FETCH_MAX_RETRIES - 1]
         );
         Ok(())
     }

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod artifact_receipt;
+mod atomic_json;
 mod bench;
 mod browser_data;
 mod canonical_month;
