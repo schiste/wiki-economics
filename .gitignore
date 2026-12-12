@@ -9,10 +9,10 @@
 /site/dist-defaults
 /site/.dist-defaults.*
 /site/node_modules/
+/scripts/static/node_modules/
 /site/src/.observablehq/
 /site/src/data/.observablehq/
 /scripts/__pycache__/
 __pycache__/
 *.py[cod]
 .DS_Store
-/scripts/static/node_modules/
