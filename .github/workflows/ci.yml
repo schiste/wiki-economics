@@ -47,6 +47,7 @@ jobs:
               - '.cargo/**'
               - 'vendor/**'
               - 'deny.toml'
+              - 'scripts/check_rust_dependencies.py'
             site:
               - 'config/generated/metric-catalog.json'
               - 'site/src/**'
@@ -391,11 +392,8 @@ jobs:
         with:
           tool: cargo-deny,cargo-audit
 
-      - name: cargo-deny
-        run: cargo deny check advisories bans licenses sources
-
-      - name: cargo-audit
-        run: cargo audit -D warnings
+      - name: Check Rust dependencies
+        run: python3 scripts/check_rust_dependencies.py
 
   toolforge-release:
     name: Build Toolforge release artifact

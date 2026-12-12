@@ -7,6 +7,22 @@ function fail(path, message) {
   process.exitCode = 1;
 }
 
+// Catch reintroduction of known yanked versions before Rust tooling starts.
+// The full cargo audit and cargo deny checks track newly published notices.
+function yankedVersions(lock) {
+  const retired = new Set(["pin-project-lite@0.2.17", "serde@1.0.229", "serde_core@1.0.229", "serde_derive@1.0.229"]);
+  return [...lock.matchAll(/^name = "([^"]+)"\s+version = "([^"]+)"/gm)]
+    .map(([, name, version]) => name + "@" + version)
+    .filter(id => retired.has(id));
+}
+if (process.argv.includes("--probe") &&
+    yankedVersions('name = "serde"\nversion = "1.0.229"')[0] !== "serde@1.0.229") {
+  throw new Error("Missed yanked lockfile version");
+}
+for (const id of yankedVersions(readFileSync("Cargo.lock", "utf8"))) {
+  fail("Cargo.lock", "Yanked dependency " + id);
+}
+
 // This binary crate uses conventional module paths throughout src/.
 const modules = new Set(["src/main.rs"]);
 function inventoryDropsErrors(source) {

@@ -162,11 +162,8 @@ release_llvm_cov_lock
 echo "==> python3 scripts/check_lcov.py target/llvm-cov.info"
 python3 scripts/check_lcov.py target/llvm-cov.info
 
-echo "==> cargo deny check advisories bans licenses sources"
-cargo deny check advisories bans licenses sources
-
-echo "==> cargo audit -D warnings"
-cargo audit -D warnings
+echo "==> python3 scripts/check_rust_dependencies.py"
+python3 scripts/check_rust_dependencies.py
 
 echo "==> node scripts/check-npm-advisories.cjs"
 node scripts/check-npm-advisories.cjs

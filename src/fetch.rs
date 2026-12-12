@@ -3391,7 +3391,15 @@ mod tests {
 
     #[test]
     fn retry_delay_honors_retry_after_over_backoff() {
-        ConcurrencyTrackingTransport::default().wait_for_retry(1, true, Some(Duration::ZERO));
+        init_test_tracing();
+        let transport = ConcurrencyTrackingTransport::default();
+        for rate_limited in [true, false] {
+            transport.wait_for_retry(1, rate_limited, Some(Duration::ZERO));
+            assert_eq!(
+                retry_delay(1, rate_limited, Some(Duration::ZERO)),
+                Duration::ZERO
+            );
+        }
         assert_eq!(
             retry_delay(1, true, Some(Duration::from_secs(7))),
             Duration::from_secs(7)
