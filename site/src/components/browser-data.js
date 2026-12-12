@@ -25,16 +25,34 @@ function arrowRowToObject(row) {
   return object;
 }
 
+function validHash(value) {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
+function validPartition(entry) {
+  if (!entry || typeof entry.metric !== "string" || !/^[\w-]+$/.test(entry.metric)
+      || typeof entry.wiki !== "string" || !/^[\w-]+$/.test(entry.wiki)
+      || !Number.isSafeInteger(entry.bytes) || entry.bytes <= 0
+      || !Number.isSafeInteger(entry.rows) || entry.rows <= 0
+      || typeof entry.minimum_date !== "string" || !entry.minimum_date
+      || typeof entry.maximum_date !== "string" || entry.maximum_date < entry.minimum_date
+      || !validHash(entry.sha256) || !validHash(entry.artifact_receipt_sha256)) return false;
+  const global = entry.scope === "global";
+  if (global !== isAllWikis(entry.wiki) || (!global && entry.scope !== "wiki")) return false;
+  if (global && (typeof entry.shard !== "string" || !/^[\w-]+$/.test(entry.shard))) return false;
+  const stem = global ? "all-" + entry.shard : entry.wiki;
+  return entry.file === "browser-data/" + entry.metric + "/" + stem + ".parquet";
+}
+
 function validateBrowserIndex(index) {
   if (index?.schema_version !== 3
-      || !Number.isSafeInteger(index?.cache_schema_version)
+      || !Number.isSafeInteger(index.cache_schema_version)
       || index.cache_schema_version <= 0
-      || !/^[0-9a-f]{64}$/.test(index?.generation || "")
-      || index?.license_spdx !== "MIT"
-      || !Array.isArray(index?.entries)
-      || index.entries.length === 0
-      || index.entries.some((entry) => !/^[0-9a-f]{64}$/.test(entry?.artifact_receipt_sha256 || "")
-        || !["wiki", "global"].includes(entry?.scope))) {
+      || !validHash(index.generation)
+      || index.license_spdx !== "MIT"
+      || !Array.isArray(index.entries)
+      || !index.entries.length
+      || !index.entries.every(validPartition)) {
     throw new Error("Invalid browser data index");
   }
   return index;
@@ -49,8 +67,9 @@ export function selectBrowserEntries(index, metrics, wiki, {startPeriod, endPeri
         && (!startPeriod || entry.maximum_date >= startPeriod)
         && (!endPeriod || entry.minimum_date <= endPeriod)
       : entry.scope === "wiki" && entry.wiki === wiki));
+  const available = new Set(selected.map(entry => entry.metric));
   for (const metric of requested) {
-    if (!selected.some(entry => entry.metric === metric)) {
+    if (!available.has(metric)) {
       throw new Error(`Browser data index has no ${metric} partition for ${wiki}`);
     }
   }
@@ -106,7 +125,7 @@ export function makeRowsLoader(metrics, {
       const started = performance.now();
       let cacheHits = 0;
       let compressedBytes = 0;
-      const grouped = new Map();
+      const grouped = new Map(Object.values(metrics).map(metric => [metric, []]));
       for (const entry of entries) {
         let buffer = await cache.get(entry, index.cache_schema_version);
         if (buffer) {
@@ -122,11 +141,10 @@ export function makeRowsLoader(metrics, {
         }
         compressedBytes += entry.bytes;
         const rows = await decodeParquet(buffer);
-        const list = grouped.get(entry.metric) || [];
-        list.push(...rows);
-        grouped.set(entry.metric, list);
+        const list = grouped.get(entry.metric);
+        for (const row of rows) list.push(row);
       }
-      const output = Object.fromEntries(Object.entries(metrics).map(([name, metric]) => [name, grouped.get(metric) || []]));
+      const output = Object.fromEntries(Object.entries(metrics).map(([name, metric]) => [name, grouped.get(metric)]));
       emitLoad({wiki, metrics: [...new Set(Object.values(metrics))].sort(), compressedBytes,
         rows: Object.values(output).reduce((total, rows) => total + rows.length, 0), cacheHits,
         durationMs: performance.now() - started});

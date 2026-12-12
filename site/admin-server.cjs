@@ -40,10 +40,11 @@ const {
 
 const ROOT = path.resolve(__dirname, "..");
 const RUNTIME_ENV = process.env.WIKI_ECON_ENV || "local";
-const ADMIN_ENABLED = (process.env.WIKI_ECON_ADMIN_ENABLED ?? (RUNTIME_ENV === "production" ? "0" : "1")) === "1";
-const PORT = Number.parseInt(process.env.WIKI_ECON_ADMIN_PORT || "3001", 10);
+const {
+  ADMIN_ENABLED, ADMIN_SECURE_COOKIES, PORT, SITE_PORT,
+  ADMIN_OPERATION_STALE_MS, ADMIN_DISPATCH_MINUTES, ADMIN_SESSION_TTL_SECS,
+} = require("./admin-config.cjs").parseAdminConfig(process.env);
 const BIND_HOST = process.env.WIKI_ECON_ADMIN_BIND_HOST || "127.0.0.1";
-const SITE_PORT = Number.parseInt(process.env.WIKI_ECON_SITE_PORT || "3000", 10);
 const DATA_DIR = resolveConfiguredPath("WIKI_ECON_DATA_DIR", "data");
 const OUTPUT_DIR = resolveConfiguredPath("WIKI_ECON_OUTPUT_DIR", "output");
 const QUALIFICATION_ROOT = resolveConfiguredPath(
@@ -66,10 +67,6 @@ const ADMIN_OPERATION_DIR = process.env.WIKI_ECON_ADMIN_OPERATION_DIR
   : path.join(ADMIN_STATE_DIR, "operations");
 const ADMIN_EXECUTION_MODE = process.env.WIKI_ECON_ADMIN_EXECUTION_MODE
   || (RUNTIME_ENV === "production" ? "queue" : "direct");
-const ADMIN_OPERATION_STALE_MS = Number.parseInt(process.env.WIKI_ECON_ADMIN_OPERATION_STALE_SECS || "600", 10) * 1_000;
-const ADMIN_DISPATCH_MINUTES = parseDispatchMinutes(
-  process.env.WIKI_ECON_ADMIN_DISPATCH_MINUTES || "3,13,23,33,43,53",
-);
 // These ledgers live on Toolforge NFS, so webservice pod replacement cannot
 // turn an interrupted operator action into an apparently idle pipeline.
 const DEFAULT_RUNNER = {
@@ -93,8 +90,6 @@ const ADMIN_ALLOWED_USERNAMES = parseAllowedUsernames(process.env.WIKI_ECON_ADMI
 const ADMIN_SESSION_SECRET = process.env.WIKI_ECON_ADMIN_SESSION_SECRET || "";
 const ADMIN_SESSION_COOKIE_NAME = process.env.WIKI_ECON_ADMIN_SESSION_COOKIE_NAME || "wiki_econ_admin_session";
 const ADMIN_OAUTH_STATE_COOKIE_NAME = process.env.WIKI_ECON_ADMIN_OAUTH_STATE_COOKIE_NAME || "wiki_econ_admin_oauth_state";
-const ADMIN_SESSION_TTL_SECS = parsePositiveInt(process.env.WIKI_ECON_ADMIN_SESSION_TTL_SECS, 8 * 60 * 60);
-const ADMIN_SECURE_COOKIES = (process.env.WIKI_ECON_ADMIN_SECURE_COOKIES ?? (RUNTIME_ENV === "production" ? "1" : "0")) === "1";
 const ADMIN_PUBLIC_ORIGIN = normalizeConfiguredOrigin(process.env.WIKI_ECON_ADMIN_PUBLIC_ORIGIN || "");
 const ADMIN_MEDIAWIKI_HOST = (process.env.WIKI_ECON_ADMIN_MEDIAWIKI_HOST || "https://meta.wikimedia.org").replace(/\/+$/, "");
 const ADMIN_MEDIAWIKI_CLIENT_ID = process.env.WIKI_ECON_ADMIN_MEDIAWIKI_CLIENT_ID || "";
@@ -161,19 +156,6 @@ if (AUTH_ENABLED) {
     console.error(`Missing required admin auth configuration: ${missing.join(", ")}`);
     process.exit(1);
   }
-}
-
-function parsePositiveInt(value, fallback) {
-  const parsed = Number.parseInt(value || "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function parseDispatchMinutes(value) {
-  const minutes = String(value || "")
-    .split(",")
-    .map((part) => Number.parseInt(part.trim(), 10))
-    .filter((minute) => Number.isInteger(minute) && minute >= 0 && minute < 60);
-  return Array.from(new Set(minutes)).sort((left, right) => left - right);
 }
 
 function nextDispatchAt(after = new Date(), slotsAhead = 0) {

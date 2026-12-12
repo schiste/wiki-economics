@@ -22,3 +22,53 @@ check("Keep test and lint tools outside application dependencies", ["package.jso
   source => Object.keys(JSON.parse(source).dependencies ?? {}).some(name =>
     ["knip", "stylelint", "vitest", "typescript", "@playwright/test"].includes(name)),
   '{"dependencies":{"knip":"1"}}');
+
+check("Parse environment settings only at startup", ["site/admin-server.cjs"],
+  source => /parseInt\(\s*process\.env|process\.env\.WIKI_ECON_(?:ADMIN_(?:ENABLED|SECURE_COOKIES|PORT|SESSION_TTL_SECS|OPERATION_STALE_SECS|DISPATCH_MINUTES)|SITE_PORT)\b/.test(source),
+  "Number.parseInt(process.env.WIKI_ECON_ADMIN_PORT)");
+check("Keep environment variables out of client code", client,
+  source => /\b(?:process\.env|import\.meta\.env)\b/.test(source), "process.env.INTERNAL_URL");
+
+const loader = ["site/src/components/browser-data.js"];
+check("Parse partition metadata before selecting rows", loader,
+  source => !source.includes("validateBrowserIndex(await response.json())") || !source.includes("index.entries.every(validPartition)"),
+  "return response.json()");
+check("Use the complete metric selection without silent defaults", loader,
+  source => /grouped\.get\([^)]+\)\s*(?:\|\||\?\?)\s*\[\]/.test(source), "grouped.get(name) ?? []");
+
+import {dirname, join} from "node:path";
+const modules = new Map([...client, ...globSync("site/*.cjs").filter(path => !path.endsWith(".test.cjs"))]
+  .map(path => [path, readFileSync(path, "utf8")]));
+
+function checkLayers(files) {
+  const visited = new Set();
+  const visiting = new Set();
+  function visit(path) {
+    if (visiting.has(path)) throw new Error("Circular dependency: " + [...visiting, path].join(" -> "));
+    if (visited.has(path)) return;
+    visiting.add(path);
+    const imports = /\b(?:from\s+|(?:import|require)\s*(?:\(\s*)?)["']([^"']+)["']/g;
+    for (const [, specifier] of files.get(path).matchAll(imports)) {
+      const target = join(dirname(path), specifier);
+      if (path.startsWith("site/src/") &&
+          (specifier.startsWith("node:") || specifier.endsWith(".cjs") ||
+           (specifier.startsWith(".") && !target.startsWith("site/src/")))) {
+        throw new Error(path + " imports a server dependency: " + specifier);
+      }
+      if (specifier.startsWith(".") && files.has(target)) visit(target);
+    }
+    visiting.delete(path);
+    visited.add(path);
+  }
+  for (const path of files.keys()) visit(path);
+}
+
+checkLayers(modules);
+if (process.argv.includes("--probe")) {
+  for (const source of ['import "./a.js"', 'import "../admin-server.cjs"']) {
+    let rejected = false;
+    try { checkLayers(new Map([["site/src/a.js", source]])); }
+    catch (error) { rejected = /Circular dependency|server dependency/.test(error.message); }
+    if (!rejected) throw new Error("Missed invalid import: " + source);
+  }
+}
