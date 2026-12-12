@@ -1254,7 +1254,7 @@ fn patrol_artifacts(frames: &Frames) -> Result<(Value, Value)> {
     Ok((defaults, meta_json(&meta, true)))
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct VariationRow {
     wiki: String,
     week: String,
@@ -1262,7 +1262,8 @@ struct VariationRow {
     previous_week_edits: i64,
     edits: Option<i64>,
     wow_change: Option<i64>,
-    wow_rate: Option<f64>,
+    // Preserve the exact float across cache round trips.
+    wow_rate_bits: Option<u64>,
 }
 
 fn variation_order(left: &VariationRow, right: &VariationRow) -> Ordering {
@@ -1291,7 +1292,7 @@ fn retain_top_variation(rows: &mut Vec<VariationRow>, candidate: VariationRow) {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct VariationScope {
     matching_rows: i64,
     min_week: Option<String>,
@@ -1405,7 +1406,7 @@ impl<'a> VariationColumns<'a> {
                 previous_week_edits,
                 edits: integer_value(self.edits.get(row)?, "edits")?,
                 wow_change: integer_value(self.wow_change.get(row)?, "wow_change")?,
-                wow_rate: float_value(self.wow_rate.get(row)?, "wow_rate")?,
+                wow_rate_bits: float_value(self.wow_rate.get(row)?, "wow_rate")?.map(f64::to_bits),
             },
         );
         Ok(())
@@ -1514,7 +1515,7 @@ fn variation_payload(scope: &VariationScope) -> Result<Value> {
             "previous_week_edits": row.previous_week_edits,
             "edits": row.edits.unwrap_or_default(),
             "wow_change": row.wow_change.unwrap_or_default(),
-            "wow_rate": row.wow_rate.map(number).unwrap_or(Value::Null),
+            "wow_rate": row.wow_rate_bits.map(f64::from_bits).map(number).unwrap_or(Value::Null),
         }));
     }
 
@@ -1526,6 +1527,36 @@ fn variation_payload(scope: &VariationScope) -> Result<Value> {
         }],
         "topVariation": best,
     }))
+}
+
+// Keep one private summary per wiki under the publisher lock. The public
+// bundle remains a pure projection of the selected immutable inputs.
+fn variation_for_publication(output_dir: &Path, wiki: &str) -> Result<VariationScope> {
+    use crate::fingerprint::{self, StageSpec, TrackedPath};
+    if !output_dir.join("publication-gate.json").is_file() {
+        return scan_variation_partition(output_dir, wiki);
+    }
+    let dir = output_dir.join("_stages/variation").join(hex::encode(wiki));
+    let receipt = dir.join("receipt.json");
+    let spec = StageSpec {
+        stage: "dashboard_variation",
+        scope: wiki,
+        selected_snapshot: None,
+        algorithm_version: "weekly-top-20-v1",
+    };
+    let input = format!("{wiki}/page_weekly_edits.parquet");
+    let inputs = [TrackedPath::new(&input, output_dir.join(&input))];
+    let outputs = [TrackedPath::new("summary.json", dir.join("summary.json"))];
+    if fingerprint::reusable(&receipt, spec, &inputs, &outputs)? {
+        tracing::info!(wiki, "reusing verified page-week dashboard summary");
+        let bytes = fs::read(&outputs[0].path)?;
+        return Ok(serde_json::from_slice(&bytes)?);
+    }
+    let scope = scan_variation_partition(output_dir, wiki)?;
+    let summary = serde_json::to_value(&scope)?;
+    publish_json_set(&dir, &BTreeMap::from([("summary.json", summary)]))?;
+    fingerprint::record(&receipt, spec, &inputs, &outputs)?;
+    Ok(scope)
 }
 
 fn edit_variation_artifact(
@@ -1545,7 +1576,7 @@ fn edit_variation_artifact(
     let mut all = VariationScope::default();
     let mut scopes = BTreeMap::new();
     for wiki in dashboard_wikis {
-        let scope = scan_variation_partition(output_dir, wiki)?;
+        let scope = variation_for_publication(output_dir, wiki)?;
         all.merge(&scope)?;
         scopes.insert(wiki.clone(), scope);
     }
@@ -2424,7 +2455,7 @@ mod tests {
             previous_week_edits: 1,
             edits: Some(edits),
             wow_change: Some(change),
-            wow_rate: None,
+            wow_rate_bits: None,
         };
         let mut rows = Vec::new();
         for change in 0..20 {
@@ -2472,6 +2503,25 @@ mod tests {
         .expect("variation scan fixture columns have equal lengths");
         write_parquet(&partition, "page_weekly_edits", frame)?;
 
+        fs::write(output.path().join("publication-gate.json"), b"{}")?;
+        let cold = variation_for_publication(output.path(), "nlwiki")?;
+        let cache = output
+            .path()
+            .join("_stages/variation")
+            .join(hex::encode("nlwiki"))
+            .join("summary.json");
+        let before = fs::metadata(&cache)?.modified()?;
+        let warm = variation_for_publication(output.path(), "nlwiki")?;
+        assert_eq!(fs::metadata(&cache)?.modified()?, before);
+        assert_eq!(variation_payload(&warm)?, variation_payload(&cold)?);
+        fs::write(&cache, b"partial")?;
+        let repaired = variation_for_publication(output.path(), "nlwiki")?;
+        assert_eq!(variation_payload(&repaired)?, variation_payload(&cold)?);
+        let source = partition.join("page_weekly_edits.parquet");
+        let original = fs::read(&source)?;
+        fs::write(&source, b"changed")?;
+        assert!(variation_for_publication(output.path(), "nlwiki").is_err());
+        fs::write(source, original)?;
         let scope = scan_variation_partition(output.path(), "nlwiki")?;
 
         assert_eq!(scope.matching_rows, i64::try_from(row_count)?);
@@ -2480,7 +2530,7 @@ mod tests {
         assert_eq!(scope.top.len(), 20);
         for (index, row) in scope.top.iter().enumerate() {
             assert_eq!(row.previous_week_edits, (index + 1) as i64);
-            assert_eq!(row.wow_rate, Some(index as f64));
+            assert_eq!(row.wow_rate_bits.map(f64::from_bits), Some(index as f64));
         }
         Ok(())
     }

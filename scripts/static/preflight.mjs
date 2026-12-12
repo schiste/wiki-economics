@@ -102,3 +102,21 @@ if (process.argv.includes("--probe") && !loadsDetail.test('FileAttachment("data/
   throw new Error("Missed detail attachment on portfolio");
 }
 if (loadsDetail.test(readFileSync(homepage, "utf8"))) fail(homepage, "Use the compact portfolio attachment");
+
+// A reusable generation must participate in the lookup before a worker can
+// declare a no-op. A valid older index alone cannot establish freshness.
+const publication = readFileSync("src/publication.rs", "utf8");
+const planner = publication.slice(publication.indexOf("pub(crate) fn plan_wiki_preparation("),
+  publication.indexOf("pub(crate) fn plan_wiki_qualification_preparation("));
+const indexOnly = /indexed_latest_ready_candidate\s*\(|lookup_ready_candidate\s*\([^)]*\bNone\b/;
+if (process.argv.includes("--probe") && !indexOnly.test("lookup_ready_candidate(data, out, wiki, None)")) {
+  throw new Error("Missed unqualified candidate lookup");
+}
+if (indexOnly.test(planner)) fail("src/publication.rs", "Check the reusable path during candidate lookup");
+
+const dashboard = readFileSync("src/dashboard.rs", "utf8");
+const bypassesSummary = /for wiki in dashboard_wikis\s*\{\s*let scope = scan_variation_partition\(/;
+if (process.argv.includes("--probe") && !bypassesSummary.test("for wiki in dashboard_wikis { let scope = scan_variation_partition(dir, wiki)")) {
+  throw new Error("Missed unconditional weekly scan");
+}
+if (bypassesSummary.test(dashboard)) fail("src/dashboard.rs", "Use receipt-checked weekly summaries");

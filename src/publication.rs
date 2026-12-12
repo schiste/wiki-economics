@@ -2940,7 +2940,7 @@ pub(crate) fn plan_wiki_preparation(
         && purged_patrol_current
         && let Some((_, candidate_dir)) = candidates.last()
     {
-        let indexed = indexed_latest_ready_candidate(data_dir, output_dir, wiki)?
+        let indexed = lookup_ready_candidate(data_dir, output_dir, wiki, Some(candidate_dir))?
             .context("purged unchanged candidate has no recoverable ready index")?;
         ensure!(
             indexed.0.snapshot == snapshot && indexed.1 == *candidate_dir,
@@ -2966,7 +2966,7 @@ pub(crate) fn plan_wiki_preparation(
             && compute.len() == crate::metric_registry::MetricFamily::CORE.len()
             && patrol.is_some()
         {
-            let indexed = indexed_latest_ready_candidate(data_dir, output_dir, wiki)?
+            let indexed = lookup_ready_candidate(data_dir, output_dir, wiki, Some(candidate_dir))?
                 .context("unchanged candidate has no recoverable ready index")?;
             ensure!(
                 indexed.0.snapshot == snapshot && indexed.1 == *candidate_dir,
@@ -3960,6 +3960,15 @@ fn indexed_latest_ready_candidate(
     output_dir: &Path,
     wiki: &str,
 ) -> Result<Option<(ReadyWikiCandidate, PathBuf)>> {
+    lookup_ready_candidate(data_dir, output_dir, wiki, None)
+}
+
+fn lookup_ready_candidate(
+    data_dir: &Path,
+    output_dir: &Path,
+    wiki: &str,
+    reusable: Option<&Path>,
+) -> Result<Option<(ReadyWikiCandidate, PathBuf)>> {
     let path = ready_index_path(output_dir, wiki);
     let indexed = (|| -> Result<Option<(ReadyWikiCandidate, PathBuf)>> {
         let index: ReadyCandidateIndex = read_json(&path)?;
@@ -3977,6 +3986,13 @@ fn indexed_latest_ready_candidate(
         ensure!(
             observed_active == index.active_published,
             "ready index active candidate is stale"
+        );
+        // A crash between writing ready.json and replacing the index can
+        // leave a valid older reference. Rediscover and authenticate the
+        // newest candidate before accepting a no-op or rejecting a downgrade.
+        ensure!(
+            reusable.is_none_or(|dir| dir == newest.1),
+            "ready index does not match the reusable candidate"
         );
         Ok(Some(newest))
     })();
@@ -9981,6 +9997,28 @@ mod tests {
         let selection: PublicationSelection =
             read_json(&selection_path(fixture.output.path(), "publish-1")?)?;
         assert_eq!(selection.state, "rolled_back");
+        Ok(())
+    }
+
+    #[test]
+    fn preparation_repairs_a_valid_but_lagging_index() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fixture.ready_candidate("candidate-a")?;
+        let path = ready_index_path(fixture.output.path(), "nlwiki");
+        let older = fs::read(&path)?;
+        let ready_path = fixture.ready_candidate("candidate-b")?;
+        fs::write(&path, older)?;
+        let plan = plan_wiki_preparation(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+            "retry",
+        )
+        .expect("rediscover the complete candidate after an interrupted index write");
+        assert_eq!(plan, WikiPreparationPlan::NoOp { ready_path });
+        let repaired: ReadyCandidateIndex = read_json(&path)?;
+        assert_eq!(repaired.newest_valid_ready.run_id, "candidate-b");
         Ok(())
     }
 
