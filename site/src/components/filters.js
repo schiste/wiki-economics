@@ -7,10 +7,9 @@ import {
   matchesDefaultSelection,
   wikiMatches,
 } from "./wiki-scope.js";
-export {activityTierLabels, activityTierMonths} from "./activity-tiers.js";
+export {activityTierLabels} from "./activity-tiers.js";
 export {makeRowsLoader} from "./browser-data.js";
 export {
-  ALL_WIKIS,
   aggregateActivityByPeriod,
   aggregateChurn,
   aggregateCohorts,
@@ -19,7 +18,6 @@ export {
   aggregateInequalityByPeriod,
   aggregatePatrolByPeriod,
   formatWiki,
-  isAllWikis,
   wikiMatches,
 } from "./wiki-scope.js";
 
@@ -40,7 +38,7 @@ export function toPeriod(ym, granularity) {
  * passed without another call — collapses a burst of events (e.g. keystrokes)
  * into a single trailing invocation.
  */
-export function debounce(fn, wait) {
+function debounce(fn, wait) {
   let timer;
   return (...args) => {
     clearTimeout(timer);
@@ -51,7 +49,7 @@ export function debounce(fn, wait) {
 /**
  * Namespace labels for display.
  */
-export const NS_LABELS = {
+const NS_LABELS = {
   0: "Article", 1: "Talk", 2: "User", 3: "User Talk",
   4: "Wikipedia", 5: "Wikipedia Talk", 6: "File", 7: "File Talk",
   8: "MediaWiki", 9: "MediaWiki Talk", 10: "Template", 11: "Template Talk",
@@ -103,7 +101,7 @@ export function filterRows(rows, {wiki, userTypes, namespaces, startPeriod, endP
  * Aggregate filtered rows by period: SUM the given sumCols, AVG the given
  * avgCols (skipping nulls in the average, matching SQL AVG semantics).
  */
-export function aggregateByPeriod(rows, {sumCols = [], avgCols = []} = {}) {
+function aggregateByPeriod(rows, {sumCols = [], avgCols = []} = {}) {
   const map = new Map();
   for (const row of rows) {
     const key = row.period;
@@ -403,7 +401,7 @@ function persistedNamespacesForWiki(persisted, wiki) {
 /**
  * Build a human-readable description of the active filters.
  */
-export function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, namespaces}) {
+function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, namespaces}) {
   const wikiName = wiki == null ? "all wikis" : formatWiki(wiki);
   const types = userTypes == null ? null : (userTypes.length ? userTypes.join(", ") : "no user types");
   const gran = granularity ?? "month";

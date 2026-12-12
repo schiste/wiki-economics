@@ -93,8 +93,16 @@ jobs:
       - name: Install pinned npm
         run: npm install --global npm@11.12.1
 
+      - name: Check orphan modules and exports
+        run: node scripts/static/preflight.mjs
+
       - name: Install Node dependencies
         run: npm ci
+
+      - name: Check reachability and dashboard selectors
+        run: |
+          npm ci --prefix scripts/static --ignore-scripts
+          scripts/static/check.sh
 
       - name: Verify exact runtime closure
         run: node scripts/verify-runtime.cjs

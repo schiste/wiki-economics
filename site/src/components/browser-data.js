@@ -25,7 +25,7 @@ function arrowRowToObject(row) {
   return object;
 }
 
-export function validateBrowserIndex(index) {
+function validateBrowserIndex(index) {
   if (index?.schema_version !== 3
       || !Number.isSafeInteger(index?.cache_schema_version)
       || index.cache_schema_version <= 0

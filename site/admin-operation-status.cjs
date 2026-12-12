@@ -406,9 +406,7 @@ function summarizeOperationLog(entry = {}, rawLog = "") {
 }
 
 module.exports = {
-  STAGE_LABELS,
   classifyError,
-  conciseError,
   stripAnsi,
   summarizeOperationLog,
 };

@@ -9,6 +9,7 @@
 /site/dist-defaults
 /site/.dist-defaults.*
 /site/node_modules/
+/scripts/static/node_modules/
 /site/src/.observablehq/
 /site/src/data/.observablehq/
 /scripts/__pycache__/
