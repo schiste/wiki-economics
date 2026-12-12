@@ -36,14 +36,14 @@ This table is resolved from `cargo metadata --locked`, not copied from
 | `rayon` | `1.12.0` | bounded parallel work | `MIT OR Apache-2.0` |
 | `regex` | `1.13.1` | validated source-name and text parsing | `MIT OR Apache-2.0` |
 | `reqwest` | `0.12.28` | Wikimedia dump and API HTTP client | `MIT OR Apache-2.0` |
-| `rustix` | `1.1.4` | filesystem durability operations | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
-| `serde` | `1.0.229` | typed serialization contracts | `MIT OR Apache-2.0` |
-| `serde_json` | `1.0.151` | JSON manifests, receipts, and status records | `MIT OR Apache-2.0` |
+| `rustix` | `1.1.6` | filesystem durability operations | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
+| `serde` | `1.0.230` | typed serialization contracts | `MIT OR Apache-2.0` |
+| `serde_json` | `1.0.157` | JSON manifests, receipts, and status records | `MIT OR Apache-2.0` |
 | `sha1` | `0.11.0` | Wikimedia dump inventory checksum verification | `MIT OR Apache-2.0` |
 | `sha2` | `0.11.0` | content and artifact fingerprints | `MIT OR Apache-2.0` |
 | `tracing` | `0.1.44` | structured pipeline events | `MIT` |
 | `tracing-subscriber` | `0.3.23` | structured log formatting and filtering | `MIT` |
-| `url` | `2.5.8` | typed canonical snapshot source URLs | `MIT OR Apache-2.0` |
+| `url` | `2.5.9` | typed canonical snapshot source URLs | `MIT OR Apache-2.0` |
 
 ## Direct browser and site dependencies
 
