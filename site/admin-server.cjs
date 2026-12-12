@@ -3,6 +3,7 @@
 // - Local/dev mode: loopback-only API for scripts/dev.sh and Observable preview.
 // - VPS mode: authenticated /admin page plus authenticated /admin-api/* routes.
 
+const {streamFile} = require("./file-response.cjs");
 const http = require("http");
 const {spawn} = require("child_process");
 const path = require("path");
@@ -400,7 +401,7 @@ function serveStaticAssetFrom(req, res, pathname, root, cachePath = pathname) {
     res.end();
     return true;
   }
-  fs.createReadStream(filePath).pipe(res);
+  streamFile(filePath, res);
   return true;
 }
 
@@ -568,7 +569,7 @@ function serveAdminPage(res) {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
   });
-  fs.createReadStream(adminHtmlPath).pipe(res);
+  streamFile(adminHtmlPath, res);
 }
 
 function renderLoginPage(req, message, nextPath) {

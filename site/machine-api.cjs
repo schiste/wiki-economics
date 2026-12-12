@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
+const {streamFile} = require("./file-response.cjs");
+const {createMetricCache} = require("./metric-cache.cjs");
+
 // Public, read-only machine interfaces for the published wiki-economics data.
 // This module deliberately uses the publication manifest as its allow-list:
 // an artifact that is not in that manifest is never reachable through the API
@@ -757,13 +760,13 @@ function metricCoverage(rows, dateColumn, granularity) {
   const periods = rows.map((row) => normalizePeriod(row.period ?? row[dateColumn], granularity)).filter(Boolean).sort();
   const minimum = periods[0] || null;
   const maximum = periods.at(-1) || null;
-  const observed = [...new Set(periods)];
+  const observed = new Set(periods);
   const expected = expectedPeriods(minimum, maximum, granularity);
-  const missing = expected.filter((period) => !observed.includes(period));
+  const missing = expected.filter((period) => !observed.has(period));
   return {
     minimum_date: minimum,
     maximum_date: maximum,
-    observed_periods: observed.length,
+    observed_periods: observed.size,
     expected_periods: expected.length || null,
     missing_periods: missing.slice(0, 500),
     complete: expected.length > 0 ? missing.length === 0 : null,
@@ -1715,21 +1718,7 @@ function createMachineApi(options = {}) {
   const metricCatalogLoader = options.metricCatalogLoader || (() => readJson(options.metricCatalogPath || DEFAULT_METRIC_CATALOG));
   const freshnessLoader = options.freshnessLoader || (() => ({status: "unknown", alerts: []}));
   const injectedMetricRowsLoader = options.metricRowsLoader;
-  const metricRowsCache = new Map();
-  let metricRowsCacheBytes = 0;
-
-  // Evict least-recently-inserted entries until the estimate fits the budget,
-  // so a handful of large datasets cannot accumulate past the pod allowance.
-  function cacheMetricRows(key, rows) {
-    const estimate = rows.length * ESTIMATED_BYTES_PER_ROW;
-    while (metricRowsCache.size > 0 && metricRowsCacheBytes + estimate > METRIC_ROWS_CACHE_BUDGET_BYTES) {
-      const oldest = metricRowsCache.keys().next().value;
-      metricRowsCacheBytes -= oldest.estimatedBytes;
-      metricRowsCache.delete(oldest);
-    }
-    metricRowsCache.set(key, {rows, estimatedBytes: estimate});
-    metricRowsCacheBytes += estimate;
-  }
+  const metricRowsCache = createMetricCache(METRIC_ROWS_CACHE_BUDGET_BYTES, ESTIMATED_BYTES_PER_ROW);
   const configuredOrigin = options.publicOrigin ? String(options.publicOrigin).replace(/\/+$/, "") : "";
   const rateLimiter = createRateLimiter({
     limitPerSecond: options.rateLimitPerSecond ?? process.env.WIKI_ECON_MACHINE_API_RATE_LIMIT_PER_SECOND,
@@ -1828,9 +1817,12 @@ function createMachineApi(options = {}) {
       error.code = "metric_source_too_large";
       throw error;
     }
-    const cacheKey = `${loaded.artifact.name}:${loaded.stat.size}:${loaded.stat.mtimeMs}`;
-    const cached = metricRowsCache.get(cacheKey);
-    if (cached) return cached.rows;
+    const {stat, file, artifact} = loaded;
+    const cacheKey = JSON.stringify([file, artifact.sha256, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]);
+    return metricRowsCache.get(cacheKey, () => decodeMetricRows(file));
+  }
+
+  async function decodeMetricRows(file) {
     let parquet;
     let arrow;
     try {
@@ -1842,7 +1834,7 @@ function createMachineApi(options = {}) {
     }
     // A Node Buffer is already a Uint8Array; wrapping it copied the whole
     // source, doubling peak memory for no benefit.
-    const bytes = fs.readFileSync(loaded.file);
+    const bytes = await fs.promises.readFile(file);
     const wasmTable = parquet.readParquet(bytes);
     const table = arrow.tableFromIPC(wasmTable.intoIPCStream());
     // Reject on the Arrow row count before turning every row into an object.
@@ -1851,9 +1843,7 @@ function createMachineApi(options = {}) {
       error.code = "metric_source_too_large";
       throw error;
     }
-    const rows = table.toArray().map((row) => safeJsonValue(row));
-    cacheMetricRows(cacheKey, rows);
-    return rows;
+    return Array.from(table, row => safeJsonValue(row));
   }
 
   async function loadMetricRows(args) {
@@ -2409,10 +2399,7 @@ function createMachineApi(options = {}) {
       res.end();
       return true;
     }
-    fs.createReadStream(file, {start, end}).on("error", (error) => {
-      if (!res.headersSent) res.writeHead(500);
-      res.destroy(error);
-    }).pipe(res);
+    streamFile(file, res, {start, end}, logger);
     return true;
   }
 

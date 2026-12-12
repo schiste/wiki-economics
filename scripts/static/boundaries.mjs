@@ -86,3 +86,13 @@ check("Guard admin submissions before dispatch", admin,
 check("Surface failed admin responses", admin,
   source => /onError:\s*\(\)\s*=>\s*\{\s*\}/.test(source) || !source.includes("!r.ok || data.error"),
   "if (data.error) return");
+
+const machine = ["site/machine-api.cjs"];
+check("Use pipeline to close file responses", [...machine, "site/admin-server.cjs", "site/file-response.cjs"],
+  source => /\.pipe\s*\(/.test(source), "source.pipe(response)");
+check("Avoid blocking and duplicate materialization during decode", machine,
+  source => /readFileSync\((?:loaded\.file|file)\)|table\.toArray\(\)\.map|observed\.includes\(period\)/.test(source),
+  "table.toArray().map(normalize)");
+check("Bound decoded partitions by bytes and coalesce concurrent reads", machine,
+  source => !source.includes("createMetricCache(METRIC_ROWS_CACHE_BUDGET_BYTES, ESTIMATED_BYTES_PER_ROW)"),
+  "const metricRowsCache = new Map()");
