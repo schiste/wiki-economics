@@ -18,7 +18,12 @@
     "@observablehq/framework": "1.13.4"
   },
   "overrides": {
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "@observablehq/framework": {
+      "@rollup/plugin-commonjs": "29.1.1",
+      "glob": "15.0.3",
+      "tar": "8.1.7"
+    }
   },
   "scripts": {
     "rust-build": "cargo build --release --locked",

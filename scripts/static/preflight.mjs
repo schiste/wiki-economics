@@ -39,3 +39,5 @@ for (const [path, source] of sources) {
     }
   }
 }
+
+import "./boundaries.mjs";
