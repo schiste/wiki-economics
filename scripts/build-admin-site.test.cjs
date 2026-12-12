@@ -25,6 +25,7 @@ test("standalone admin source contains only its declared operational inputs", (t
   fs.writeFileSync(path.join(site, "src", "admin.md"), "# Admin\n");
   fs.writeFileSync(path.join(site, "src", "style.css"), "body{}\n");
   fs.writeFileSync(path.join(site, "src", "components", "admin-console.js"), "export {};\n");
+  fs.writeFileSync(path.join(site, "src", "components", "operation-state.js"), "export {};\n");
   fs.writeFileSync(path.join(root, "manifest.json"), "{}\n");
 
   prepareAdminSource({siteDir: site, manifestPath: path.join(root, "manifest.json"), destinationDir: destination});

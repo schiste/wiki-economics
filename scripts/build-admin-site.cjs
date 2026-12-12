@@ -10,6 +10,7 @@ const ADMIN_SOURCE_FILES = [
   "admin.md",
   "style.css",
   "components/admin-console.js",
+  "components/operation-state.js",
 ];
 const ADMIN_ASSET_ROOTS = ["_file", "_import", "_npm", "_observablehq"];
 

@@ -1,3 +1,5 @@
+import {operationState} from "./operation-state.js";
+
 const RECEIPT_SCHEMA_VERSION = 1;
 const DEFAULT_RECEIPT_KEY = "wiki-economics.admin.operation-receipts.v1";
 
@@ -506,7 +508,7 @@ function operationReceiptsFromStatus(status) {
     requestId: operation.requestId,
     action: operation.action,
     wiki: operation.wiki || null,
-    state: operation.state || (operation.exitCode === 0 ? "succeeded" : "failed"),
+    state: operationState(operation),
     title: `${(operation.action || "operation").replaceAll("-", " ").replace(/^./, (character) => character.toUpperCase())}${operation.wiki ? ` · ${operation.wiki}` : ""}`,
     detail: operation.errorSummary || operation.error || operation.stageLabel || operation.stage || null,
     recordedAt: operation.requestedAt || operation.startedAt || operation.updatedAt,
@@ -532,11 +534,8 @@ export function createAdaptivePoll({poll, isActive = () => false,
   isVisible = () => globalThis.document?.visibilityState !== "hidden",
   setTimer = globalThis.setTimeout, clearTimer = globalThis.clearTimeout,
   intervals = {active: 1000, idle: 5000, hidden: 30000, errorMaximum: 60000},
-  onError = () => {}}) {
-  let stopped = true;
-  let timer = null;
-  let pending = null;
-  let refreshRequested = false;
+  onError = error => console.error("Status poll failed", error)}) {
+  let state = {phase: "stopped"};
   let failures = 0;
 
   function delay() {
@@ -545,53 +544,72 @@ export function createAdaptivePoll({poll, isActive = () => false,
     return isActive() ? intervals.active : intervals.idle;
   }
 
-  function schedule(wait = delay()) {
-    if (stopped) return;
-    if (timer != null) clearTimer(timer);
-    timer = setTimer(() => {
-      timer = null;
-      void refresh();
-    }, wait);
+  function begin() {
+    const controller = new AbortController();
+    const request = {phase: "polling", controller, rerun: false};
+    state = request;
+    request.promise = Promise.resolve().then(() => {
+      if (state === request) return poll(controller.signal);
+    }).then(result => {
+      if (state === request) failures = 0;
+      return result;
+    }).catch(error => {
+      if (state === request) {
+        failures += 1;
+        onError(error);
+      }
+      return null;
+    }).finally(() => {
+      if (state !== request) return;
+      const waiting = {phase: "waiting"};
+      state = waiting;
+      waiting.timer = setTimer(() => {
+        if (state === waiting) void begin();
+      }, request.rerun ? 0 : delay());
+    });
+    return request.promise;
   }
 
   function refresh() {
-    if (stopped) return Promise.resolve(null);
-    if (timer != null) {
-      clearTimer(timer);
-      timer = null;
+    switch (state.phase) {
+      case "stopped": return Promise.resolve(null);
+      case "polling":
+        state.rerun = true;
+        return state.promise;
+      case "waiting":
+        clearTimer(state.timer);
+        return begin();
+      default: throw new Error("Unknown polling state");
     }
-    if (pending) {
-      refreshRequested = true;
-      return pending;
-    }
-    pending = Promise.resolve().then(poll).then((result) => {
-      failures = 0;
-      return result;
-    }).catch((error) => {
-      failures += 1;
-      onError(error);
-      return null;
-    }).finally(() => {
-      pending = null;
-      const rerun = refreshRequested;
-      refreshRequested = false;
-      schedule(rerun ? 0 : delay());
-    });
-    return pending;
   }
 
   function start() {
-    if (!stopped) return pending || Promise.resolve(null);
-    stopped = false;
-    return refresh();
+    return state.phase === "stopped" ? begin() : state.promise ?? Promise.resolve(null);
   }
 
   function stop() {
-    stopped = true;
-    refreshRequested = false;
-    if (timer != null) clearTimer(timer);
-    timer = null;
+    const previous = state;
+    state = {phase: "stopped"};
+    if (previous.phase === "polling") previous.controller.abort();
+    if (previous.phase === "waiting") clearTimer(previous.timer);
   }
 
-  return {start, stop, refresh, state: () => ({running: !stopped, pending: Boolean(pending), failures, nextDelay: delay()})};
+  return {start, stop, refresh, state: () => ({running: state.phase !== "stopped",
+    pending: state.phase === "polling", failures, nextDelay: delay()})};
+}
+
+// Install the lock synchronously, including for callers in the same event turn.
+export function createCommandRunner(send) {
+  const active = new Set();
+  return async (action, options = null) => {
+    const normalized = typeof options === "string" ? {wiki: options} : options ?? {};
+    const key = JSON.stringify([action, Object.entries(normalized).sort(([a], [b]) => a.localeCompare(b))]);
+    if (active.has(key)) return null;
+    active.add(key);
+    try {
+      return await send(action, normalized);
+    } finally {
+      active.delete(key);
+    }
+  };
 }

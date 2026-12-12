@@ -92,7 +92,7 @@ test("one-shot worker pins the claimed snapshot and completes independently", ()
   const {result, calls} = runWorker();
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(calls[0], /^fleet-claim small claim-test-pod-[0-9]+\.json$/);
-  assert.match(calls[1], /^prepare testwiki 2026-08 fleet-small-test-testwiki-.* stale=137$/);
+  assert.match(calls.filter(call => call !== "fleet-heartbeat")[1], /^prepare testwiki 2026-08 fleet-small-test-testwiki-.* stale=137$/);
   assert.equal(calls.at(-1), "fleet-complete");
   assert.ok(!calls.includes("fleet-fail"));
 });
@@ -117,7 +117,7 @@ test("isolated worker claims monthly work from the isolated queue", () => {
   const {result, calls} = runWorker({resourceClass: "isolated"});
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(calls[0], /^fleet-claim isolated claim-test-pod-[0-9]+\.json$/);
-  assert.match(calls[1], /^prepare testwiki 2026-08 fleet-isolated-test-testwiki-/);
+  assert.match(calls.filter(call => call !== "fleet-heartbeat")[1], /^prepare testwiki 2026-08 fleet-isolated-test-testwiki-/);
   assert.equal(calls.at(-1), "fleet-complete");
 });
 

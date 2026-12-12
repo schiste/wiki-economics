@@ -217,3 +217,10 @@ test("failure diagnoses prescribe only evidence-backed recovery paths", () => {
   assert.equal(classifyError("resource governor memory gate closed at 5201457152 bytes").remediationCode, "memory_gate_closed");
   assert.equal(classifyError("unchanged candidate is not the newest indexed ready candidate").remediationCode, "stale_ready_index");
 });
+
+test("explicit terminal status wins over a conflicting process result", () => {
+  for (const state of ["failed", "cancelled"]) {
+    assert.equal(summarizeOperationLog({state, exitCode: 0, error: "not complete"}, "").rawError, "not complete");
+  }
+  assert.equal(summarizeOperationLog({exitCode: 0, error: "old error"}, "").rawError, null);
+});

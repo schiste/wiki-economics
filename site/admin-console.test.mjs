@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   applyAdminView,
   createAdaptivePoll,
+  createCommandRunner,
   deriveOperatorSituation,
   deriveProjectPipelineStages,
   hasActiveAdminWork,
@@ -352,4 +353,48 @@ test("overview issue summary collapses symptoms and omits snapshot noise covered
     ["data_quality_findings", 2, ["afwiki", "eswiki"]],
   ]);
   assert.match(summary[1].detail, /not separate pipeline failures/);
+});
+
+test("ten simultaneous submissions send one command and release the lock after rejection", async () => {
+  let calls = 0;
+  let reject;
+  const run = createCommandRunner(() => {
+    calls++;
+    return new Promise((_, fail) => { reject = fail; });
+  });
+  const first = run("fetch", "nlwiki");
+  const duplicates = Array.from({length: 9}, () => run("fetch", {wiki: "nlwiki"}));
+  assert.equal(calls, 1);
+  assert.deepEqual(await Promise.all(duplicates), Array(9).fill(null));
+  reject(new Error("offline"));
+  await assert.rejects(first, /offline/);
+  const retry = run("fetch", "nlwiki");
+  assert.equal(calls, 2);
+  reject(new Error("offline"));
+  await assert.rejects(retry, /offline/);
+});
+
+test("a stopped request cannot change a restarted poll", async () => {
+  const requests = [];
+  const timers = [];
+  const poller = createAdaptivePoll({
+    poll: signal => new Promise(resolve => requests.push({signal, resolve})),
+    setTimer: callback => timers.push(callback), clearTimer: () => {},
+  });
+  const first = poller.start();
+  await Promise.resolve();
+  poller.stop();
+  assert.ok(requests[0].signal.aborted);
+  const second = poller.start();
+  await Promise.resolve();
+  requests[0].resolve();
+  await first;
+  assert.equal(timers.length, 0);
+  assert.ok(poller.state().pending);
+  requests[1].resolve();
+  await second;
+  assert.equal(timers.length, 1);
+  poller.stop();
+  timers[0]();
+  assert.equal(poller.state().running, false);
 });

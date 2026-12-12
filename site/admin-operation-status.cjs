@@ -1,5 +1,7 @@
 "use strict";
 
+const {operationSucceeded} = require("./src/components/operation-state.js");
+
 const ANSI_ESCAPE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
 
 const STAGE_LABELS = Object.freeze({
@@ -338,7 +340,7 @@ function summarizeOperationLog(entry = {}, rawLog = "") {
 
   const errorLine = lastCapture(text, /^Error:\s*(.+)$/gm)
     || lastCapture(text, /^(!!![^\n]+)$/gm);
-  const succeeded = entry.state === "succeeded" || entry.exitCode === 0;
+  const succeeded = operationSucceeded(entry);
   const rawError = succeeded ? null : errorLine || entry.rawError || entry.error || null;
   const failure = succeeded
     ? {errorSummary: null, retryable: null, remediationCode: null, remediation: null}

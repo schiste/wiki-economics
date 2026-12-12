@@ -72,3 +72,17 @@ if (process.argv.includes("--probe")) {
     if (!rejected) throw new Error("Missed invalid import: " + source);
   }
 }
+
+const admin = ["site/src/admin.md"];
+const controls = ["site/src/components/admin-console.js"];
+check("Use the common operation state policy", [...admin, ...controls, "site/admin-operation-status.cjs"],
+  source => /\b(?:entry|run|direct|operation)\.exitCode\s*[!=]==?\s*0/.test(source),
+  "run.exitCode === 0");
+check("Bind poll lifecycle to an abortable request", controls,
+  source => !source.includes("previous.controller.abort()") || !source.includes("if (state !== request) return"),
+  "let stopped = false");
+check("Guard admin submissions before dispatch", admin,
+  source => !source.includes("const runCommand = createCommandRunner("), "async function runCommand() {}");
+check("Surface failed admin responses", admin,
+  source => /onError:\s*\(\)\s*=>\s*\{\s*\}/.test(source) || !source.includes("!r.ok || data.error"),
+  "if (data.error) return");

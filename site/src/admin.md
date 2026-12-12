@@ -10,6 +10,7 @@ toc: false
 ```js
 import {
   createAdaptivePoll,
+  createCommandRunner,
   createAdminViewNavigation,
   deriveOperatorSituation,
   deriveProjectPipelineStages,
@@ -22,6 +23,7 @@ import {
   summarizeOperatorStatus,
   upsertOperationReceipt
 } from "./components/admin-console.js"
+import {operationState, operationSucceeded} from "./components/operation-state.js"
 ```
 
 ```js
@@ -250,10 +252,12 @@ function syncOperationReceipts(status) {
   }
 }
 
-async function checkApi() {
+async function checkApi(signal) {
   try {
-    const r = await fetch(`${API}/status`, {credentials: "same-origin"})
-    const data = await r.json().catch(() => null)
+    const r = await fetch(`${API}/status`, {credentials: "same-origin", signal})
+    const data = await r.json()
+    if (signal.aborted) return
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid status response")
     if (r.status === 401) {
       apiAvailable.value = false
       jobStatus.value = data
@@ -276,17 +280,15 @@ async function checkApi() {
       jobStatus.value = data
     }
   } catch (error) {
+    if (signal.aborted) return
     apiAvailable.value = false
     jobStatus.value = null
     throw error
   }
 }
 
-async function runCommand(action, wikiOrOptions = null) {
+const runCommand = createCommandRunner(async (action, options) => {
   try {
-    const options = typeof wikiOrOptions === "string"
-      ? {wiki: wikiOrOptions}
-      : (wikiOrOptions ?? {})
     const requestedVersion = normalizeSnapshotVersion(options.version)
     if (requestedVersion && !SNAPSHOT_VERSION_RE.test(requestedVersion)) {
       recordOperationReceipt({
@@ -331,13 +333,13 @@ async function runCommand(action, wikiOrOptions = null) {
       })
       return null
     }
-    if (data.error) {
+    if (!r.ok || data.error) {
       recordOperationReceipt({
         action,
         wiki: options.wiki,
         state: "failed",
         title: `${actionLabel(action)} was not started`,
-        detail: data.error
+        detail: data.error || "Admin request failed (HTTP " + r.status + ")"
       })
       return null
     }
@@ -360,14 +362,14 @@ async function runCommand(action, wikiOrOptions = null) {
   } catch (e) {
     recordOperationReceipt({
       action,
-      wiki: typeof wikiOrOptions === "string" ? wikiOrOptions : wikiOrOptions?.wiki,
+      wiki: options.wiki,
       state: "failed",
       title: `${actionLabel(action)} was not started`,
       detail: "Admin server not reachable. Run scripts/dev.sh or start the Toolforge admin service."
     })
     return null
   }
-}
+})
 
 async function registerWiki(wiki, mode, resourceClass, {start = false, version = null} = {}) {
   const result = await runCommand(start ? "onboard-wiki" : "register-wiki", {
@@ -477,7 +479,7 @@ function actionTooltipWithApi(action, enabled = true) {
 statusPoller = createAdaptivePoll({
   poll: checkApi,
   isActive: () => hasActiveAdminWork(jobStatus.value),
-  onError: () => {}
+  onError: error => console.error("Admin status unavailable", error)
 })
 void statusPoller.start()
 // Stop the sole adaptive status loop on hot reload.
@@ -664,7 +666,7 @@ function operationalState(name, wiki) {
   if (fleetWork?.state) return fleetWork.state
   if (direct?.interrupted) return "interrupted"
   if (direct?.cancelled) return "cancelled"
-  if (direct && direct.exitCode !== 0 && direct.exitCode != null) return "failed"
+  if (direct && (direct.state === "failed" || (direct.exitCode != null && !operationSucceeded(direct)))) return "failed"
   if (lifecycle?.publication === "hidden" && lifecycle?.refresh === "qualification"
       && truth?.qualification?.structurallyValid) return "qualified"
   if (!wiki.tracked && latestPlanByWiki.has(name)) return "planned"
@@ -1354,7 +1356,7 @@ function classifyRefreshHealth(last, scheduleCron) {
     }
     return {status: "healthy", message: `Running${last.currentStage ? `: ${last.currentStage}` : ""}.`}
   }
-  if (last.state === "failed" || last.exitCode !== 0) {
+  if (!operationSucceeded(last)) {
     return {status: "failed", message: `Last run failed${last.failingStage ? ` at ${last.failingStage}` : ""}.`}
   }
   return {status: "healthy", message: "Last run succeeded."}
@@ -1392,13 +1394,13 @@ function formatTransferRate(bytesPerSecond) {
 
 function collapsePublicationHistory(runs) {
   const latestSuccessAt = runs
-    .filter((run) => run.state === "succeeded" || run.exitCode === 0)
+    .filter((run) => operationSucceeded(run))
     .map((run) => Date.parse(run.finishedAt || run.startedAt || 0))
     .filter(Number.isFinite)
     .sort((left, right) => right - left)[0] || 0
   const groups = new Map()
   for (const run of runs) {
-    const failed = run.state !== "succeeded" && run.exitCode !== 0
+    const failed = !operationSucceeded(run)
     const finishedAt = Date.parse(run.finishedAt || run.startedAt || 0)
     const resolved = failed && Number.isFinite(finishedAt) && finishedAt < latestSuccessAt
     const signature = JSON.stringify([
@@ -1569,7 +1571,7 @@ display(html`<div id="admin-publication-workbench" class="admin-refresh-panel">
       ${groupedRefreshHistory.map(run => html`<tr>
         <td>${formatRefreshTimestamp(run.startedAt)}</td>
         <td>${formatRefreshTimestamp(run.finishedAt)}</td>
-        <td style=${"color:" + (run.state === "succeeded" || run.exitCode === 0 || run.resolved ? "#2e7d32" : "#c62828")}>${run.state === "succeeded" || run.exitCode === 0 ? "Success" : run.resolved ? "Resolved by later success" : `Failed (${run.exitCode})`}</td>
+        <td style=${"color:" + (operationSucceeded(run) || run.resolved ? "#2e7d32" : "#c62828")}>${operationSucceeded(run) ? "Success" : run.resolved ? "Resolved by later success" : `Failed (${run.exitCode})`}</td>
         <td>${run.attemptCount}</td>
         <td>${formatRefreshDuration(run.durationSecs)}</td>
         <td>${formatRefreshBytes(run.memoryPeakBytes)} / ${formatRefreshBytes(run.memoryLimitBytes)}</td>
@@ -1897,7 +1899,7 @@ function evidenceItems(name, wiki, lifecycle, direct, fleetWork, plan) {
     ["Metrics", qualification
       ? `${qualification.artifactCount} checksum-backed artifacts · ${formatRefreshBytes(qualification.artifactBytes)}`
       : metricTruth ? `${metricTruth.present.length}/${metricTruth.expected.length} required${metricTruth.missing.length ? ` · missing ${metricTruth.missing.join(", ")}` : ""}` : "no receipt evidence"],
-    ["Last activity", direct ? `${operationLabel(direct.state || (direct.exitCode === 0 ? "succeeded" : "failed"))} · ${relativeTime(operationTimestamp(direct))}` : "no operator run recorded"],
+    ["Last activity", direct ? `${operationLabel(operationState(direct))} · ${relativeTime(operationTimestamp(direct))}` : "no operator run recorded"],
     ["Worker", fleetWork ? `${fleetWork.workerId || fleetWork.resourceClass || "unclaimed"} · ${fleetWork.heartbeatAt ? `heartbeat ${relativeTime(fleetWork.heartbeatAt)}` : "no heartbeat"}` : "no fleet lease"]
   ]
 }
