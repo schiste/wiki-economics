@@ -7,29 +7,18 @@ import {
   aggregateFunnel,
   aggregateInequalityByPeriod,
   aggregatePatrolByPeriod,
-  combinedNamespaces,
-  combinedRange,
   detailWikis,
   formatWiki,
   matchesDefaultSelection,
   wikiMatches,
-  withAllWikis,
 } from "./src/components/wiki-scope.js";
 import {selectBrowserEntries} from "./src/components/browser-data.js";
 
-test("all-wiki scope has a stable value, label, range, and namespace union", () => {
-  assert.deepEqual(withAllWikis(["ptwiki", "nlwiki"]), [ALL_WIKIS, "ptwiki", "nlwiki"]);
+test("all-wiki scope has a stable value and label", () => {
+  assert.equal(ALL_WIKIS, "all");
   assert.equal(formatWiki(ALL_WIKIS), "All wikis");
   assert.equal(wikiMatches({wiki: "nlwiki"}, ALL_WIKIS), true);
   assert.equal(wikiMatches({wiki: "nlwiki"}, "ptwiki"), false);
-  assert.deepEqual(combinedRange(new Map([
-    ["nlwiki", {mn: "2001-01", mx: "2026-07"}],
-    ["ptwiki", {mn: "2002-03", mx: "2026-06"}],
-  ])), {mn: "2001-01", mx: "2026-07"});
-  assert.deepEqual(combinedNamespaces(new Map([
-    ["nlwiki", [1, 0, null]],
-    ["ptwiki", [2, 0]],
-  ])), [0, 1, 2, null]);
 });
 
 test("detail wiki pickers exclude the portfolio scope and preserve source order", () => {

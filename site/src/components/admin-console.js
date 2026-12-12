@@ -1,14 +1,14 @@
 const RECEIPT_SCHEMA_VERSION = 1;
 const DEFAULT_RECEIPT_KEY = "wiki-economics.admin.operation-receipts.v1";
 
-export const ADMIN_VIEWS = Object.freeze([
+const ADMIN_VIEWS = Object.freeze([
   {id: "overview", label: "Control room", description: "What is happening and what needs a decision"},
   {id: "wikis", label: "Projects", description: "Start work and manage project lifecycle"},
   {id: "runs", label: "Runs & logs", description: "Active work, run evidence, and operator audit"},
   {id: "quality", label: "Data quality", description: "Metric receipts, anomalies, and merged outputs"}
 ]);
 
-export const PROJECT_PIPELINE_STAGES = Object.freeze([
+const PROJECT_PIPELINE_STAGES = Object.freeze([
   {id: "snapshot", label: "Select snapshot", receiptStages: ["snapshot_validate", "candidate_discovery"]},
   {id: "source", label: "Fetch history", receiptStages: ["source_window"]},
   {id: "ingest", label: "Ingest metric input", receiptStages: ["source_window"]},
@@ -494,7 +494,7 @@ export function upsertOperationReceipt(receipts, receipt, {now = () => new Date(
     .slice(0, limit);
 }
 
-export function operationReceiptsFromStatus(status) {
+function operationReceiptsFromStatus(status) {
   const operations = status?.adminOperations;
   if (!operations) return [];
   return [

@@ -624,8 +624,5 @@ module.exports = {
   buildOperationalTruth,
   completedSnapshots,
   expectedMetricsForWiki,
-  infrastructureTruth,
   latestPublicationPreflight,
-  allowedFailureActions,
-  metricDefinitions,
 };

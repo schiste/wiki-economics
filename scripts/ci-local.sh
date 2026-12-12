@@ -38,6 +38,10 @@ release_llvm_cov_lock() {
 
 trap 'release_llvm_cov_lock; rm -rf -- "$SITE_FIXTURE_ROOT"' EXIT
 
+node scripts/static/preflight.mjs
+npm ci --prefix scripts/static --ignore-scripts
+scripts/static/check.sh
+
 echo "==> node scripts/verify-runtime.cjs"
 node scripts/verify-runtime.cjs
 

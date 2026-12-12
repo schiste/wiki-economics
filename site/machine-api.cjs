@@ -2916,16 +2916,5 @@ function createMachineApi(options = {}) {
 }
 
 module.exports = {
-  API_PREFIX,
-  FRESHNESS_PATH,
-  MCP_PATH,
-  MCP_LATEST_PROTOCOL,
-  MAX_MCP_BATCH_MESSAGES,
-  UNKNOWN_DIMENSION,
-  PATROL_APPLICABILITY,
-  TOOL_DEFINITIONS,
-  buildPublicCatalog,
-  createRateLimiter,
   createMachineApi,
-  normalizeArtifactName,
 };

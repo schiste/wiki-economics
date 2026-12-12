@@ -435,13 +435,10 @@ function applyLifecycleMutation({
 
 module.exports = {
   applyLifecycleMutation,
-  atomicWriteJson,
-  canonicalJson,
   immutableAuditEvent,
   mutateRegistry,
   qualificationCandidates,
   readAuditTrail,
   readLifecycle,
   registryRevision,
-  updateExplicitDatasetCoverage,
 };

@@ -342,7 +342,6 @@ function buildWikiQuality({wiki, definitions, dataDir, outputDir, gate, index, s
 module.exports = {
   buildWikiQuality,
   compareNumber,
-  loadReceiptEvidence,
   monthDistance,
   safeDescendant,
 };

@@ -1,5 +1,5 @@
 export const ALL_WIKIS = "all";
-export const ALL_WIKIS_LABEL = "All wikis";
+const ALL_WIKIS_LABEL = "All wikis";
 
 export function isAllWikis(wiki) {
   return wiki === ALL_WIKIS;
@@ -13,40 +13,12 @@ export function formatWiki(wiki) {
   return isAllWikis(wiki) ? ALL_WIKIS_LABEL : wiki;
 }
 
-export function withAllWikis(wikis) {
-  return [ALL_WIKIS, ...wikis.filter(wiki => !isAllWikis(wiki))];
-}
-
 /**
  * Return the concrete wiki scopes available to analytical detail pages.
  * "all" is a publication scope used by the portfolio homepage, not a wiki.
  */
 export function detailWikis(wikis) {
   return [...new Set(wikis.filter(wiki => wiki && !isAllWikis(wiki)))];
-}
-
-export function combinedRange(rangeByWiki) {
-  let mn = null;
-  let mx = null;
-  for (const [wiki, range] of rangeByWiki) {
-    if (isAllWikis(wiki)) continue;
-    if (range?.mn && (!mn || range.mn < mn)) mn = range.mn;
-    if (range?.mx && (!mx || range.mx > mx)) mx = range.mx;
-  }
-  return {mn: mn ?? "", mx: mx ?? ""};
-}
-
-export function combinedNamespaces(nsByWiki) {
-  const namespaces = new Set();
-  for (const [wiki, values] of nsByWiki) {
-    if (isAllWikis(wiki)) continue;
-    for (const value of values) namespaces.add(value);
-  }
-  return [...namespaces].sort((left, right) => {
-    if (left == null) return right == null ? 0 : 1;
-    if (right == null) return -1;
-    return left - right;
-  });
 }
 
 /**

@@ -259,4 +259,4 @@ function evaluateFreshness({last = null, history = [], lastSuccessful = null, la
   };
 }
 
-module.exports = {DAY_MS, DEFAULT_THRESHOLDS, OPERATIONS_SLOS, evaluateFreshness, successfulRuns};
+module.exports = {DAY_MS, evaluateFreshness, successfulRuns};
