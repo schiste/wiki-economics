@@ -8,13 +8,8 @@ import * as Plot from "npm:@observablehq/plot"
 import {html} from "npm:htl@1.0.0"
 import {fmtBytes, fmtNum} from "./components/filters.js"
 
-const [gdp, labor, inequality, patrol, variation] = await Promise.all([
-  FileAttachment("data/defaults_gdp.json").json(),
-  FileAttachment("data/defaults_labor.json").json(),
-  FileAttachment("data/defaults_inequality.json").json(),
-  FileAttachment("data/defaults_patrol.json").json(),
-  FileAttachment("data/defaults_edit_variation.json").json(),
-])
+const portfolio = await FileAttachment("portfolio.json").json()
+const {coverageStart, latestOutput, latestWorkforce, latestChurn, latestInequality, latestPatrol, topVariation} = portfolio
 
 const wikiNames = {
   afwiki: "Afrikaans", arwiki: "Arabic", arzwiki: "Egyptian Arabic",
@@ -24,21 +19,11 @@ const wikiNames = {
   svwiki: "Swedish", swwiki: "Swahili", viwiki: "Vietnamese", yowiki: "Yoruba",
   zhwiki: "Chinese",
 }
-const wikis = (gdp.wikis ?? []).map(({wiki}) => ({wiki, name: wikiNames[wiki] ?? wiki}))
-const latestOutput = gdp.output?.at(-1) ?? {}
-const latestWorkforce = labor.workforce?.at(-1) ?? {}
-const latestChurn = labor.churn?.at(-1) ?? {}
-const latestInequality = inequality.data?.at(-1) ?? {}
-const latestPatrol = patrol.patrol?.at(-1) ?? {}
-const topVariation = variation.topVariation?.slice(0, 5) ?? []
+const wikis = (portfolio.wikis ?? []).map(({wiki}) => ({wiki, name: wikiNames[wiki] ?? wiki}))
 const productiveShare = latestOutput.total_edits > 0
   ? latestOutput.productive_edits / latestOutput.total_edits * 100
   : null
 const netCommunityChange = (latestChurn.arrivals ?? 0) - (latestChurn.departures ?? 0)
-const coverageStart = [...(gdp.rangeByWiki ?? [])]
-  .filter(({wiki}) => wiki !== "all")
-  .map(({mn}) => mn)
-  .sort()[0] ?? "—"
 
 function pct(value, digits = 1) {
   return Number.isFinite(value) ? `${value.toFixed(digits)}%` : "—"
@@ -55,7 +40,7 @@ function displayTitle(title) {
 ```
 
 <header class="portfolio-hero">
-  <div class="portfolio-eyebrow">Wikipedia activity portfolio · ${wikis.length} language editions · ${coverageStart}—${gdp.maxMonth ?? "present"}</div>
+  <div class="portfolio-eyebrow">Wikipedia activity portfolio · ${wikis.length} language editions · ${coverageStart}—${portfolio.maxMonth ?? "present"}</div>
   <div class="portfolio-hero-grid">
     <div>
       <p class="portfolio-deck">A combined view of production, participation, concentration, and review across every Wikipedia edition currently managed by this project.</p>
@@ -125,9 +110,9 @@ Plot.plot({
   x: {label: null, tickFormat: d => String(d)},
   y: {grid: true, label: "Edits", tickFormat: fmtNum},
   marks: [
-    Plot.areaY(gdp.output ?? [], {x: "period", y: "total_edits", fill: "var(--wk-blue)", fillOpacity: 0.13}),
-    Plot.lineY(gdp.output ?? [], {x: "period", y: "total_edits", stroke: "var(--wk-blue)", strokeWidth: 2.2}),
-    Plot.dot((gdp.output ?? []).slice(-1), {x: "period", y: "total_edits", fill: "var(--wk-coral)", r: 4}),
+    Plot.areaY(portfolio.output ?? [], {x: "period", y: "total_edits", fill: "var(--wk-blue)", fillOpacity: 0.13}),
+    Plot.lineY(portfolio.output ?? [], {x: "period", y: "total_edits", stroke: "var(--wk-blue)", strokeWidth: 2.2}),
+    Plot.dot((portfolio.output ?? []).slice(-1), {x: "period", y: "total_edits", fill: "var(--wk-coral)", r: 4}),
     Plot.ruleY([0]),
   ],
 })

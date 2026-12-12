@@ -52,9 +52,10 @@ short publisher Job
   -> retain status/history and prune bounded stale/release artifacts
 ```
 
-Stages share the selected snapshot and pipeline task identity; the isolated
-monthly worker gives each stage a distinct run ID so logs and resource receipts
-remain independently traceable. Stage receipts permit unchanged work to be
+Stages share the pinned snapshot and candidate run ID. The isolated monthly
+worker prepares one source at a time under the candidate directory. It must
+never select a live snapshot or write through a published wiki symlink.
+Recovery preserves newer snapshots and ready candidates. Stage receipts permit unchanged work to be
 reused; explicit algorithm/schema versions force a recompute even when inputs
 are unchanged. The site cannot switch unless the publication receipt still
 matches immediately before publication. See

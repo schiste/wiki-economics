@@ -1484,7 +1484,9 @@ pub fn retire_inactive_snapshots(data_dir: &Path, wiki: &str) -> Result<usize> {
         }
         for entry in fs::read_dir(&snapshots_root)? {
             let entry = entry?;
-            if entry.file_type()?.is_dir() && entry.file_name() != active.as_str() {
+            if entry.file_type()?.is_dir()
+                && entry.file_name().to_string_lossy().as_ref() < active.as_str()
+            {
                 fs::remove_dir_all(entry.path())?;
                 removed += 1;
             }
@@ -1503,7 +1505,9 @@ pub fn retire_inactive_snapshots(data_dir: &Path, wiki: &str) -> Result<usize> {
     let state_root = data_dir.join(SNAPSHOT_STATE_DIRNAME).join(wiki);
     for entry in fs::read_dir(&state_root)? {
         let entry = entry?;
-        if entry.file_type()?.is_dir() && entry.file_name() != active.as_str() {
+        if entry.file_type()?.is_dir()
+            && entry.file_name().to_string_lossy().as_ref() < active.as_str()
+        {
             fs::remove_dir_all(entry.path())?;
             removed += 1;
         }
@@ -3289,7 +3293,7 @@ mod tests {
         let wiki = "nlwiki";
         assert_eq!(retire_inactive_snapshots(root, wiki)?, 0);
 
-        for version in ["2026-06", "2026-07"] {
+        for version in ["2026-06", "2026-07", "2026-08"] {
             fs::create_dir_all(snapshot_analytical_wiki_dir(root, wiki, version)?)?;
             fs::create_dir_all(snapshot_warehouse_wiki_dir(root, wiki, version)?)?;
         }
@@ -3303,7 +3307,11 @@ mod tests {
         }
         publish_test_snapshot_pointer(root, wiki, "2026-07")?;
 
+        let staged = root.join(SNAPSHOT_STATE_DIRNAME).join(wiki).join("2026-08");
+        fs::create_dir_all(&staged)?;
         assert_eq!(retire_inactive_snapshots(root, wiki)?, 6);
+        assert!(staged.is_dir());
+        assert!(snapshot_analytical_wiki_dir(root, wiki, "2026-08")?.is_dir());
         assert!(snapshot_analytical_wiki_dir(root, wiki, "2026-07")?.is_dir());
         assert!(snapshot_warehouse_wiki_dir(root, wiki, "2026-07")?.is_dir());
         assert!(!snapshot_analytical_wiki_dir(root, wiki, "2026-06")?.exists());

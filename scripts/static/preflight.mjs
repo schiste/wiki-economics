@@ -76,3 +76,29 @@ for (const [path, source] of sources) {
     }
   }
 }
+
+// A fleet claim prepares a hidden candidate. Only the publisher can switch
+// the active site or snapshot. Legacy refresh stages write into live output.
+const isolated = "deploy/toolforge/run-fleet-isolated-prepare.sh";
+function unsafeWorker(source) {
+  return /run-refresh[^\s]*\.sh/.test(source) || !source.includes("run-prepare-wiki.sh");
+}
+if (process.argv.includes("--probe") && !unsafeWorker("run-prepare-wiki.sh\nrun-refresh-page-week.sh")) {
+  throw new Error("Missed live output write from isolated worker");
+}
+if (unsafeWorker(readFileSync(isolated, "utf8"))) fail(isolated, "Use candidate preparation only");
+const policy = JSON.parse(readFileSync("config/capacity-qualification.json", "utf8"));
+const registry = JSON.parse(readFileSync("config/wiki-lifecycle.json", "utf8"));
+for (const [wiki, entry] of Object.entries(registry.wikis)) {
+  if (entry.refresh === "scheduled" && entry.publication === "published" &&
+      (!policy.wikis[wiki] || policy.wikis[wiki].publication_eligible === false)) {
+    fail("config/capacity-qualification.json", "Missing production capacity profile for " + wiki);
+  }
+}
+
+const homepage = "site/src/index.md";
+const loadsDetail = /FileAttachment\(\s*["'`].*defaults_/;
+if (process.argv.includes("--probe") && !loadsDetail.test('FileAttachment("data/defaults_gdp.json")')) {
+  throw new Error("Missed detail attachment on portfolio");
+}
+if (loadsDetail.test(readFileSync(homepage, "utf8"))) fail(homepage, "Use the compact portfolio attachment");

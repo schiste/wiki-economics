@@ -145,7 +145,18 @@ impl PatrolSourcePlan {
         let recombined_status = job_status(recombined);
         let split_status = job_status(split);
 
-        let selected = if recombined_status == "done" {
+        // Wikimedia can mark recombination done before it publishes digests.
+        // Never download an unchecked object. The completed split job must
+        // independently pass the same size, checksum and contiguity checks.
+        let missing_digests = recombined
+            .and_then(|job| job.get("files"))
+            .and_then(Value::as_object)
+            .is_some_and(|files| {
+                files
+                    .values()
+                    .any(|file| file["md5"].is_null() || file["sha1"].is_null())
+            });
+        let selected = if recombined_status == "done" && !missing_digests {
             Some((
                 PatrolSourceLayout::Recombined,
                 parse_job_sources(recombined, wiki, &logging_dump_date)?,

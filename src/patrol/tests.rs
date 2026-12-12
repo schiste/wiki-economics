@@ -1043,7 +1043,9 @@ fn patrol_plan_uses_complete_split_inventory_and_rejects_incomplete_metadata() -
     let data_dir = TestDir::new()?;
     let split = json!({
         "jobs": {
-            "xmlpagelogsdumprecombine": {"status": "waiting", "updated": "", "files": {}},
+            "xmlpagelogsdumprecombine": {"status": "done", "files": {
+                "testwiki-20260901-pages-logging.xml.gz": {"size": 3, "url": "/testwiki/20260901/testwiki-20260901-pages-logging.xml.gz"}
+            }},
             "xmlpagelogsdump": {
                 "status": "done",
                 "updated": "2026-09-04 00:00:00",

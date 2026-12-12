@@ -5649,6 +5649,8 @@ fn retire_candidates_outside_rollback(
 ) -> Result<usize> {
     let root = output_dir.join("_candidates").join(wiki);
     let retained = output_dir.join(retained_relative);
+    let (active_snapshot, _) =
+        candidate_identity(&retained).context("invalid retained candidate")?;
     let rollback = rollback_relative.map(|relative| output_dir.join(relative));
     let mut protected: BTreeSet<PathBuf> = BTreeSet::new();
     protected.insert(retained.clone());
@@ -5677,6 +5679,10 @@ fn retire_candidates_outside_rollback(
             let Some((snapshot, run_id)) = candidate_identity(&candidate_dir) else {
                 continue;
             };
+            // Recovery may resume after workers prepared later generations.
+            if snapshot > active_snapshot {
+                continue;
+            }
             let generation = CandidateGeneration::new(output_dir, wiki, snapshot, run_id);
             let reason = "adopted legacy ready candidate";
             let record = generation.adopt(GState::Ready, reason)?;
@@ -5999,6 +6005,14 @@ pub(crate) fn commit_ready_publication(
         let retired_candidates = retire_superseded_candidates(output_dir, entry, run_id)?;
         storage::retire_inactive_snapshots(data_dir, &entry.wiki)?;
         remove_committed_backup(output_dir, entry.backup_relative.as_deref())?;
+        let index = ready_index_path(output_dir, &entry.wiki);
+        if read_json::<ReadyCandidateIndex>(&index).is_ok_and(|existing| {
+            existing.wiki == entry.wiki && existing.newest_valid_ready.snapshot > entry.snapshot
+        }) {
+            // Validate and repair the newer index against the active link.
+            indexed_latest_ready_candidate(data_dir, output_dir, &entry.wiki)?;
+            continue;
+        }
         let selected_ready: ReadyWikiCandidate = read_json(&selected.join("ready.json"))?;
         write_ready_index(
             data_dir,
@@ -10524,7 +10538,24 @@ mod tests {
         interrupted.entries[0].previous_candidate_relative =
             Some("_candidates/nlwiki/invalid/run".to_string());
         atomic_json(&selection_file, &interrupted)?;
+        let future = fixture
+            .output
+            .path()
+            .join("_candidates/nlwiki/2026-04/pending");
+        fs::create_dir_all(&future)?;
+        fs::write(future.join("ready.json"), b"still being prepared")?;
+        let index_path = ready_index_path(fixture.output.path(), "nlwiki");
+        let mut stale: ReadyCandidateIndex = read_json(&index_path)?;
+        stale.newest_valid_ready.snapshot = "2026-04".to_string();
+        atomic_json(&index_path, &stale)?;
         commit_ready_publication(fixture.data.path(), fixture.output.path(), "publish-2")?;
+        assert!(future.join("ready.json").is_file());
+        assert_eq!(
+            read_json::<ReadyCandidateIndex>(&index_path)?
+                .newest_valid_ready
+                .snapshot,
+            "2026-03"
+        );
 
         let active = fixture.output.path().join("nlwiki");
         assert!(active.is_symlink());

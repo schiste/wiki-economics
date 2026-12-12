@@ -308,7 +308,7 @@ fn enqueue_at(
         report.leased = 1;
         return Ok(report);
     }
-    let task = FleetTask {
+    let mut task = FleetTask {
         schema_version: TASK_SCHEMA_VERSION,
         queue_algorithm_version: QUEUE_ALGORITHM_VERSION.to_string(),
         task_id: task_identity(wiki, snapshot)?,
@@ -326,6 +326,16 @@ fn enqueue_at(
         report.unchanged = 1;
         return Ok(report);
     }
+    // Only an explicit retry can renew an exhausted snapshot's budget.
+    let prefix = format!("{wiki}-{}-attempt-", task.task_id);
+    for entry in fs::read_dir(queue_root.join("quarantine"))? {
+        let name = entry?.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&prefix) && name.ends_with(".json") {
+            report.quarantined += 1;
+            return Ok(report);
+        }
+    }
     let pending = pending_path(queue_root, wiki);
     if pending.is_file() {
         let existing: FleetTask = read_json(&pending)?;
@@ -334,6 +344,9 @@ fn enqueue_at(
             // Resource classification and observations are scheduling metadata.
             // Refresh them without turning the same immutable snapshot into new
             // semantic work or changing its stable task identity.
+            task.attempt = existing.attempt;
+            task.not_before_unix = existing.not_before_unix;
+            task.discovered_at_unix = existing.discovered_at_unix;
             atomic_write_json(&pending, &task)?;
             report.unchanged = 1;
             return Ok(report);
@@ -1232,11 +1245,37 @@ mod tests {
 
         let first_failure = fail_claim_at(root.path(), &first, "temporary\nfailure", 2, 1_010)?;
         assert!(!first_failure);
+        enqueue_fixture(
+            root.path(),
+            &first.task.wiki,
+            "2026-08",
+            "controller-2",
+            1_020,
+        )?;
         assert!(claim_at(root.path(), ResourceClass::Small, "worker-3", 60, 1_100)?.is_none());
         let retry = claim_at(root.path(), ResourceClass::Small, "worker-3", 60, 1_700)?
             .context("retry should become eligible after backoff")?;
         assert!(fail_claim_at(root.path(), &retry, "permanent", 2, 1_701)?);
+        let blocked = enqueue_fixture(
+            root.path(),
+            &retry.task.wiki,
+            "2026-08",
+            "controller-3",
+            2_000,
+        )?;
+        assert_eq!(blocked.quarantined, 1);
         assert!(!pending_path(root.path(), &retry.task.wiki).exists());
+        assert_eq!(
+            enqueue_fixture(
+                root.path(),
+                &retry.task.wiki,
+                "2026-09",
+                "controller-4",
+                2_100
+            )?
+            .scheduled,
+            1
+        );
         assert!(
             fs::read_dir(root.path().join("quarantine"))?
                 .next()

@@ -11,7 +11,7 @@ export default {
       project: ["scripts/*.cjs", "deploy/toolforge/*.cjs"],
     },
     site: {
-      entry: ["src/*.md", "admin-server.cjs", "observablehq.config.js", "*.test.{mjs,cjs}", "data-build/*.cjs"],
+      entry: ["src/*.md", "src/portfolio.json.js", "admin-server.cjs", "observablehq.config.js", "*.test.{mjs,cjs}", "data-build/*.cjs"],
       project: ["src/**/*.js", "src/*.md", "*.{js,cjs,mjs}", "data-build/*.cjs"],
       // Observable resolves these automatically for JSX and implicit d3 globals.
       ignoreDependencies: ["react", "react-dom", "d3"],

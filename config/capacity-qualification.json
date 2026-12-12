@@ -10,6 +10,22 @@
     "rollback": "Remove large from the affected wiki allowlist; incomplete work remains publication-invisible and returns to quarantine."
   },
   "wikis": {
+    "dewiki": {
+      "qualification_status": "promoted",
+      "publication_eligible": true,
+      "promotion_evidence": {
+        "snapshot": "2026-08",
+        "candidate_run_id": "admin-retained-v6-cohort-20260926-dewiki",
+        "ready_receipt_sha256": "3fafaa648fde811d54d5a1277ad63ae700a0f6698b06575f4a1e009ab57be226",
+        "qualification_run_id": "qualify-dewiki-20260918T211628Z-7",
+        "qualification_receipt_sha256": "a430b335b4737848008d10644d413d7e6a0163e83fdf5fce614bdb415f490bbd"
+      },
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "raw_transient_requirement_bytes": 26843545600,
+      "maximum_source_workers": 1,
+      "required_bucket_counts": [256]
+    },
     "elwiki": {
       "qualified_workload_profiles": ["small"],
       "qualified_workload_bucket_counts": [256],

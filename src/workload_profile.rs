@@ -977,6 +977,22 @@ mod tests {
             ProfileSelectionMode::Automatic,
         );
         large.ensure_compute_qualified_with(true)?;
+        let german = profile(
+            "dewiki",
+            WorkloadProfileName::Small,
+            ProfileSelectionMode::Automatic,
+        );
+        german.ensure_source_qualified_with(1, true)?;
+        assert!(german.ensure_source_qualified_with(2, true).is_err());
+        assert!(
+            profile(
+                "dewiki",
+                WorkloadProfileName::Large,
+                ProfileSelectionMode::Automatic
+            )
+            .ensure_compute_qualified_with(true)
+            .is_err()
+        );
         let enwiki_published = profile(
             "enwiki",
             WorkloadProfileName::Large,
