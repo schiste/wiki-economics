@@ -12,6 +12,9 @@ function decoder() {
     ]).then(async ([Arrow, Parquet]) => {
       await Parquet.default({module_or_path: import.meta.resolve("npm:parquet-wasm/esm/parquet_wasm_bg.wasm")});
       return {Arrow, Parquet};
+    }).catch(error => {
+      decoderPromise = undefined;
+      throw error;
     });
   }
   return decoderPromise;
@@ -99,18 +102,27 @@ export function makeRowsLoader(metrics, {
   indexUrl = DEFAULT_INDEX_URL,
   fetchImpl = (...args) => fetch(...args),
   cache = createBrowserCache(),
+  decode = decodeParquet,
+  now = () => performance.now(),
 } = {}) {
   let indexPromise;
-  let activeKey;
-  let activePromise;
+  let expiresAt = 0;
+  const pending = new Map();
 
   async function indexAndUrl() {
-    if (!indexPromise) {
+    if (!indexPromise || now() >= expiresAt) {
+      expiresAt = Infinity;
       indexPromise = (async () => {
         const response = await fetchImpl(indexUrl, {cache: "no-cache"});
         if (!response.ok) throw new Error(`Unable to load browser data index (${response.status})`);
         return {index: validateBrowserIndex(await response.json()), url: response.url || indexUrl};
-      })();
+      })().then(result => {
+        expiresAt = now() + 60_000;
+        return result;
+      }).catch(error => {
+        indexPromise = undefined;
+        throw error;
+      });
     }
     return indexPromise;
   }
@@ -118,17 +130,16 @@ export function makeRowsLoader(metrics, {
   return async function loadRows(wiki, range = {}) {
     const {index, url} = await indexAndUrl();
     const entries = selectBrowserEntries(index, metrics, wiki, range);
-    const key = `${wiki}:${entries.map(entry => entry.sha256).join(":")}`;
-    if (activeKey === key && activePromise) return activePromise;
-    activeKey = key;
-    activePromise = (async () => {
+    const key = JSON.stringify([index.generation, wiki, entries.map(entry => entry.file)]);
+    if (pending.has(key)) return pending.get(key);
+    const task = (async () => {
       const started = performance.now();
       let cacheHits = 0;
       let compressedBytes = 0;
       const grouped = new Map(Object.values(metrics).map(metric => [metric, []]));
-      for (const entry of entries) {
+      async function loadPartition(entry) {
         let buffer = await cache.get(entry, index.cache_schema_version);
-        if (buffer) {
+        if (buffer && buffer.byteLength === entry.bytes && await sha256Hex(buffer) === entry.sha256) {
           cacheHits += 1;
         } else {
           const response = await fetchImpl(new URL(`/${entry.file}`, url).href);
@@ -137,12 +148,20 @@ export function makeRowsLoader(metrics, {
           if (buffer.byteLength !== entry.bytes || await sha256Hex(buffer) !== entry.sha256) {
             throw new Error(`Browser data integrity check failed for ${entry.file}`);
           }
-          void cache.put(entry, index.cache_schema_version, buffer).catch(() => false);
+          await cache.put(entry, index.cache_schema_version, buffer);
         }
         compressedBytes += entry.bytes;
-        const rows = await decodeParquet(buffer);
-        const list = grouped.get(entry.metric);
-        for (const row of rows) list.push(row);
+        return {entry, buffer};
+      }
+      // Overlap two independent reads, then decode in shard order. Decoding
+      // more than one Arrow table at a time multiplies peak heap usage.
+      for (let offset = 0; offset < entries.length; offset += 2) {
+        const batch = await Promise.all(entries.slice(offset, offset + 2).map(loadPartition));
+        for (const {entry, buffer} of batch) {
+          const rows = await decode(buffer);
+          const list = grouped.get(entry.metric);
+          for (const row of rows) list.push(row);
+        }
       }
       const output = Object.fromEntries(Object.entries(metrics).map(([name, metric]) => [name, grouped.get(metric)]));
       emitLoad({wiki, metrics: [...new Set(Object.values(metrics))].sort(), compressedBytes,
@@ -150,12 +169,11 @@ export function makeRowsLoader(metrics, {
         durationMs: performance.now() - started});
       return output;
     })();
+    pending.set(key, task);
     try {
-      return await activePromise;
-    } catch (error) {
-      activeKey = undefined;
-      activePromise = undefined;
-      throw error;
+      return await task;
+    } finally {
+      pending.delete(key);
     }
   };
 }

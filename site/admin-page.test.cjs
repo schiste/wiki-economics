@@ -162,8 +162,9 @@ test("admin is split into keyboard-addressable focused views", () => {
 });
 
 test("operator outcomes use durable inline receipts instead of blocking alerts", () => {
-  assert.match(source, /readOperationReceipts\(\)/);
-  assert.match(source, /persistOperationReceipts/);
+  assert.match(source, /receiptSession\.select\(authState\.value\)/);
+  assert.match(source, /receiptSession\.save/);
+  assert.match(source, /onclick=\$\{signOut\}/);
   assert.match(source, /role="log" aria-live="polite"/);
   assert.match(source, /Admin authentication is required/);
   assert.doesNotMatch(source, /\balert\s*\(/);

@@ -19,14 +19,17 @@ function toCSV(data) {
 }
 
 function triggerDownload(blob, filename) {
-  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const url = URL.createObjectURL(blob);
+  try {
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+  } finally {
+    URL.revokeObjectURL(url);
+    a.remove();
+  }
 }
 
 /**
@@ -60,25 +63,30 @@ async function svgToPNG(svgEl) {
   const svgBlob = new Blob([svgStr], {type: "image/svg+xml;charset=utf-8"});
   const url = URL.createObjectURL(svgBlob);
 
-  const img = new Image();
-  await new Promise((resolve, reject) => {
-    img.onload = resolve;
-    img.onerror = reject;
-    img.src = url;
-  });
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = url;
+    });
 
-  const scale = 2;
-  const canvas = document.createElement("canvas");
-  canvas.width = rect.width * scale;
-  canvas.height = rect.height * scale;
-  const ctx = canvas.getContext("2d");
-  ctx.scale(scale, scale);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, rect.width, rect.height);
-  ctx.drawImage(img, 0, 0, rect.width, rect.height);
-  URL.revokeObjectURL(url);
-
-  return new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = rect.width * scale;
+    canvas.height = rect.height * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, rect.width, rect.height);
+    ctx.drawImage(img, 0, 0, rect.width, rect.height);
+    return await new Promise((resolve, reject) => canvas.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error("PNG encoding failed"));
+    }, "image/png"));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /**
@@ -102,7 +110,12 @@ function printChartSection(section) {
     window.removeEventListener("afterprint", cleanup);
   };
   window.addEventListener("afterprint", cleanup);
-  window.print();
+  try {
+    window.print();
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 }
 
 /**
@@ -123,11 +136,23 @@ export function withExport(plot, data, name) {
   bar.querySelector('[data-type="csv"]').onclick = () => {
     triggerDownload(new Blob([toCSV(data)], {type: "text/csv"}), `${name}.csv`);
   };
-  bar.querySelector('[data-type="png"]').onclick = async () => {
-    const svg = wrap.querySelector("svg");
-    if (!svg) return;
-    const blob = await svgToPNG(svg);
-    if (blob) triggerDownload(blob, `${name}.png`);
+  const png = bar.querySelector('[data-type="png"]');
+  const message = html`<span role="status"></span>`;
+  bar.appendChild(message);
+  png.onclick = async () => {
+    if (png.disabled) return;
+    png.disabled = true;
+    message.textContent = "";
+    try {
+      const svg = wrap.querySelector("svg");
+      if (!svg) throw new Error("Missing chart");
+      triggerDownload(await svgToPNG(svg), name + ".png");
+    } catch (error) {
+      message.textContent = "PNG export failed. Retry or download CSV.";
+      console.error("Could not export chart", error);
+    } finally {
+      png.disabled = false;
+    }
   };
   bar.querySelector('[data-type="pdf"]').onclick = () => {
     const section = wrap.closest(".chart-section");

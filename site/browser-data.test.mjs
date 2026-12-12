@@ -18,3 +18,58 @@ test("reject malformed partition metadata before consulting the cache", async ()
   }
   assert.equal(reads, 0);
 });
+
+import {createHash} from "node:crypto";
+const buffer = n => new Uint8Array([n]).buffer;
+const shard = n => ({...partition, wiki: "all", scope: "global", shard: String(n),
+  file: "browser-data/gdp/all-" + n + ".parquet", bytes: 1,
+  sha256: createHash("sha256").update(new Uint8Array(buffer(n))).digest("hex")});
+const emptyCache = {get: async () => undefined, put: async () => true};
+
+test("overlap reads, coalesce requests and preserve order across reversed completion", async () => {
+  const starts = [];
+  const release = [];
+  const load = makeRowsLoader({gdp: "gdp"}, {
+    cache: emptyCache,
+    decode: async bytes => [new Uint8Array(bytes)[0]],
+    fetchImpl: async url => {
+      if (url.endsWith("index.json")) return response([shard(2), shard(1)]);
+      starts.push(performance.now());
+      const n = Number(url.match(/all-(\d+)/)[1]);
+      return new Promise(resolve => {
+        release[n] = () => resolve({ok: true, arrayBuffer: async () => buffer(n)});
+      });
+    },
+  });
+  const result = Promise.all([load("all"), load("all")]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(starts.length, 2);
+  assert.ok(starts[1] - starts[0] < 15);
+  release[2]();
+  release[1]();
+  assert.deepEqual(await result, [{gdp: [1, 2]}, {gdp: [1, 2]}]);
+});
+
+test("index errors are retried and stale cached bytes are replaced", async () => {
+  let clock = 0;
+  let indexReads = 0;
+  let transfers = 0;
+  const load = makeRowsLoader({gdp: "gdp"}, {
+    now: () => clock,
+    cache: {...emptyCache, get: async () => buffer(9)},
+    decode: async bytes => [new Uint8Array(bytes)[0]],
+    fetchImpl: async url => {
+      if (url.endsWith("index.json")) return ++indexReads === 1 ? {ok: false, status: 503} : response([shard(1)]);
+      transfers++;
+      return {ok: true, arrayBuffer: async () => buffer(1)};
+    },
+  });
+  await assert.rejects(load("all"), /503/);
+  assert.deepEqual(await load("all"), {gdp: [1]});
+  await load("all");
+  assert.equal(indexReads, 2);
+  clock += 60_001;
+  await load("all");
+  assert.equal(indexReads, 3);
+  assert.equal(transfers, 3);
+});

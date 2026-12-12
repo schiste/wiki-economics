@@ -9,8 +9,7 @@ import {
   deriveProjectPipelineStages,
   hasActiveAdminWork,
   normalizeAdminView,
-  persistOperationReceipts,
-  readOperationReceipts,
+  createReceiptSession,
   reconcileOperationReceipts,
   summarizeOperatorStatus,
   summarizePipelineIssues,
@@ -23,13 +22,16 @@ function memoryStorage(initial = {}) {
   return {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
-    value: (key) => values.get(key)
+    removeItem: key => values.delete(key),
+    size: () => values.size
   };
 }
 
 test("operation receipts persist, survive reload, and reconcile with server truth", () => {
   const storage = memoryStorage();
-  const key = "receipts";
+  const session = createReceiptSession(storage);
+  const local = {enabled: false};
+  session.select(local);
   const queued = upsertOperationReceipt([], {
     id: "request:admin-1",
     requestId: "admin-1",
@@ -40,8 +42,8 @@ test("operation receipts persist, survive reload, and reconcile with server trut
     recordedAt: "2026-09-06T10:00:00Z",
     updatedAt: "2026-09-06T10:00:00Z"
   });
-  assert.equal(persistOperationReceipts(queued, storage, key), true);
-  assert.deepEqual(readOperationReceipts(storage, key), queued);
+  assert.equal(session.save(queued), true);
+  assert.deepEqual(createReceiptSession(storage).select(local), queued);
 
   const completed = reconcileOperationReceipts(queued, {
     adminOperations: {
@@ -66,9 +68,9 @@ test("operation receipts persist, survive reload, and reconcile with server trut
 });
 
 test("malformed storage is ignored and unavailable storage does not break operations", () => {
-  const corrupt = memoryStorage({receipts: "not json"});
-  assert.deepEqual(readOperationReceipts(corrupt, "receipts"), []);
-  assert.equal(persistOperationReceipts([], {setItem() { throw new Error("quota"); }}, "receipts"), false);
+  const session = createReceiptSession({getItem: () => "not json", removeItem() {}, setItem() { throw new Error("quota"); }});
+  assert.deepEqual(session.select({enabled: false}), []);
+  assert.equal(session.save([]), false);
 });
 
 test("focused views reveal only their own sections and reject unknown route values", () => {
@@ -397,4 +399,24 @@ test("a stopped request cannot change a restarted poll", async () => {
   poller.stop();
   timers[0]();
   assert.equal(poller.state().running, false);
+});
+
+test("receipt ownership changes discard prior data and logout purges storage immediately", () => {
+  const storage = memoryStorage({"wiki-economics.admin.operation-receipts.v1": "[]"});
+  const user = username => ({enabled: true, authenticated: true, user: {username}});
+  const session = createReceiptSession(storage);
+  assert.equal(session.save([]), false);
+  assert.deepEqual(session.select(user("A")), []);
+  assert.equal(storage.size(), 0);
+  const receipts = upsertOperationReceipt([], {id: "a", state: "queued"});
+  assert.ok(session.save(receipts));
+  assert.deepEqual(createReceiptSession(storage).select(user("A")), receipts);
+  const revision = session.revision();
+  assert.deepEqual(session.select(user("B")), []);
+  assert.notEqual(session.revision(), revision);
+  assert.equal(storage.size(), 0);
+  assert.ok(session.save(receipts));
+  assert.deepEqual(session.clear(), []);
+  assert.equal(storage.size(), 0);
+  assert.equal(session.save(receipts), false);
 });

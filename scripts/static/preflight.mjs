@@ -1,4 +1,5 @@
 // Cheap, conservative checks before Knip and Clippy resolve full graphs.
+import {sources} from "./boundaries.mjs";
 import {globSync, readFileSync} from "node:fs";
 
 function fail(path, message) {
@@ -23,13 +24,6 @@ for (const path of rustFiles) {
 
 // An exported declaration with no mention in any other source is private.
 // Knip handles aliases, barrel re-exports and unused imports.
-const sources = new Map();
-for (const path of globSync([
-  "scripts/*.{cjs,mjs}", "deploy/toolforge/*.cjs", "site/src/**/*.{js,md}",
-  "site/*.{js,mjs,cjs}", "site/data-build/*.cjs",
-])) {
-  sources.set(path, readFileSync(path, "utf8"));
-}
 for (const [path, source] of sources) {
   if (!path.startsWith("site/src/components/")) continue;
   const declarations = /^export (?:async )?(?:class|function|const|let|var) ([\w$]+)/gm;
@@ -39,5 +33,3 @@ for (const [path, source] of sources) {
     }
   }
 }
-
-import "./boundaries.mjs";

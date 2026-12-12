@@ -15,8 +15,8 @@ import {
   deriveOperatorSituation,
   deriveProjectPipelineStages,
   hasActiveAdminWork,
-  persistOperationReceipts,
-  readOperationReceipts,
+  createReceiptSession,
+  formatCount,
   reconcileOperationReceipts,
   summarizePipelineIssues,
   summarizePublicationBlockers,
@@ -52,7 +52,22 @@ const liveManifest = Mutable(initialManifest)
 const selectedWikiState = Mutable(null)
 const initialRunId = typeof location !== "undefined" ? new URL(location.href).searchParams.get("run") : null
 const selectedRunState = Mutable(initialRunId)
-const operationReceiptState = Mutable(readOperationReceipts())
+const operationReceiptState = Mutable([])
+const receiptSession = createReceiptSession()
+function clearOperatorSession() {
+  operationReceiptState.value = receiptSession.clear()
+  jobStatus.value = null
+  apiAvailable.value = false
+  selectedRunState.value = null
+  selectedWikiState.value = null
+  liveManifest.value = initialManifest
+  adminUiState.notice = null
+  adminUiState.lastKnownRunner = null
+}
+function signOut() {
+  statusPoller?.stop()
+  clearOperatorSession()
+}
 function setSelectedWiki(value, userInitiated = true) {
   if (userInitiated) adminUiState.selectedWikiUser = true
   selectedWikiState.value = value
@@ -240,7 +255,7 @@ function recordOperationReceipt(receipt) {
     recordedAt: receipt.recordedAt || now
   })
   operationReceiptState.value = next
-  persistOperationReceipts(next)
+  receiptSession.save(next)
   return id
 }
 
@@ -248,13 +263,14 @@ function syncOperationReceipts(status) {
   const next = reconcileOperationReceipts(operationReceiptState.value, status)
   if (JSON.stringify(next) !== JSON.stringify(operationReceiptState.value)) {
     operationReceiptState.value = next
-    persistOperationReceipts(next)
+    receiptSession.save(next)
   }
 }
 
 async function checkApi(signal) {
   try {
     const r = await fetch(`${API}/status`, {credentials: "same-origin", signal})
+    if (r.status === 401 && !signal.aborted) clearOperatorSession()
     const data = await r.json()
     if (signal.aborted) return
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid status response")
@@ -268,6 +284,8 @@ async function checkApi(signal) {
       apiAvailable.value = true
       jobStatus.value = data
       authState.value = data?.auth || {enabled: false, authenticated: true, loginUrl: null, logoutUrl: null, user: null}
+      const restored = receiptSession.select(authState.value)
+      if (restored !== undefined) operationReceiptState.value = restored
       if (data.manifest?.wikis) {
         liveManifest.value = data.manifest
       }
@@ -288,6 +306,7 @@ async function checkApi(signal) {
 }
 
 const runCommand = createCommandRunner(async (action, options) => {
+  const revision = receiptSession.revision()
   try {
     const requestedVersion = normalizeSnapshotVersion(options.version)
     if (requestedVersion && !SNAPSHOT_VERSION_RE.test(requestedVersion)) {
@@ -321,6 +340,8 @@ const runCommand = createCommandRunner(async (action, options) => {
       body,
       credentials: "same-origin"
     })
+    if (revision !== receiptSession.revision()) return null
+    if (r.status === 401) clearOperatorSession()
     const data = await r.json()
     if (r.status === 401) {
       authState.value = data?.auth || {enabled: true, authenticated: false, loginUrl: "/admin/login", logoutUrl: null, user: null}
@@ -333,6 +354,7 @@ const runCommand = createCommandRunner(async (action, options) => {
       })
       return null
     }
+    if (revision !== receiptSession.revision()) return null
     if (!r.ok || data.error) {
       recordOperationReceipt({
         action,
@@ -360,6 +382,7 @@ const runCommand = createCommandRunner(async (action, options) => {
     await statusPoller?.refresh()
     return data
   } catch (e) {
+    if (revision !== receiptSession.revision()) return null
     recordOperationReceipt({
       action,
       wiki: options.wiki,
@@ -574,7 +597,7 @@ function clearResolvedOperationReceipts() {
   const retained = operationReceiptState.value.filter((receipt) =>
     !["succeeded", "failed", "cancelled", "accepted"].includes(receipt.state))
   operationReceiptState.value = retained
-  persistOperationReceipts(retained)
+  receiptSession.save(retained)
 }
 
 display(visibleOperationReceipts.length ? html`<section class="admin-operation-receipts" aria-labelledby="operation-receipts-title">
@@ -959,7 +982,7 @@ display(html`<div class="admin-command-header">
   </dl>
   <div class="admin-command-session">
     <span>${auth?.user?.email || (auth?.enabled ? "Sign-in required" : "Local operator")}</span>
-    ${auth?.logoutUrl ? html`<a href=${auth.logoutUrl}>Sign out</a>` : ""}
+    ${auth?.logoutUrl ? html`<a href=${auth.logoutUrl} onclick=${signOut}>Sign out</a>` : ""}
   </div>
   <div class="admin-command-actions" aria-label="Primary operator actions">
     ${operatorSituation.state === "failed" && operatorSituation.operation?.action === "rebuild-compatibility-cohort"
@@ -1226,7 +1249,7 @@ function bytesLabel(value) {
   const bytes = Number(value)
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GiB`
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
-  return `${bytes.toLocaleString()} B`
+  return `${formatCount(bytes)} B`
 }
 
 function durationLabel(value) {
@@ -1593,10 +1616,6 @@ display(html`<div id="admin-publication-workbench" class="admin-refresh-panel">
 <div class="note">Candidate receipts are compared with the currently published receipts without reopening large Parquet files. Warnings account for the number of elapsed snapshot months; algorithm changes are shown but are not treated as comparable trends.</div>
 
 ```js
-function qualityInteger(value) {
-  return Number.isFinite(Number(value)) ? Number(value).toLocaleString() : "—"
-}
-
 function qualityPercent(value) {
   return Number.isFinite(Number(value)) ? `${Number(value) >= 0 ? "+" : ""}${(Number(value) * 100).toFixed(1)}%` : "—"
 }
@@ -1613,14 +1632,14 @@ function qualityAge(seconds) {
 
 function qualityTotals(evidence) {
   const totals = Object.entries(evidence?.totals || {})
-  return totals.length ? totals.map(([name, value]) => `${name.replaceAll("_", " ")} ${qualityInteger(value)}`).join(" · ") : "No conservation total"
+  return totals.length ? totals.map(([name, value]) => `${name.replaceAll("_", " ")} ${formatCount(value)}`).join(" · ") : "No conservation total"
 }
 
 function qualityEvidence(scope, evidence) {
   if (!evidence) return html`<div class="admin-quality-empty">No ${scope} artifact</div>`
   if (!evidence.valid) return html`<div class="admin-quality-invalid">Receipt invalid</div>`
   return html`<div class="admin-quality-evidence">
-    <div><strong>${qualityInteger(evidence.rows)}</strong><span>rows · ${bytesLabel(evidence.bytes)}</span></div>
+    <div><strong>${formatCount(evidence.rows)}</strong><span>rows · ${bytesLabel(evidence.bytes)}</span></div>
     <span>${evidence.minimumDate || "—"} → ${evidence.maximumDate || "—"}</span>
     <span>${qualityTotals(evidence)}</span>
     <span class=${evidence.schemaMatches ? "pass" : "fail"}>Schema ${evidence.schema?.length || 0} fields · ${evidence.schemaMatches ? "matches" : "mismatch"}</span>
@@ -1668,7 +1687,7 @@ display(qualityEntries.length ? html`<div class="admin-quality-ledger">
       <div class="admin-quality-signal-strip">
         ${quality.signals.map((signal) => html`<div class=${signal.anomaly?.severity || "neutral"}>
           <span>${signal.label}</span>
-          <strong>${qualityInteger(signal.published)} → ${qualityInteger(signal.candidate)}</strong>
+          <strong>${formatCount(signal.published)} → ${formatCount(signal.candidate)}</strong>
           <small>${signal.anomaly ? qualityPercent(signal.anomaly.fraction) : signal.published == null || signal.candidate == null ? "Not yet recorded" : "Within policy"}</small>
         </div>`)}
       </div>
@@ -1679,7 +1698,7 @@ display(qualityEntries.length ? html`<div class="admin-quality-ledger">
           <td data-label="Published">${qualityEvidence("published", metric.published)}</td>
           <td data-label="Candidate">${qualityEvidence("candidate", metric.candidate)}</td>
           <td data-label="Change"><div class="admin-quality-change">
-            <strong>${metric.comparison?.rows?.delta == null ? "Not comparable" : `${metric.comparison.rows.delta >= 0 ? "+" : ""}${qualityInteger(metric.comparison.rows.delta)} rows`}</strong>
+            <strong>${metric.comparison?.rows?.delta == null ? "Not comparable" : `${metric.comparison.rows.delta >= 0 ? "+" : ""}${formatCount(metric.comparison.rows.delta)} rows`}</strong>
             <span>${metric.comparison?.changed == null ? "Evidence incomplete" : metric.comparison.changed ? "Content changed" : "Identical bytes"}</span>
             ${metric.comparison?.algorithmComparable === false ? html`<small>Algorithm changed; trend alarms suppressed</small>` : ""}
           </div></td>
@@ -2042,7 +2061,7 @@ function pipelineStageEvidence(name, wiki, stage, truth, direct) {
     return wiki.raw?.files ? `${wiki.raw.files} raw source files retained` : "No source-window receipt for this candidate"
   }
   if (stage.id === "ingest") {
-    if (wiki.ingest?.ready) return `${Number(wiki.ingest.rows || 0).toLocaleString()} rows validated`
+    if (wiki.ingest?.ready) return `${formatCount(wiki.ingest.rows || 0)} rows validated`
     return wiki.parquet?.total ? `${wiki.parquet.done || 0}/${wiki.parquet.total} source transactions committed` : "Waiting for qualified metric input"
   }
   if (stage.id === "metrics") {
@@ -2125,7 +2144,7 @@ function pipelineDossier(name, wiki, state, lifecycle, direct, fleetWork, plan) 
       ${progressPercent != null && operationActive ? html`<div class="admin-human-progress" aria-label=${`${progressPercent}% of source files complete`}>
         <div><span>${progress?.detail || "Working"}</span><strong>${progressPercent}%</strong></div>
         <div class="admin-human-progress-track"><i style=${`width:${progressPercent}%`}></i></div>
-        <small>${progress?.ingestedRows ? `${progress.ingestedRows.toLocaleString()} rows ingested` : ""}${progress?.completedBytes ? ` · ${formatRefreshBytes(progress.completedBytes)} transferred` : ""}${formatTransferRate(progress?.currentSourceBytesPerSecond || progress?.downloadBytesPerSecond) ? ` · ${formatTransferRate(progress.currentSourceBytesPerSecond || progress.downloadBytesPerSecond)}` : ""}${progress?.etaSeconds != null ? ` · ETA ${formatRefreshDuration(progress.etaSeconds)}` : ""}</small>
+        <small>${progress?.ingestedRows ? `${formatCount(progress.ingestedRows)} rows ingested` : ""}${progress?.completedBytes ? ` · ${formatRefreshBytes(progress.completedBytes)} transferred` : ""}${formatTransferRate(progress?.currentSourceBytesPerSecond || progress?.downloadBytesPerSecond) ? ` · ${formatTransferRate(progress.currentSourceBytesPerSecond || progress.downloadBytesPerSecond)}` : ""}${progress?.etaSeconds != null ? ` · ETA ${formatRefreshDuration(progress.etaSeconds)}` : ""}</small>
       </div>` : ""}
       ${operationActive && direct?.recovery?.resumable ? html`<small class="admin-resume-note">Safe to resume: validated transactions are retained under the same run identity if this worker is interrupted.</small>` : ""}
       ${stoppedWithExplanation ? html`<div class="admin-human-error"><strong>Why it stopped</strong><span>${direct.errorSummary}</span>${direct.remediation ? html`<small>${direct.remediation}</small>` : ""}</div>` : ""}
@@ -2535,7 +2554,7 @@ html`<div class="admin-audit-ledger">
   ${lifecycleAuditEvents.length ? html`<div class="admin-audit-table-wrap"><table class="admin-audit-table">
     <thead><tr><th>Recorded</th><th>Operator</th><th>Project</th><th>Action</th><th>Phase</th><th>Evidence</th></tr></thead>
     <tbody>${lifecycleAuditEvents.map((event) => html`<tr>
-      <td data-label="Recorded"><time datetime=${event.recordedAt || ""}>${event.recordedAt ? new Date(event.recordedAt).toLocaleString() : "unknown"}</time></td>
+      <td data-label="Recorded"><time datetime=${event.recordedAt || ""}>${event.recordedAt ? formatRefreshTimestamp(event.recordedAt) : "unknown"}</time></td>
       <td data-label="Operator">${event.operator || "system"}</td>
       <td data-label="Project"><code>${event.wiki || "global"}</code></td>
       <td data-label="Action">${actionLabel(event.action || "recorded")}</td>
@@ -2660,7 +2679,7 @@ const selectedTruth = operationalWikiTruth[selectedWiki] || null
       family: metric.family,
       candidate: metric.candidateReady ? "Ready" : "Missing",
       published: metric.publishedReady ? "Verified" : "Missing",
-      rows: metric.publishedRows == null ? "—" : metric.publishedRows.toLocaleString(),
+      rows: metric.publishedRows == null ? "—" : formatCount(metric.publishedRows),
       range: metric.minimumDate && metric.maximumDate ? `${metric.minimumDate} – ${metric.maximumDate}` : "—",
       algorithm: metric.algorithmVersion
     })), {

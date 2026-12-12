@@ -94,7 +94,7 @@ jobs:
         run: npm install --global npm@11.12.1
 
       - name: Check orphan modules and exports
-        run: node scripts/static/preflight.mjs
+        run: node scripts/static/preflight.mjs --probe
 
       - name: Install Node dependencies
         run: npm ci

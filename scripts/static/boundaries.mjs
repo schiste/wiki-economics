@@ -1,4 +1,13 @@
-import {readFileSync, globSync} from "node:fs";
+import {dirname, join} from "node:path";
+import {globSync, readFileSync} from "node:fs";
+
+export const sources = new Map();
+for (const path of globSync([
+  "scripts/*.{cjs,mjs}", "deploy/toolforge/*.cjs", "site/src/**/*.{js,md}",
+  "site/*.{js,mjs,cjs}", "site/data-build/*.cjs", "package.json", "site/package.json",
+])) {
+  sources.set(path, readFileSync(path, "utf8"));
+}
 
 // Each policy includes a minimal regression fixture. Exercise it with
 // node scripts/static/preflight.mjs --probe before committing a new policy.
@@ -7,14 +16,14 @@ const check = (name, paths, violates, fixture) => {
     throw new Error(`Gate missed synthetic violation: ${name}`);
   }
   for (const path of paths) {
-    if (violates(readFileSync(path, "utf8"))) {
+    if (violates(sources.get(path))) {
       console.error(`${path}: ${name}`);
       process.exitCode = 1;
     }
   }
 };
 
-const client = globSync(["site/src/**/*.js", "site/src/**/*.md"]);
+const client = [...sources.keys()].filter(path => path.startsWith("site/src/"));
 check("Keep heavy utility barrels out of the dashboard", client,
   source => /(?:from\s+|import\s*\(\s*)["'](?:npm:)?(?:lodash|moment|lucide-react|@mui\/icons-material)(?:@[\d.]+)?["']/.test(source),
   'import icons from "npm:lucide-react"');
@@ -36,9 +45,8 @@ check("Parse partition metadata before selecting rows", loader,
 check("Use the complete metric selection without silent defaults", loader,
   source => /grouped\.get\([^)]+\)\s*(?:\|\||\?\?)\s*\[\]/.test(source), "grouped.get(name) ?? []");
 
-import {dirname, join} from "node:path";
-const modules = new Map([...client, ...globSync("site/*.cjs").filter(path => !path.endsWith(".test.cjs"))]
-  .map(path => [path, readFileSync(path, "utf8")]));
+const modules = new Map([...sources].filter(([path]) =>
+  path.startsWith("site/src/") || /^site\/[^/]+\.cjs$/.test(path) && !path.endsWith(".test.cjs")));
 
 function checkLayers(files) {
   const visited = new Set();
@@ -96,3 +104,29 @@ check("Avoid blocking and duplicate materialization during decode", machine,
 check("Bound decoded partitions by bytes and coalesce concurrent reads", machine,
   source => !source.includes("createMetricCache(METRIC_ROWS_CACHE_BUDGET_BYTES, ESTIMATED_BYTES_PER_ROW)"),
   "const metricRowsCache = new Map()");
+
+const browserCache = ["site/src/components/browser-cache.js"];
+check("Never scan partition payloads to compute the cache budget", browserCache,
+  source => /objectStore\(STORE_NAME\)\.getAll\(|current\.shift\(\)/.test(source),
+  "db.objectStore(STORE_NAME).getAll()");
+check("Update metadata and payloads atomically", browserCache,
+  source => !source.includes('database.transaction([METADATA, STORE_NAME], "readwrite")'),
+  'database.transaction(STORE_NAME, "readwrite")');
+check("Bound partition reads and clear pending entries", loader,
+  source => !source.includes("Promise.all(entries.slice(") || !source.includes("pending.delete(key)"),
+  "for (const entry of entries) await fetch(entry.file)");
+check("Persist dashboard state in versioned adapters", client.filter(path =>
+  !["site/src/components/admin-console.js", "site/src/components/filters.js"].includes(path)),
+  source => /\b(?:localStorage|sessionStorage)\s*\.\s*setItem\s*\(/.test(source),
+  "localStorage.setItem(key, value)");
+check("Clear operator data on logout", admin,
+  source => !source.includes("receiptSession.clear()") || !/onclick=\$\{signOut\}/.test(source),
+  "signOut = () => redirect()");
+
+check("Release chart Blob URLs on failure", ["site/src/components/exports.js"],
+  source => (source.match(/URL\.createObjectURL\(/g) || []).length !==
+    (source.match(/finally\s*\{\s*URL\.revokeObjectURL\(/g) || []).length,
+  "URL.createObjectURL(blob)");
+check("Reuse the operator number formatter", admin,
+  source => /new Intl\.NumberFormat|\.toLocaleDateString\(/.test(source),
+  "new Intl.NumberFormat()");

@@ -454,25 +454,59 @@ function validReceipt(receipt) {
     && typeof receipt.state === "string";
 }
 
-export function readOperationReceipts(storage = null, key = DEFAULT_RECEIPT_KEY) {
-  try {
-    const target = storage ?? globalThis.localStorage;
-    const decoded = JSON.parse(target?.getItem(key) || "[]");
-    return Array.isArray(decoded) ? decoded.filter(validReceipt) : [];
-  } catch {
+const SESSION_RECEIPT_KEY = "wiki-economics.admin.operation-receipts.v2";
+
+export function createReceiptSession(storage = null) {
+  let owner = null;
+  let revision = 0;
+  function clear() {
+    owner = null;
+    revision++;
+    try {
+      const target = storage ?? globalThis.localStorage;
+      target?.removeItem(SESSION_RECEIPT_KEY);
+      target?.removeItem(DEFAULT_RECEIPT_KEY);
+    } catch {
+      // Storage is optional. In-memory state still resets on logout.
+    }
     return [];
   }
-}
-
-export function persistOperationReceipts(receipts, storage = null,
-  key = DEFAULT_RECEIPT_KEY) {
-  try {
-    const target = storage ?? globalThis.localStorage;
-    target?.setItem(key, JSON.stringify(receipts));
-    return true;
-  } catch {
-    return false;
+  function select(auth) {
+    const next = auth?.enabled === false ? "local"
+      : auth?.authenticated && auth.user?.username ? "user:" + auth.user.username : null;
+    if (!next) return clear();
+    if (owner === next) return undefined;
+    if (owner !== null) clear();
+    owner = next;
+    revision++;
+    try {
+      const target = storage ?? globalThis.localStorage;
+      // Legacy arrays have no identity, so they cannot be migrated safely.
+      target?.removeItem(DEFAULT_RECEIPT_KEY);
+      const raw = target?.getItem(SESSION_RECEIPT_KEY);
+      if (!raw) return [];
+      const value = JSON.parse(raw);
+      if (value?.schemaVersion === 2 && value.owner === owner && Array.isArray(value.receipts)) {
+        return value.receipts.filter(validReceipt).slice(0, 40);
+      }
+      target.removeItem(SESSION_RECEIPT_KEY);
+    } catch {
+      return [];
+    }
+    return [];
   }
+  function save(receipts) {
+    if (!owner) return false;
+    try {
+      const target = storage ?? globalThis.localStorage;
+      if (!target) return false;
+      target.setItem(SESSION_RECEIPT_KEY, JSON.stringify({schemaVersion: 2, owner, receipts: receipts.slice(0, 40)}));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return {select, save, clear, revision: () => revision};
 }
 
 export function upsertOperationReceipt(receipts, receipt, {now = () => new Date().toISOString(), limit = 40} = {}) {
@@ -612,4 +646,11 @@ export function createCommandRunner(send) {
       active.delete(key);
     }
   };
+}
+
+const countFormatter = new Intl.NumberFormat();
+
+export function formatCount(value) {
+  const count = Number(value);
+  return Number.isFinite(count) ? countFormatter.format(count) : "—";
 }
