@@ -251,7 +251,19 @@ test("successful publication evidence is retained separately from later site-onl
     selected_snapshot_versions: {nlwiki: "2026-07"},
     metrics: {gdp: {rows: 1, wikis: {nlwiki: {minimum_date: "2026-01", maximum_date: "2026-07"}}}},
   }));
-  writeRunRecord(environment, 0);
+  const last = path.join(output, ".last-successful-publication.json");
+  const old = "2026-07-01T00:00:00Z";
+  fs.writeFileSync(last, JSON.stringify({
+    finishedAt: old, publication: {selectedSnapshots: {nlwiki: "2026-07"}},
+  }));
+  const reused = writeRunRecord(environment, 0);
+  assert.equal(reused.publication.snapshotPublishedAt.nlwiki, old);
+  assert.equal(writeRunRecord(environment, 0).publication.snapshotPublishedAt.nlwiki, old);
+  fs.writeFileSync(environment.WIKI_ECON_RUN_PUBLICATION_FILE, JSON.stringify({
+    run_id: environment.WIKI_ECON_RUN_ID, selected_snapshot_versions: {nlwiki: "2026-08"},
+  }));
+  const advanced = writeRunRecord(environment, 0);
+  assert.equal(advanced.publication.snapshotPublishedAt.nlwiki, advanced.finishedAt);
   assert.equal(
     JSON.parse(fs.readFileSync(path.join(output, ".last-successful-publication.json"), "utf8")).runId,
     environment.WIKI_ECON_RUN_ID,

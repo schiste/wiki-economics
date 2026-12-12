@@ -120,3 +120,14 @@ if (process.argv.includes("--probe") && !bypassesSummary.test("for wiki in dashb
   throw new Error("Missed unconditional weekly scan");
 }
 if (bypassesSummary.test(dashboard)) fail("src/dashboard.rs", "Use receipt-checked weekly summaries");
+
+function unsafeCarryForward(source) {
+  return !source.includes("!context.refresh_wikis.contains(wiki)") ||
+    !source.includes("old.artifacts == new.artifacts") ||
+    !source.includes("old.ready_receipt_sha256 == new.ready_receipt_sha256");
+}
+const snapshots = publication.slice(publication.indexOf("fn validate_snapshots("), publication.indexOf("pub fn validate("));
+if (process.argv.includes("--probe") && !unsafeCarryForward("if age_days > sla { continue; }")) {
+  throw new Error("Missed unconditional stale pointer bypass");
+}
+if (unsafeCarryForward(snapshots)) fail("src/publication.rs", "Require matching prior evidence for overdue editions");

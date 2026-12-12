@@ -94,7 +94,8 @@ function evaluateFreshness({last = null, history = [], lastSuccessful = null, la
   }
 
   for (const [wiki, entry] of scheduledWikis) {
-    const finished = timestamp(latestPublication?.finishedAt);
+    const published = latestPublication?.publication?.snapshotPublishedAt;
+    const finished = timestamp(published ? published[wiki] : latestPublication?.finishedAt);
     const maximumAgeMs = Number(entry.freshness_sla_days) * DAY_MS;
     if (!finished) {
       alert("refresh_success_missing", "critical", `No successful refresh is recorded for ${wiki}.`, {wiki});

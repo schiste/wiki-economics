@@ -6894,6 +6894,7 @@ fn validate_snapshots(
     registry: &LifecycleRegistry,
     context: &RunContext,
     cutoffs: &BTreeMap<String, String>,
+    prior: Option<(&GateReceipt, &BTreeMap<String, WikiPublicationProof>)>,
 ) -> Result<BTreeMap<String, String>> {
     let scheduled: BTreeSet<_> = registry
         .wikis
@@ -6969,10 +6970,38 @@ fn validate_snapshots(
                 let sla = lifecycle
                     .freshness_sla_days
                     .context("scheduled wiki has no freshness SLA")?;
-                ensure!(
-                    age_days <= sla,
-                    "selected snapshot pointer for {wiki} is {age_days} days old (SLA {sla})"
-                );
+                if age_days > sla {
+                    // Fleet publication advances independent editions. An old
+                    // pointer may only carry forward the same verified data.
+                    // Never touch its timestamp or credit it as a fresh run.
+                    let unchanged = prior.is_some_and(|(gate, current)| {
+                        gate.selected_snapshot_versions.get(wiki) == Some(&snapshot)
+                            && gate
+                                .wiki_proofs
+                                .get(wiki)
+                                .zip(current.get(wiki))
+                                .is_some_and(|(old, new)| {
+                                    old.snapshot == snapshot
+                                        && new.snapshot == snapshot
+                                        && old.candidate_relative == new.candidate_relative
+                                        && old.ready_receipt_sha256 == new.ready_receipt_sha256
+                                        && old.artifacts == new.artifacts
+                                })
+                    });
+                    ensure!(
+                        context.schema_version == 2
+                            && !context.refresh_wikis.contains(wiki)
+                            && unchanged,
+                        "selected snapshot pointer for {wiki} is {age_days} days old (SLA {sla})"
+                    );
+                    warn!(
+                        wiki,
+                        snapshot,
+                        age_days,
+                        sla,
+                        "carrying forward overdue published wiki without refreshing it"
+                    );
+                }
             }
             selected.insert(wiki.clone(), snapshot);
         }
@@ -7261,7 +7290,8 @@ pub fn validate(
             .max()
             .unwrap_or(0),
     };
-    let selected_snapshots = validate_snapshots(data_dir, &registry, &context, &cutoffs)?;
+    let prior = previous_gate.as_ref().map(|gate| (gate, &wiki_proofs));
+    let selected_snapshots = validate_snapshots(data_dir, &registry, &context, &cutoffs, prior)?;
     let patrol_contract = registry
         .publication_contract
         .datasets
@@ -9490,6 +9520,7 @@ mod tests {
         let incremental: GateReceipt = read_json(&fixture.output.path().join(RECEIPT_FILE))?;
         let plan = incremental
             .change_plan
+            .as_ref()
             .context("incremental gate must contain a change plan")?;
         assert!(plan.changed.is_empty());
         assert_eq!(plan.reused.len(), 5);
@@ -9505,11 +9536,33 @@ mod tests {
         };
         let cutoffs = BTreeMap::from([("nlwiki".to_string(), "2026-03".to_string())]);
         assert_eq!(
-            validate_snapshots(fixture.data.path(), &registry, &merge_only, &cutoffs)?
+            validate_snapshots(fixture.data.path(), &registry, &merge_only, &cutoffs, None)?
                 .get("nlwiki")
                 .map(String::as_str),
             Some("2026-03")
         );
+        let data = fixture.data.path();
+        let pointer = storage::snapshot_pointer_path(data, "nlwiki");
+        File::open(pointer)?
+            .set_modified(SystemTime::now() - std::time::Duration::from_secs(30 * 86400))?;
+        let prior = Some((&incremental, &incremental.wiki_proofs));
+        assert!(validate_snapshots(data, &registry, &merge_only, &cutoffs, prior).is_err());
+        let mut fleet = RunContext {
+            schema_version: 2,
+            ..merge_only
+        };
+        validate_snapshots(data, &registry, &fleet, &cutoffs, prior)?;
+        let mut changed = incremental.wiki_proofs.clone();
+        changed
+            .get_mut("nlwiki")
+            .expect("published fixture")
+            .artifacts
+            .clear();
+        let drift = Some((&incremental, &changed));
+        assert!(validate_snapshots(data, &registry, &fleet, &cutoffs, drift).is_err());
+        fleet.refresh_wikis.insert("nlwiki".to_string());
+        fleet.requested_snapshot_version = Some("2026-03".to_string());
+        assert!(validate_snapshots(data, &registry, &fleet, &cutoffs, prior).is_err());
         assert!(fixture.lifecycle.path().is_dir());
         Ok(())
     }
@@ -15398,8 +15451,10 @@ mod tests {
             ("manualwiki".to_string(), "2026-03".to_string()),
         ]);
         let data = TestDir::new()?;
-        assert!(validate_snapshots(data.path(), &registry, &context, &cutoffs)?.is_empty());
-        assert!(validate_snapshots(data.path(), &registry, &context, &BTreeMap::new()).is_err());
+        assert!(validate_snapshots(data.path(), &registry, &context, &cutoffs, None)?.is_empty());
+        assert!(
+            validate_snapshots(data.path(), &registry, &context, &BTreeMap::new(), None).is_err()
+        );
 
         let analytical =
             storage::snapshot_analytical_wiki_dir(data.path(), "manualwiki", "2026-03")?;
@@ -15419,7 +15474,7 @@ mod tests {
             )]),
         };
         assert_eq!(
-            validate_snapshots(data.path(), &registry, &manual_context, &cutoffs)?
+            validate_snapshots(data.path(), &registry, &manual_context, &cutoffs, None)?
                 .get("manualwiki")
                 .map(String::as_str),
             Some("2026-03")
@@ -15431,13 +15486,17 @@ mod tests {
             .context("snapshot plan parent")?
             .join("remote-inventory.json");
         fs::write(&inventory_path, b"{}")?;
-        assert!(validate_snapshots(data.path(), &registry, &manual_context, &cutoffs).is_err());
+        assert!(
+            validate_snapshots(data.path(), &registry, &manual_context, &cutoffs, None).is_err()
+        );
 
         let paused_context = RunContext {
             refresh_wikis: BTreeSet::from(["frwiki".to_string()]),
             ..manual_context
         };
-        assert!(validate_snapshots(data.path(), &registry, &paused_context, &cutoffs).is_err());
+        assert!(
+            validate_snapshots(data.path(), &registry, &paused_context, &cutoffs, None).is_err()
+        );
         Ok(())
     }
 

@@ -403,6 +403,20 @@ function writeRunRecord(environment, finalExitCode = null) {
   const record = buildRecord(environment, finalExitCode);
   if (finalExitCode != null) {
     const historyFile = environment.WIKI_ECON_RUN_HISTORY_FILE;
+    if (finalExitCode === 0 && record.publication && historyFile &&
+        path.basename(historyFile) === ".refresh-history.jsonl") {
+      const previous = readJson(path.join(path.dirname(historyFile), ".last-successful-publication.json"));
+      const prior = previous?.publication;
+      // Preserve the time each snapshot first appeared across partial releases
+      // and history rotation. Older records only carried a global finish time.
+      record.publication.snapshotPublishedAt = Object.fromEntries(
+        Object.entries(record.publication.selectedSnapshots).map(([wiki, snapshot]) => [
+          wiki, prior?.selectedSnapshots?.[wiki] === snapshot
+            ? prior.snapshotPublishedAt?.[wiki] ?? previous.finishedAt
+            : record.finishedAt,
+        ]),
+      );
+    }
     appendHistory(
       historyFile,
       record,

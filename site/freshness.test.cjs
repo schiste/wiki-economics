@@ -368,3 +368,15 @@ test("browser publication size evidence is fail-closed and budgeted", () => {
     "browser_artifact_total_exceeded", "browser_artifact_partition_exceeded",
   ]));
 });
+
+test("partial releases preserve overdue and missing edition alerts", () => {
+  const last = success();
+  last.publication.snapshotPublishedAt = {nlwiki: "2026-07-01T00:00:00Z"};
+  const scheduled = lifecycle.wikis.nlwiki;
+  const result = evaluateFreshness({
+    last, now: Date.parse("2026-08-22T03:00:00Z"),
+    lifecycle: {wikis: {nlwiki: scheduled, dewiki: scheduled}},
+  });
+  assert.ok(result.alerts.some(a => a.wiki === "nlwiki" && a.code === "refresh_success_old"));
+  assert.ok(result.alerts.some(a => a.wiki === "dewiki" && a.code === "refresh_success_missing"));
+});

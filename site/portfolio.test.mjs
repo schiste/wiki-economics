@@ -14,7 +14,7 @@ test("portfolio projects the latest metrics and bounds the encoded payload", t =
   const write = (name, data) => writeFileSync(join(root, "data", "defaults_" + name + ".json"), JSON.stringify(data))
   const run = () => spawnSync(process.execPath, [loader], {encoding: "utf8"})
   const row = {wiki: "frwiki", extra: "unused", period: "2025", total_edits: 8}
-  write("gdp", {wikis: [row], output: [{period: "2024"}, row], rangeByWiki: [{wiki: "all", mn: "2000"}, {...row, mn: "2001"}]})
+  write("gdp", {wikis: [row], maxMonth: "2026-11", output: [{period: "2024"}, row], rangeByWiki: [{wiki: "all", mn: "2000", mx: "2026-08"}, {...row, mn: "2001", mx: "2026-08"}]})
   write("labor", {workforce: [], churn: []})
   write("patrol", {patrol: []})
   write("inequality", {data: []})
@@ -25,6 +25,7 @@ test("portfolio projects the latest metrics and bounds the encoded payload", t =
   assert.equal(value.output.length, 2)
   assert.equal(value.latestOutput.total_edits, 8)
   assert.equal(value.coverageStart, "2001")
+  assert.deepEqual(value.earlierEditions, [{wiki: "frwiki", through: "2026-08"}])
   assert.equal(value.topVariation.length, 5)
   assert.doesNotMatch(result.stdout, /unused/)
   write("edit_variation", {topVariation: [{page_title: "測".repeat(11000)}]})

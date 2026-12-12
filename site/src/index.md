@@ -44,6 +44,7 @@ function displayTitle(title) {
   <div class="portfolio-hero-grid">
     <div>
       <p class="portfolio-deck">A combined view of production, participation, concentration, and review across every Wikipedia edition currently managed by this project.</p>
+      ${portfolio.earlierEditions.length ? html`<p><strong>Partial coverage.</strong> Later totals exclude editions after their last available month. ${portfolio.earlierEditions.map(({wiki, through}) => (wikiNames[wiki] ?? wiki) + " through " + through).join(", ")}.</p>` : null}
       <div class="portfolio-actions">
         <a class="portfolio-action primary" href="#choose-wiki">Choose a Wikipedia</a>
         <a class="portfolio-action" href="#dimensions">Explore a dimension</a>

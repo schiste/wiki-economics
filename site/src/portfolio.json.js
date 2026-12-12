@@ -12,6 +12,8 @@ function pick(row, fields) {
 const summary = JSON.stringify({
   wikis: gdp.wikis.map(({wiki}) => ({wiki})),
   maxMonth: gdp.maxMonth,
+  earlierEditions: gdp.rangeByWiki.filter(({wiki, mx}) => wiki !== "all" && mx && mx < gdp.maxMonth)
+    .map(({wiki, mx}) => ({wiki, through: mx})),
   coverageStart: gdp.rangeByWiki.filter(({wiki}) => wiki !== "all").map(({mn}) => mn).sort()[0] ?? "—",
   output: gdp.output.map(({period, total_edits}) => ({period, total_edits})),
   latestOutput: pick(gdp.output.at(-1), ["period", "total_edits", "net_bytes", "productive_edits"]),
