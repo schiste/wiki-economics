@@ -58,6 +58,16 @@ function prepareSiteSource({sourceDir, destinationDir, dataDir, vendorCacheDir, 
   const destinationDataDir = path.join(destinationDir, "data");
   materializeImmutableTree(dataDir, destinationDataDir);
   materializeImmutableFile(manifestPath, path.join(destinationDataDir, "manifest.json"));
+  // Observable embeds attachment mtimes in HTML. Materialize the projection
+  // once with the immutable manifest timestamp for reproducible builds.
+  const loader = path.join(destinationDir, "portfolio.json.js");
+  if (fs.existsSync(loader)) {
+    const summary = path.join(destinationDir, "portfolio.json");
+    const bytes = require("node:child_process").execFileSync(process.execPath, [loader]);
+    fs.writeFileSync(summary, bytes, {flag: "wx"});
+    const {mtime} = fs.statSync(manifestPath);
+    fs.utimesSync(summary, mtime, mtime);
+  }
   return destinationDir;
 }
 

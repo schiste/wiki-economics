@@ -1251,7 +1251,8 @@ mod tests {
             "2026-08",
             "controller-2",
             1_020,
-        )?;
+        )
+        .expect("rediscovery succeeds");
         assert!(claim_at(root.path(), ResourceClass::Small, "worker-3", 60, 1_100)?.is_none());
         let retry = claim_at(root.path(), ResourceClass::Small, "worker-3", 60, 1_700)?
             .context("retry should become eligible after backoff")?;
@@ -1262,7 +1263,8 @@ mod tests {
             "2026-08",
             "controller-3",
             2_000,
-        )?;
+        )
+        .expect("quarantine blocks rediscovery");
         assert_eq!(blocked.quarantined, 1);
         assert!(!pending_path(root.path(), &retry.task.wiki).exists());
         assert_eq!(
@@ -1272,7 +1274,8 @@ mod tests {
                 "2026-09",
                 "controller-4",
                 2_100
-            )?
+            )
+            .expect("next snapshot is eligible")
             .scheduled,
             1
         );
