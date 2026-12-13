@@ -30,35 +30,31 @@ const DEFAULT_YEARLY_SOURCE_POLICY: YearlySourcePolicy = YearlySourcePolicy {
 /// they describe which yearly objects Wikimedia publishes. A source named by
 /// the resulting canonical plan is still mandatory and fails closed when it
 /// is absent.
+// The October and November 2026 inventories agree on these first files
+// and gaps. Continue requiring every year outside the reviewed exclusions.
+const fn yearly_from(first_history_month: &'static str) -> YearlySourcePolicy {
+    YearlySourcePolicy {
+        first_history_month,
+        empty_years: &[],
+    }
+}
+
+const SKIPS_2002: YearlySourcePolicy = YearlySourcePolicy {
+    first_history_month: "2001-01",
+    empty_years: &[2002],
+};
+
 const YEARLY_SOURCE_POLICIES: &[(&str, YearlySourcePolicy)] = &[
-    (
-        "arwiki",
-        YearlySourcePolicy {
-            first_history_month: "2001-01",
-            empty_years: &[2002],
-        },
-    ),
-    (
-        "jawiki",
-        YearlySourcePolicy {
-            first_history_month: "2002-01",
-            empty_years: &[],
-        },
-    ),
-    (
-        "viwiki",
-        YearlySourcePolicy {
-            first_history_month: "2002-01",
-            empty_years: &[],
-        },
-    ),
-    (
-        "zhwiki",
-        YearlySourcePolicy {
-            first_history_month: "2002-01",
-            empty_years: &[],
-        },
-    ),
+    ("arwiki", SKIPS_2002),
+    ("cebwiki", yearly_from("2005-01")),
+    ("fawiki", yearly_from("2003-01")),
+    ("idwiki", SKIPS_2002),
+    ("jawiki", yearly_from("2002-01")),
+    ("kowiki", yearly_from("2002-01")),
+    ("ruwiki", yearly_from("2002-01")),
+    ("ukwiki", yearly_from("2003-01")),
+    ("viwiki", yearly_from("2002-01")),
+    ("zhwiki", yearly_from("2002-01")),
 ];
 
 /// Wikipedia language editions partitioned yearly in MediaWiki History.
@@ -597,6 +593,36 @@ mod tests {
             assert_eq!(
                 plan.sources.first().unwrap().filename()?,
                 format!("2026-07.{wiki}.2002.tsv.bz2")
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn expansion_matches_reviewed_history_files() -> Result<()> {
+        for (wiki, first) in [
+            ("cebwiki", 2005),
+            ("ruwiki", 2002),
+            ("plwiki", 2001),
+            ("ukwiki", 2003),
+            ("fawiki", 2003),
+            ("cawiki", 2001),
+            ("idwiki", 2001),
+            ("kowiki", 2002),
+        ] {
+            let expected = (first..=2026)
+                .filter(|&year| wiki != "idwiki" || year != 2002)
+                .map(|year| format!("2026-11.{wiki}.{year}.tsv.bz2"))
+                .collect::<Vec<_>>();
+            let plan = SnapshotPlan::resolve(wiki, "2026-11")?;
+            assert_eq!(plan.filenames()?, expected);
+            plan.validate()?;
+        }
+        for wiki in ["warwiki", "cewiki"] {
+            let plan = SnapshotPlan::resolve(wiki, "2026-11")?;
+            assert_eq!(
+                plan.filenames()?,
+                [format!("2026-11.{wiki}.all-time.tsv.bz2")]
             );
         }
         Ok(())

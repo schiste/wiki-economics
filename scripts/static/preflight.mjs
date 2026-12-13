@@ -167,3 +167,12 @@ if (!monthlySchedule(jobs)) fail(jobsFile, "Require monthly discovery and on-dem
 if (process.argv.includes("--probe") && monthlySchedule(jobs.replace("wiki-econ-publish-ready\n", 'wiki-econ-publish-ready\n  schedule: "30 */2 * * *"\n'))) {
   throw new Error("Missed unconditional scheduled publication");
 }
+
+const missingEditionName = (markdown, wikis) => wikis.some(wiki =>
+  !markdown.includes(wiki + ': "'));
+if (process.argv.includes("--probe") && !missingEditionName("{}", ["cebwiki"])) {
+  throw new Error("Missed absent portfolio language");
+}
+if (missingEditionName(readFileSync(homepage, "utf8"), Object.keys(registry.wikis))) {
+  fail(homepage, "Name each registered Wikipedia edition");
+}

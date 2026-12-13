@@ -13,10 +13,13 @@ const {coverageStart, latestOutput, latestWorkforce, latestChurn, latestInequali
 
 const wikiNames = {
   afwiki: "Afrikaans", arwiki: "Arabic", arzwiki: "Egyptian Arabic",
-  dewiki: "German", enwiki: "English",
+  cawiki: "Catalan", cebwiki: "Cebuano", cewiki: "Chechen",
+  dewiki: "German", enwiki: "English", fawiki: "Persian",
   elwiki: "Greek", eswiki: "Spanish", frwiki: "French", hawiki: "Hausa",
-  itwiki: "Italian", jawiki: "Japanese", nlwiki: "Dutch", ptwiki: "Portuguese",
-  svwiki: "Swedish", swwiki: "Swahili", viwiki: "Vietnamese", yowiki: "Yoruba",
+  idwiki: "Indonesian", itwiki: "Italian", jawiki: "Japanese", kowiki: "Korean",
+  nlwiki: "Dutch", plwiki: "Polish", ptwiki: "Portuguese", ruwiki: "Russian",
+  svwiki: "Swedish", swwiki: "Swahili", ukwiki: "Ukrainian", viwiki: "Vietnamese",
+  warwiki: "Waray", yowiki: "Yoruba",
   zhwiki: "Chinese",
 }
 const wikis = (portfolio.wikis ?? []).map(({wiki}) => ({wiki, name: wikiNames[wiki] ?? wiki}))
