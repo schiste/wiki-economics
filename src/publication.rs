@@ -11633,6 +11633,19 @@ mod tests {
         assert!(report.repaired);
         let restored: ReadyCandidateIndex = read_json(&index_file)?;
         assert_eq!(restored.newest_valid_ready, after.newest_valid_ready);
+        fs::remove_file(&index_file)?;
+        let missing = recover_publication_transactions(
+            data,
+            output,
+            &fixture.lifecycle_path,
+            &output.join("site"),
+            None,
+            "missing-index",
+        )
+        .expect("missing indexes remain visible to strict preflight");
+        assert!(!missing.repaired);
+        assert!(!index_file.exists());
+        atomic_json(&index_file, &restored)?;
         let retention =
             crate::retention::validate_purged_snapshot(fixture.data.path(), "nlwiki", "2026-03")?;
         assert!(retention.removed_bytes > 0);
