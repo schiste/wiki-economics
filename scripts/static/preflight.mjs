@@ -131,3 +131,10 @@ if (process.argv.includes("--probe") && !unsafeCarryForward("if age_days > sla {
   throw new Error("Missed unconditional stale pointer bypass");
 }
 if (unsafeCarryForward(snapshots)) fail("src/publication.rs", "Require matching prior evidence for overdue editions");
+
+const retention = readFileSync("src/main.rs", "utf8").split("Commands::RetentionApply { lifecycle, wikis } =>")[1]?.split("Commands::")[0];
+const skipsReconciliation = source => !source?.includes("publication::reconcile_retained_index(");
+if (process.argv.includes("--probe") && !skipsReconciliation("retention::audit_or_apply(data, auth, true)?;")) {
+  throw new Error("Missed retention without ready index reconciliation");
+}
+if (skipsReconciliation(retention)) fail("src/main.rs", "Reconcile retained receipts before leaving publication");

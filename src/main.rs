@@ -1615,6 +1615,7 @@ fn run_with_ops(cli: Cli, ops: &impl ApplicationOps) -> Result<()> {
                 );
                 let authorization = authorization?;
                 reports.push(retention::audit_or_apply(&data_dir, authorization, true)?);
+                publication::reconcile_retained_index(&data_dir, &output_dir, &wiki)?;
             }
             println!("{}", serde_json::to_string_pretty(&reports)?);
         }

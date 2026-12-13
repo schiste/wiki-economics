@@ -3386,11 +3386,40 @@ fn prepared_metric_name(artifact: &PreparedArtifact) -> Result<String> {
         .context("prepared artifact has no UTF-8 metric name")
 }
 
+fn artifact_family_digest(mut hashes: Vec<&str>) -> String {
+    hashes.sort_unstable();
+    let bytes = serde_json::to_vec(&hashes).expect("receipt hashes serialize as strings");
+    hex::encode(Sha256::digest(bytes))
+}
+
+impl WikiPublicationProof {
+    // A compute-stage fingerprint and a retained artifact digest describe
+    // different inputs. Reconstruct the latter from the prior gate only for
+    // the same immutable ready receipt, then compare the verified digests.
+    fn matches_retained_family(&self, ready_sha: &str, family: &str, identity: &str) -> bool {
+        if !self.candidate_relative.starts_with("_candidates/")
+            || ready_sha.len() != 64
+            || self.ready_receipt_sha256 != ready_sha
+        {
+            return false;
+        }
+        let hashes: Vec<_> = self
+            .artifacts
+            .iter()
+            .filter(|(metric, _)| publication_family_for_metric(metric).ok() == Some(family))
+            .map(|(_, artifact)| artifact.receipt_sha256.as_str())
+            .collect();
+        !hashes.is_empty()
+            && hashes.iter().all(|hash| hash.len() == 64)
+            && artifact_family_digest(hashes) == identity
+    }
+}
+
 fn artifact_backed_family_proofs(
     candidate_dir: &Path,
     artifacts: &[PreparedArtifact],
 ) -> Result<BTreeMap<String, FamilyPublicationProof>> {
-    let mut identities: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut identities: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     let mut algorithms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for artifact in artifacts {
         let metric = prepared_metric_name(artifact)?;
@@ -3405,7 +3434,7 @@ fn artifact_backed_family_proofs(
         identities
             .entry(family.clone())
             .or_default()
-            .push(artifact.receipt_sha256.clone());
+            .push(&artifact.receipt_sha256);
         algorithms
             .entry(family)
             .or_default()
@@ -3413,10 +3442,8 @@ fn artifact_backed_family_proofs(
     }
     identities
         .into_iter()
-        .map(|(family, mut receipt_hashes)| {
-            receipt_hashes.sort();
-            let receipt_identity =
-                hex::encode(Sha256::digest(serde_json::to_vec(&receipt_hashes)?));
+        .map(|(family, receipt_hashes)| {
+            let receipt_identity = artifact_family_digest(receipt_hashes);
             let algorithm_version = algorithms
                 .remove(&family)
                 .context("artifact-backed family algorithms are missing")?
@@ -3691,8 +3718,14 @@ fn derive_publication_change_plan(
             };
             if previous
                 .and_then(|proofs| proofs.get(wiki))
-                .and_then(|previous| previous.families.get(family))
-                == Some(family_proof)
+                .is_some_and(|prior| {
+                    prior.families.get(family) == Some(family_proof)
+                        || prior.matches_retained_family(
+                            &proof.ready_receipt_sha256,
+                            family,
+                            &family_proof.receipt_identity,
+                        )
+                })
             {
                 reused.push(item);
             } else {
@@ -3729,6 +3762,11 @@ fn stable_version_value_drift_messages(
             };
             if previous_family.algorithm_version == family_proof.algorithm_version
                 && previous_family.receipt_identity != family_proof.receipt_identity
+                && !previous_proof.matches_retained_family(
+                    &proof.ready_receipt_sha256,
+                    family,
+                    &family_proof.receipt_identity,
+                )
             {
                 messages.push(format!(
                     "{wiki}/{family} snapshot {} changed its value fingerprint from {} to {} while algorithm_version {} remained stable; bump the algorithm version before publishing",
@@ -4854,7 +4892,7 @@ fn record_candidate_fingerprint_drift(
                         snapshot: reference.snapshot.clone(),
                         candidate_run_id: reference.run_id.clone(),
                         candidate_relative: reference.candidate_relative.clone(),
-                        ready_receipt_sha256: String::new(),
+                        ready_receipt_sha256: reference.ready_receipt_sha256.clone(),
                         retention_source_ready_sha256: None,
                         families: candidate_proofs,
                         artifacts: BTreeMap::new(),
@@ -5097,10 +5135,17 @@ pub(crate) fn publication_preflight_with_mode(
                 wiki: wiki.clone(),
                 family: family.clone(),
             };
-            if previous
-                .and_then(|proof| proof.families.get(&family))
-                .is_some_and(|proof| proof.receipt_identity == identity)
-            {
+            if previous.is_some_and(|prior| {
+                prior
+                    .families
+                    .get(&family)
+                    .is_some_and(|proof| proof.receipt_identity == identity)
+                    || prior.matches_retained_family(
+                        &reference.ready_receipt_sha256,
+                        &family,
+                        &identity,
+                    )
+            }) {
                 reused.push(item);
                 reused_families.push(family);
             } else {
@@ -6313,6 +6358,51 @@ fn quarantine_ambiguous_publication(
     )
 }
 
+// Input retention replaces compute receipts with artifact-backed proofs.
+// Update only the active reference, never a worker's newer candidate.
+pub(crate) fn reconcile_retained_index(
+    data_dir: &Path,
+    output_dir: &Path,
+    wiki: &str,
+) -> Result<bool> {
+    let path = ready_index_path(output_dir, wiki);
+    let mut index: ReadyCandidateIndex = read_json(&path)?;
+    let previous = &index.newest_valid_ready;
+    if index.active_published.as_ref() != Some(previous)
+        || active_candidate_relative(output_dir, wiki)?.as_ref()
+            != Some(&previous.candidate_relative)
+        || !crate::retention::receipt_path(data_dir, wiki, &previous.snapshot)?.is_file()
+    {
+        return Ok(false);
+    }
+    let dir = output_dir.join(&previous.candidate_relative);
+    let ready: ReadyWikiCandidate = read_json(&dir.join("ready.json"))?;
+    validate_ready_candidate_metadata(data_dir, &dir, &ready)?;
+    let updated = resilient_ready_candidate_reference(data_dir, output_dir, &dir, &ready)?;
+    ensure!(
+        index.schema_version == READY_INDEX_SCHEMA_VERSION
+            && index.wiki == wiki
+            && ready.wiki == wiki
+            && updated.run_id == previous.run_id
+            && updated.snapshot == previous.snapshot
+            && updated.workload_profile == previous.workload_profile,
+        "retention cannot replace a different ready candidate"
+    );
+    // Historical migrations can replace a receipt in place. Leave those
+    // transitions to migration discovery and strict publication preflight.
+    if updated.ready_receipt_sha256 != previous.ready_receipt_sha256
+        || updated == *previous
+        || read_json::<ReadyCandidateIndex>(&path)? != index
+    {
+        return Ok(false);
+    }
+    index.active_published = Some(updated.clone());
+    index.newest_valid_ready = updated;
+    index.updated_at_unix = now_unix()?;
+    atomic_json(&path, &index)?;
+    Ok(true)
+}
+
 pub(crate) fn recover_publication_transactions(
     data_dir: &Path,
     output_dir: &Path,
@@ -6378,6 +6468,15 @@ pub(crate) fn recover_publication_transactions(
             | PublicationRecoveryClassification::RolledBack
             | PublicationRecoveryClassification::NoOp
             | PublicationRecoveryClassification::Reconciled => {}
+        }
+    }
+    // Resume an interrupted post-commit purge before strict read-only preflight.
+    if transaction_run_id.is_none() && output_dir.join(RECEIPT_FILE).is_file() {
+        let gate: GateReceipt = read_json(&output_dir.join(RECEIPT_FILE))?;
+        for wiki in gate.selected_snapshot_versions.keys() {
+            if ready_index_path(output_dir, wiki).is_file() {
+                repaired |= reconcile_retained_index(data_dir, output_dir, wiki)?;
+            }
         }
     }
     let mut report =
@@ -11489,6 +11588,11 @@ mod tests {
         )
         .expect("retention fixture publication should commit");
 
+        let data = fixture.data.path();
+        let output = fixture.output.path();
+        let index_file = ready_index_path(output, "nlwiki");
+        let before: ReadyCandidateIndex = read_json(&index_file)?;
+        assert!(!reconcile_retained_index(data, output, "nlwiki")?);
         for command in [
             crate::Commands::RetentionAudit {
                 lifecycle: fixture.lifecycle_path.clone(),
@@ -11510,6 +11614,25 @@ mod tests {
             )
             .expect("retention CLI should accept a published candidate");
         }
+        let after: ReadyCandidateIndex = read_json(&index_file)?;
+        ready_from_reference(data, output, "nlwiki", &after.newest_valid_ready)?;
+        assert!(!reconcile_retained_index(data, output, "nlwiki")?);
+        let mut interrupted = before;
+        interrupted.newest_valid_ready.patrol_receipt_identity = "prior-compute".to_string();
+        interrupted.active_published = Some(interrupted.newest_valid_ready.clone());
+        atomic_json(&index_file, &interrupted)?;
+        let report = recover_publication_transactions(
+            data,
+            output,
+            &fixture.lifecycle_path,
+            &output.join("site"),
+            None,
+            "resume-retention",
+        )
+        .expect("publisher startup must finish the index transition");
+        assert!(report.repaired);
+        let restored: ReadyCandidateIndex = read_json(&index_file)?;
+        assert_eq!(restored.newest_valid_ready, after.newest_valid_ready);
         let retention =
             crate::retention::validate_purged_snapshot(fixture.data.path(), "nlwiki", "2026-03")?;
         assert!(retention.removed_bytes > 0);
@@ -11525,6 +11648,14 @@ mod tests {
                 .context("fixture publication proof should exist")?;
         let gate: GateReceipt = read_json(&fixture.output.path().join(RECEIPT_FILE))?;
 
+        let old = &gate.wiki_proofs["nlwiki"];
+        let hashes = vec![old.artifacts["patrol"].receipt_sha256.as_str()];
+        let digest = artifact_family_digest(hashes);
+        assert!(old.matches_retained_family(&old.ready_receipt_sha256, "patrol", &digest));
+        assert!(!old.matches_retained_family(&old.ready_receipt_sha256, "patrol", "changed"));
+        assert!(!old.matches_retained_family("another-ready", "patrol", &digest));
+        let current = BTreeMap::from([("nlwiki".to_string(), proof.clone())]);
+        assert!(stable_version_value_drift_messages(&current, Some(&gate.wiki_proofs)).is_empty());
         let authorized_ready_sha256 =
             crate::retention::validate_purged_snapshot(fixture.data.path(), "nlwiki", "2026-03")?
                 .authorized_ready_sha256;
