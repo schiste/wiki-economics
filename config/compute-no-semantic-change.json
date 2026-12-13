@@ -456,6 +456,30 @@
       "paths": ["src/compute/weekly/mod.rs"],
       "reason": "Add page-week merge breadcrumbs with scratch, bucket, and output paths; aggregation logic, schemas, rows, and bytes remain unchanged.",
       "base_commit": "16abdc681e4baa5abffbd951ba8e97ab4f0e9eec"
+    },
+    {
+      "family": "monthly",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Only the weekly writer carries an additional dashboard summary. The monthly inputs, aggregation, rows and output schema are unchanged.",
+      "base_commit": "2bdb0bb86912417bcfab1482a7d2fbc0b89ff6fc"
+    },
+    {
+      "family": "activity_tiers",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Only the weekly writer carries an additional dashboard summary. The activity_tiers inputs, aggregation, rows and output schema are unchanged.",
+      "base_commit": "2bdb0bb86912417bcfab1482a7d2fbc0b89ff6fc"
+    },
+    {
+      "family": "lifecycle",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Only the weekly writer carries an additional dashboard summary. The lifecycle inputs, aggregation, rows and output schema are unchanged.",
+      "base_commit": "2bdb0bb86912417bcfab1482a7d2fbc0b89ff6fc"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/mod.rs", "src/compute/weekly/mod.rs"],
+      "reason": "Read final batches without modifying them to compute the dashboard summary. The weekly Parquet writer, ordering, arithmetic and schema are unchanged.",
+      "base_commit": "2bdb0bb86912417bcfab1482a7d2fbc0b89ff6fc"
     }
   ]
 }

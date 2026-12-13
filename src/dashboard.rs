@@ -1539,8 +1539,8 @@ fn variation_payload(scope: &VariationScope) -> Result<Value> {
     }))
 }
 
-// Keep one private summary per wiki under the publisher lock. The public
-// bundle remains a pure projection of the selected immutable inputs.
+// Prefer the summary computed from the writer's final batches. Both the
+// candidate and fallback caches must match the selected Parquet receipt.
 fn variation_for_publication(output_dir: &Path, wiki: &str) -> Result<VariationScope> {
     if !output_dir.join("publication-gate.json").is_file() {
         return scan_variation_partition(output_dir, wiki);
