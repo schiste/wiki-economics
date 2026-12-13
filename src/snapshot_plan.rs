@@ -600,6 +600,13 @@ mod tests {
 
     #[test]
     fn expansion_matches_reviewed_history_files() -> Result<()> {
+        for (wiki, month) in [
+            ("cebwiki", "2005-01"),
+            ("ruwiki", "2002-01"),
+            ("ukwiki", "2003-01"),
+        ] {
+            assert_eq!(yearly_source_policy(wiki), yearly_from(month));
+        }
         for (wiki, first) in [
             ("cebwiki", 2005),
             ("ruwiki", 2002),
