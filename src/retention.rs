@@ -268,7 +268,13 @@ fn purge_paths(
         ]);
     }
     if policy.patrol_source == InputRetention::PurgeAfterReady {
-        paths.push(data_dir.join("patrol").join(wiki));
+        // The parent also holds in-flight downloads, other months and shared configuration.
+        let legacy = data_dir.join("patrol").join(wiki);
+        paths.extend([
+            crate::patrol::generation_dir(data_dir, wiki, snapshot)?,
+            legacy.join("patrol.parquet"),
+            legacy.join("rights.parquet"),
+        ]);
     }
     paths.sort();
     paths.dedup();
@@ -412,7 +418,7 @@ mod tests {
         let applied = audit_or_apply(root.path(), authorization(), true)?;
         assert_eq!(applied.removed_bytes, audit.reclaimable_bytes);
         assert!(!history.exists());
-        assert!(!patrol.exists());
+        assert!(!patrol.join("rights.parquet").exists());
         assert!(keep.is_file());
         validate_purged_snapshot(root.path(), wiki, snapshot)?;
         let repeated = audit_or_apply(root.path(), authorization(), true)?;
@@ -490,7 +496,16 @@ mod tests {
         assert!(!retain_all.purges_any_input());
         assert!(audit_or_apply(root.path(), authorization(retain_all), false).is_err());
 
-        let patrol = root.path().join("patrol/testwiki");
+        let patrol = crate::patrol::generation_dir(root.path(), "testwiki", "2026-08")?;
+        let shared = root.path().join("patrol/testwiki");
+        let active = shared.join("generations/2026-11/.download.tmp");
+        let staging = shared.join("generations/2026-08/.retry.tmp");
+        for dir in [&active, &staging] {
+            fs::create_dir_all(dir)?;
+            fs::write(dir.join("part"), b"partial")?;
+        }
+        let pointer = shared.join("current-generation.json");
+        fs::write(&pointer, b"current")?;
         fs::create_dir_all(&patrol)?;
         fs::write(patrol.join("events.parquet"), b"events")?;
         let patrol_only = RetentionPolicy {
@@ -503,6 +518,9 @@ mod tests {
         let report = audit_or_apply(root.path(), authorization(patrol_only), true)?;
         assert!(report.removed_bytes > 0);
         assert!(!patrol.exists());
+        assert_eq!(fs::read(active.join("part"))?, b"partial");
+        assert_eq!(fs::read(staging.join("part"))?, b"partial");
+        assert_eq!(fs::read(pointer)?, b"current");
         Ok(())
     }
 

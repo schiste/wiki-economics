@@ -138,3 +138,11 @@ if (process.argv.includes("--probe") && !skipsReconciliation("retention::audit_o
   throw new Error("Missed retention without ready index reconciliation");
 }
 if (skipsReconciliation(retention)) fail("src/main.rs", "Reconcile retained receipts before leaving publication");
+
+const unsafePatrolPurge = source => !source.includes("crate::patrol::generation_dir(data_dir, wiki, snapshot)") ||
+  /paths\.push\(\s*data_dir\.join\("patrol"\)\.join\(wiki\)\s*\)/.test(source);
+if (process.argv.includes("--probe") && !unsafePatrolPurge('paths.push(data_dir.join("patrol").join(wiki));')) {
+  throw new Error("Missed destructive wiki-wide patrol cleanup");
+}
+const purge = readFileSync("src/retention.rs", "utf8").split("fn purge_paths(")[1].split("fn path_bytes(")[0];
+if (unsafePatrolPurge(purge)) fail("src/retention.rs", "Restrict cleanup to the authorized patrol generation");

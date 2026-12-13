@@ -568,7 +568,7 @@ fn read_spooled_row<T: DeserializeOwned>(reader: &mut BufReader<File>) -> Result
     Ok(Some(serde_json::from_str(line.trim_end())?))
 }
 
-pub(super) fn generation_dir(data_dir: &Path, wiki: &str, snapshot: &str) -> Result<PathBuf> {
+pub(crate) fn generation_dir(data_dir: &Path, wiki: &str, snapshot: &str) -> Result<PathBuf> {
     storage::validate_snapshot_version(snapshot)?;
     anyhow::ensure!(
         !wiki.is_empty()

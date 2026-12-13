@@ -3735,6 +3735,7 @@ fn round1(value: f64) -> f64 {
 }
 
 mod generation;
+pub(crate) use generation::generation_dir;
 mod incremental;
 mod plan;
 

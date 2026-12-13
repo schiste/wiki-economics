@@ -728,7 +728,12 @@ fn publication_patrol_source_report(
     previous_gate: Option<&GateReceipt>,
     current_proof: &WikiPublicationProof,
 ) -> Result<PatrolSourceReport> {
-    if data_dir.join("patrol").join(wiki).is_dir() {
+    let generation = crate::patrol::generation_dir(data_dir, wiki, snapshot)?;
+    let legacy = data_dir.join("patrol").join(wiki);
+    if generation.is_dir()
+        || legacy.join("patrol.parquet").is_file()
+        || legacy.join("rights.parquet").is_file()
+    {
         return patrol_source_report(data_dir, wiki, snapshot);
     }
 
@@ -11652,7 +11657,20 @@ mod tests {
         assert!(
             !storage::generation_manifest_path(fixture.data.path(), "nlwiki", "2026-03")?.exists()
         );
-        assert!(!fixture.data.path().join("patrol/nlwiki").exists());
+        assert!(
+            !fixture
+                .data
+                .path()
+                .join("patrol/nlwiki/patrol.parquet")
+                .exists()
+        );
+        fs::create_dir_all(
+            fixture
+                .data
+                .path()
+                .join("patrol/nlwiki/generations/2026-11/.download.tmp"),
+        )
+        .expect("concurrent patrol staging fixture should exist");
 
         let registry = load_lifecycle(&fixture.lifecycle_path)?;
         let proof =
