@@ -1904,6 +1904,7 @@ pub(crate) fn compute_family_at_snapshot(
         .transpose()?
         .flatten();
 
+    let mut weekly = None;
     if family == MetricFamily::Lifecycle && external {
         let mut partitions = match snapshot.as_deref() {
             Some(snapshot) => {
@@ -1944,28 +1945,32 @@ pub(crate) fn compute_family_at_snapshot(
             secondary_buckets = weekly_config.secondary_bucket_count,
             "selecting disk-backed bucketed page-week computation for the configured layout"
         );
-        compute_page_weekly_edits_for_snapshot_cached(
-            wiki,
-            data_dir,
-            output_dir,
-            &weekly_config,
-            Some(snapshot),
-            None,
-        )?
-        .context("bucketed page-week computation produced no output")?;
+        weekly = Some(
+            compute_page_weekly_edits_for_snapshot_cached(
+                wiki,
+                data_dir,
+                output_dir,
+                &weekly_config,
+                Some(snapshot),
+                None,
+            )?
+            .context("bucketed page-week computation produced no output")?,
+        );
     } else if family == MetricFamily::PageWeek && external {
         let snapshot = snapshot
             .as_deref()
             .context("external page-week computation requires a snapshot")?;
-        compute_page_weekly_external_qualification(
-            wiki,
-            data_dir,
-            output_dir,
-            &weekly_config,
-            Some(snapshot),
-            None,
-        )?
-        .context("external page-week computation produced no output")?;
+        weekly = Some(
+            compute_page_weekly_external_qualification(
+                wiki,
+                data_dir,
+                output_dir,
+                &weekly_config,
+                Some(snapshot),
+                None,
+            )?
+            .context("external page-week computation produced no output")?,
+        );
     } else {
         let plan = ComputePlan::only(family)?;
         compute_all_incremental_cached(
@@ -1992,6 +1997,9 @@ pub(crate) fn compute_family_at_snapshot(
         &inputs,
         &outputs,
     )?;
+    if let Some(report) = weekly {
+        crate::dashboard::record_weekly_summary(output_dir, wiki, report.variation)?;
+    }
     Ok(())
 }
 
@@ -2169,8 +2177,9 @@ fn compute_all_selected(
         cross_snapshot_cache,
     );
     let analytical_partitions_scanned = compute_result?;
+    let mut weekly = None;
     if plan.page_week.must_compute() {
-        compute_page_weekly_edits_for_snapshot_cached(
+        weekly = compute_page_weekly_edits_for_snapshot_cached(
             wiki,
             data_dir,
             output_dir,
@@ -2212,6 +2221,9 @@ fn compute_all_selected(
         })?;
     }
 
+    if let Some(report) = weekly {
+        crate::dashboard::record_weekly_summary(output_dir, wiki, report.variation)?;
+    }
     info!(
         wiki = wiki,
         analytical_partitions_scanned,
@@ -4346,6 +4358,7 @@ mod tests {
         let mut working_peak = 0;
         let mut resource_peak = ResourcePeak::default();
         let append = append_weekly_bucket_results(
+            "testwiki",
             &runs,
             results,
             &final_path,

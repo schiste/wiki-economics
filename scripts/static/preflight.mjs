@@ -146,3 +146,11 @@ if (process.argv.includes("--probe") && !unsafePatrolPurge('paths.push(data_dir.
 }
 const purge = readFileSync("src/retention.rs", "utf8").split("fn purge_paths(")[1].split("fn path_bytes(")[0];
 if (unsafePatrolPurge(purge)) fail("src/retention.rs", "Restrict cleanup to the authorized patrol generation");
+
+const missesWeeklySummary = source => !source.includes("self.variation.observe(");
+const rendersNull = /earlierEditions\.length[^\n]*:\s*null\s*}/;
+if (process.argv.includes("--probe") && (!missesWeeklySummary("self.semantics.observe(df)?;") ||
+    !rendersNull.test("earlierEditions.length ? notice : null}"))) throw new Error("Missed portfolio regression");
+const weekly = "src/compute/weekly/mod.rs";
+if (missesWeeklySummary(readFileSync(weekly, "utf8"))) fail(weekly, "Summarize weekly rows while writing each batch");
+if (rendersNull.test(readFileSync(homepage, "utf8"))) fail(homepage, "Render an empty notice when every edition is current");

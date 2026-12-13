@@ -1292,8 +1292,8 @@ fn retain_top_variation(rows: &mut Vec<VariationRow>, candidate: VariationRow) {
     }
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
-struct VariationScope {
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct VariationScope {
     matching_rows: i64,
     min_week: Option<String>,
     max_week: Option<String>,
@@ -1301,6 +1301,36 @@ struct VariationScope {
 }
 
 impl VariationScope {
+    pub(crate) fn observe(
+        &mut self,
+        batch: &DataFrame,
+        expected_wiki: &str,
+        path: &Path,
+    ) -> Result<()> {
+        let columns = VariationColumns::new(batch)?;
+        let chunk_scopes = (0..batch.height())
+            .step_by(VARIATION_SCAN_CHUNK_ROWS)
+            .collect::<Vec<_>>()
+            .into_par_iter()
+            .map(|start| -> Result<VariationScope> {
+                let end = (start + VARIATION_SCAN_CHUNK_ROWS).min(batch.height());
+                let mut chunk_scope = VariationScope {
+                    top: Vec::with_capacity(20),
+                    ..VariationScope::default()
+                };
+                for row in start..end {
+                    columns.accumulate_row(&mut chunk_scope, expected_wiki, path, row)?;
+                }
+                Ok(chunk_scope)
+            })
+            .collect::<Vec<_>>();
+        for chunk_scope in chunk_scopes {
+            let chunk_scope = chunk_scope?;
+            self.merge(&chunk_scope)?;
+        }
+        Ok(())
+    }
+
     fn merge(&mut self, other: &Self) -> Result<()> {
         self.matching_rows = self
             .matching_rows
@@ -1457,27 +1487,7 @@ fn scan_variation_partition_with_batch_rows(
         observed_rows = observed_rows
             .checked_add(batch.height())
             .context("page-week dashboard row count overflow")?;
-        let columns = VariationColumns::new(&batch)?;
-        let chunk_scopes = (0..batch.height())
-            .step_by(VARIATION_SCAN_CHUNK_ROWS)
-            .collect::<Vec<_>>()
-            .into_par_iter()
-            .map(|start| -> Result<VariationScope> {
-                let end = (start + VARIATION_SCAN_CHUNK_ROWS).min(batch.height());
-                let mut chunk_scope = VariationScope {
-                    top: Vec::with_capacity(20),
-                    ..VariationScope::default()
-                };
-                for row in start..end {
-                    columns.accumulate_row(&mut chunk_scope, expected_wiki, &path, row)?;
-                }
-                Ok(chunk_scope)
-            })
-            .collect::<Vec<_>>();
-        for chunk_scope in chunk_scopes {
-            let chunk_scope = chunk_scope?;
-            scope.merge(&chunk_scope)?;
-        }
+        scope.observe(&batch, expected_wiki, &path)?;
         if batch_count == 1 || batch_count.is_multiple_of(100) {
             tracing::info!(
                 wiki = expected_wiki,
@@ -1532,11 +1542,42 @@ fn variation_payload(scope: &VariationScope) -> Result<Value> {
 // Keep one private summary per wiki under the publisher lock. The public
 // bundle remains a pure projection of the selected immutable inputs.
 fn variation_for_publication(output_dir: &Path, wiki: &str) -> Result<VariationScope> {
-    use crate::fingerprint::{self, StageSpec, TrackedPath};
     if !output_dir.join("publication-gate.json").is_file() {
         return scan_variation_partition(output_dir, wiki);
     }
+    let prepared = output_dir.join(wiki).join(".variation");
+    if let Some(scope) = variation_cache(output_dir, wiki, &prepared, None)? {
+        return Ok(scope);
+    }
+    // Older candidates have no embedded summary. Keep fallback writes outside
+    // immutable generations, under the publication lock.
     let dir = output_dir.join("_stages/variation").join(hex::encode(wiki));
+    if let Some(scope) = variation_cache(output_dir, wiki, &dir, None)? {
+        return Ok(scope);
+    }
+    let scope = scan_variation_partition(output_dir, wiki)?;
+    variation_cache(output_dir, wiki, &dir, Some(&scope))?;
+    Ok(scope)
+}
+
+pub(crate) fn record_weekly_summary(
+    output_dir: &Path,
+    wiki: &str,
+    mut scope: VariationScope,
+) -> Result<()> {
+    scope.top.sort_by(variation_order);
+    let dir = output_dir.join(wiki).join(".variation");
+    variation_cache(output_dir, wiki, &dir, Some(&scope))?;
+    Ok(())
+}
+
+fn variation_cache(
+    output_dir: &Path,
+    wiki: &str,
+    dir: &Path,
+    write: Option<&VariationScope>,
+) -> Result<Option<VariationScope>> {
+    use crate::fingerprint::{self, StageSpec, TrackedPath};
     let receipt = dir.join("receipt.json");
     let spec = StageSpec {
         stage: "dashboard_variation",
@@ -1547,16 +1588,16 @@ fn variation_for_publication(output_dir: &Path, wiki: &str) -> Result<VariationS
     let input = format!("{wiki}/page_weekly_edits.parquet");
     let inputs = [TrackedPath::new(&input, output_dir.join(&input))];
     let outputs = [TrackedPath::new("summary.json", dir.join("summary.json"))];
-    if fingerprint::reusable(&receipt, spec, &inputs, &outputs)? {
+    if let Some(scope) = write {
+        let summary = serde_json::to_value(scope)?;
+        publish_json_set(dir, &BTreeMap::from([("summary.json", summary)]))?;
+        fingerprint::record(&receipt, spec, &inputs, &outputs)?;
+    } else if fingerprint::reusable(&receipt, spec, &inputs, &outputs)? {
         tracing::info!(wiki, "reusing verified page-week dashboard summary");
         let bytes = fs::read(&outputs[0].path)?;
-        return Ok(serde_json::from_slice(&bytes)?);
+        return Ok(Some(serde_json::from_slice(&bytes)?));
     }
-    let scope = scan_variation_partition(output_dir, wiki)?;
-    let summary = serde_json::to_value(&scope)?;
-    publish_json_set(&dir, &BTreeMap::from([("summary.json", summary)]))?;
-    fingerprint::record(&receipt, spec, &inputs, &outputs)?;
-    Ok(scope)
+    Ok(None)
 }
 
 fn edit_variation_artifact(
@@ -2501,10 +2542,17 @@ mod tests {
             "wow_rate" => (0..row_count).map(|row| row as f64).collect::<Vec<_>>(),
         )
         .expect("variation scan fixture columns have equal lengths");
+        let mut inline = VariationScope::default();
+        inline.observe(&frame, "nlwiki", &partition)?;
         write_parquet(&partition, "page_weekly_edits", frame)?;
 
         fs::write(output.path().join("publication-gate.json"), b"{}")?;
+        record_weekly_summary(output.path(), "nlwiki", inline)?;
+        let prepared = variation_for_publication(output.path(), "nlwiki")?;
+        assert!(!output.path().join("_stages/variation").exists());
+        fs::write(partition.join(".variation/summary.json"), b"broken")?;
         let cold = variation_for_publication(output.path(), "nlwiki")?;
+        assert_eq!(variation_payload(&prepared)?, variation_payload(&cold)?);
         let cache = output
             .path()
             .join("_stages/variation")

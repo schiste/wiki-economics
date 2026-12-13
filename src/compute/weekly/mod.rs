@@ -232,6 +232,8 @@ impl ResourcePeak {
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct WeeklyAggregationReport {
+    #[serde(skip)]
+    pub(super) variation: crate::dashboard::VariationScope,
     pub wiki: String,
     pub bucket_count: usize,
     pub primary_bucket_count: usize,
@@ -532,6 +534,7 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
             let results =
                 reconcile_weekly_bucket_batch(&runs, &staged_paths, prepared, wiki, governor)?;
             let append = append_weekly_bucket_results(
+                wiki,
                 &runs,
                 results,
                 &final_path,
@@ -577,7 +580,7 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         path = %final_path.display(),
         "page_weekly_edits: finalizing output"
     );
-    let bytes = output.finish()?;
+    let (bytes, variation) = output.finish()?;
     working_storage_peak_bytes = working_storage_peak_bytes.max(bytes);
     let reconciliation_elapsed_ms = reconciliation_started.elapsed().as_millis() as u64;
     let memory = MemorySnapshot::capture();
@@ -603,6 +606,7 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         "page_weekly_edits: published disk-backed result"
     );
     Ok(Some(WeeklyAggregationReport {
+        variation,
         wiki: wiki.to_string(),
         bucket_count: config.logical_bucket_count(),
         primary_bucket_count: config.primary_bucket_count,
@@ -961,7 +965,7 @@ pub(super) fn compute_page_weekly_external_qualification(
         writer
             .as_mut()
             .context("external weekly writer was not initialized")?
-            .write_batch(&mut frame)
+            .write_batch(wiki, &mut frame)
     };
 
     while let Some(std::cmp::Reverse((row, run))) = heap.pop() {
@@ -1005,12 +1009,13 @@ pub(super) fn compute_page_weekly_external_qualification(
         "external weekly merge lost or duplicated edits"
     );
     let writer = writer.context("external weekly merge produced no output")?;
-    let output_bytes = writer.finish()?;
+    let (output_bytes, variation) = writer.finish()?;
     let reconciliation_elapsed_ms = reconciliation_started.elapsed().as_millis() as u64;
     let memory = MemorySnapshot::capture();
     let minimum_week_start = minimum_week.and_then(format_epoch_day);
     let maximum_week_start = maximum_week.and_then(format_epoch_day);
     Ok(Some(WeeklyAggregationReport {
+        variation,
         wiki: wiki.to_string(),
         bucket_count: config.logical_bucket_count(),
         primary_bucket_count: config.primary_bucket_count,
@@ -1544,6 +1549,7 @@ fn route_and_reconcile_weekly_buckets(
         for batch in prepared.chunks(governor.budget().weekly_worker_limit) {
             let results = reconcile_weekly_bucket_batch(runs, &[], batch.to_vec(), wiki, governor)?;
             append_weekly_bucket_results(
+                wiki,
                 runs,
                 results,
                 final_path,
@@ -1880,6 +1886,7 @@ pub(super) fn reconcile_weekly_bucket(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn append_weekly_bucket_results(
+    wiki: &str,
     runs: &WeeklyRunDir,
     results: Vec<WeeklyBucketResult>,
     final_path: &Path,
@@ -1920,7 +1927,7 @@ pub(super) fn append_weekly_bucket_results(
         output
             .as_mut()
             .context("page_weekly_edits output writer was not initialized")?
-            .write_batch(&mut frame)?;
+            .write_batch(wiki, &mut frame)?;
         storage::discard_path_cache(&result.result_path);
         fs::remove_file(&result.result_path)?;
         *output_rows = output_rows
@@ -2188,6 +2195,7 @@ impl Write for CacheEvictingOutputFile {
 }
 
 pub(super) struct AtomicBatchedParquetWriter {
+    variation: crate::dashboard::VariationScope,
     pending: PendingOutput,
     writer: Option<BatchedWriter<CacheEvictingOutputFile>>,
     semantics: crate::artifact_receipt::SemanticAccumulator,
@@ -2208,15 +2216,18 @@ impl AtomicBatchedParquetWriter {
         Ok(Self {
             pending,
             writer: Some(writer),
+            variation: crate::dashboard::VariationScope::default(),
             semantics: crate::artifact_receipt::SemanticAccumulator::new(
                 crate::artifact_receipt::SemanticSpec::for_identity(&identity),
             ),
         })
     }
 
-    pub(super) fn write_batch(&mut self, df: &mut DataFrame) -> Result<()> {
+    pub(super) fn write_batch(&mut self, wiki: &str, df: &mut DataFrame) -> Result<()> {
         df.rechunk_mut();
         self.semantics.observe(df)?;
+        let path = &self.pending.final_path;
+        self.variation.observe(df, wiki, path)?;
         self.writer
             .as_mut()
             .context("page_weekly_edits output writer was already finished")?
@@ -2228,7 +2239,7 @@ impl AtomicBatchedParquetWriter {
         Ok(fs::metadata(&self.pending.temp_path)?.len())
     }
 
-    pub(super) fn finish(mut self) -> Result<u64> {
+    pub(super) fn finish(mut self) -> Result<(u64, crate::dashboard::VariationScope)> {
         self.writer
             .take()
             .context("page_weekly_edits output writer was already finished")?
@@ -2237,7 +2248,7 @@ impl AtomicBatchedParquetWriter {
         let bytes = self.pending.publish()?;
         crate::artifact_receipt::write_semantic_draft(&final_path, self.semantics)?;
         storage::discard_path_cache(&final_path);
-        Ok(bytes)
+        Ok((bytes, self.variation))
     }
 }
 
