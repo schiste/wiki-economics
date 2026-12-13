@@ -68,7 +68,7 @@ matches immediately before publication. See
 There are independent Kubernetes workloads sharing the tool account's NFS
 mount:
 
-- `wiki-econ-fleet-controller` runs every six hours and discovers the eighteen scheduled lifecycle
+- `wiki-econ-fleet-controller` runs at 00:00 UTC on days 1–15, 18, 21, 24, 27 and 30 and discovers the eighteen scheduled lifecycle
   entries (afwiki, arwiki, arzwiki, dewiki, elwiki, enwiki, eswiki, frwiki,
   hawiki, itwiki, jawiki, nlwiki, ptwiki, svwiki, swwiki, viwiki, yowiki, and
   zhwiki) and writes atomic tasks. dewiki and enwiki were promoted through the
@@ -83,8 +83,9 @@ mount:
   its wiki's candidate-generation paths; leases, heartbeats, bounded retries,
   and quarantine keep failures independent. `wiki-econ-fleet-isolated` runs the
   monthly enwiki pipeline sequentially in one 6-GiB / 4-CPU job.
-- `wiki-econ-publish-ready` is the short scheduled publisher. It alone acquires
-  the global publication lock and mutates merged output and the live site.
+- Medium and isolated workers consume durable publication requests after
+  ingestion or when idle. They use the same global publication lock as the
+  on-demand recovery job `wiki-econ-publish-ready`.
 - `wiki-econ-refresh` is retained as an unscheduled, on-demand compatibility
   Job for explicit recovery or operator drills; it is not the normal scheduler.
 - `wiki-econ-pipeline-ingest`, `-metrics`, `-lifecycle`, `-page-week`, `-patrol`,
@@ -103,7 +104,8 @@ The lifecycle registry—not a deployment-script wiki list—is authoritative.
 The [generated lifecycle table](generated/stack-reference.md#published-wiki-lifecycle)
 shows eighteen scheduled datasets. Sixteen have a 10-day freshness SLA, while
 dewiki and enwiki were promoted through the authenticated admin and have a
-14-day SLA. All are checked independently every six hours.
+14-day SLA. Health measures the grace period from the start of the month
+when the next snapshot is expected.
 
 ## Persistent storage
 

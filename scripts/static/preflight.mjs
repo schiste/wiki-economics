@@ -154,3 +154,16 @@ if (process.argv.includes("--probe") && (!missesWeeklySummary("self.semantics.ob
 const weekly = "src/compute/weekly/mod.rs";
 if (missesWeeklySummary(readFileSync(weekly, "utf8"))) fail(weekly, "Summarize weekly rows while writing each batch");
 if (rendersNull.test(readFileSync(homepage, "utf8"))) fail(homepage, "Render an empty notice when every edition is current");
+
+const jobsFile = "deploy/toolforge/jobs.yaml";
+function monthlySchedule(source) {
+  const job = name => source.split("- name: wiki-econ-" + name + "\n")[1]?.split("\n- name:", 1)[0];
+  const publisher = job("publish-ready");
+  return job("fleet-controller")?.includes('schedule: "0 0 1-15,18,21,24,27,30 * *"') &&
+    publisher && !/^\s*schedule:/m.test(publisher);
+}
+const jobs = readFileSync(jobsFile, "utf8");
+if (!monthlySchedule(jobs)) fail(jobsFile, "Require monthly discovery and on-demand publication");
+if (process.argv.includes("--probe") && monthlySchedule(jobs.replace("wiki-econ-publish-ready\n", 'wiki-econ-publish-ready\n  schedule: "30 */2 * * *"\n'))) {
+  throw new Error("Missed unconditional scheduled publication");
+}

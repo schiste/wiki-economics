@@ -533,6 +533,13 @@ pub(crate) fn complete(queue_root: &Path, claim_path: &Path, output_dir: &Path) 
         .join("notifications")
         .join("ready")
         .join(format!("{}-{}.json", claim.task.wiki, claim.task.task_id));
+    // Queue publication before recording completion so a crash cannot leave a
+    // completed task without a delivery request. Keep discovery evidence intact.
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let request = queue_root
+        .join("notifications/publish")
+        .join(format!("{}-{nonce}.json", claim.task.task_id));
+    atomic_write_json(&request, &notification)?;
     atomic_write_json(&notification_path, &notification)?;
     let completed_write = atomic_write_json(
         &queue_root
@@ -1385,9 +1392,16 @@ mod tests {
         assert!(complete(queue.path(), &claim_path, output.path()).is_err());
         const CURRENT_READY: &[u8] =
             br#"{"schema_version":2,"wiki":"nlwiki","newest_valid_ready":{"snapshot":"2026-08"}}"#;
+        let deliveries = queue.path().join("notifications/publish");
+        assert!(!deliveries.exists());
         fs::write(&ready_index, CURRENT_READY)?;
         let notification = complete(queue.path(), &claim_path, output.path())?;
         assert!(notification.is_file());
+        let delivery = fs::read_dir(deliveries)?
+            .next()
+            .context("missing publication request")??;
+        assert_eq!(fs::read(delivery.path())?, fs::read(&notification)?);
+        fs::remove_file(delivery.path())?;
         assert!(!pending_path(queue.path(), "nlwiki").exists());
         assert!(!lease_dir(queue.path(), "nlwiki").exists());
         let mut changed_signals = signals(SourceLayout::Yearly);

@@ -13,7 +13,7 @@ afterEach(() => {
   while (roots.length) fs.rmSync(roots.pop(), {recursive: true, force: true});
 });
 
-function fixture({prepareExit = 0, failPrepare = false, readySnapshot = null} = {}) {
+function fixture({idle = false, prepareExit = 0, failPrepare = false, readySnapshot = null} = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-fleet-worker-"));
   roots.push(root);
   const log = path.join(root, "calls.log");
@@ -47,6 +47,7 @@ while [ "$#" -gt 0 ]; do
 done
 if [ "$command" = fleet-claim ]; then
   printf '%s %s %s\n' "$command" "$resource_class" "$(basename "$receipt")" >> "${log}"
+  ${idle ? "exit 0" : ""}
   cp "${claim}" "$receipt"
 else
   printf '%s\n' "$command" >> "${log}"
@@ -66,9 +67,22 @@ function runWorker({
   workerInstanceId = "test-pod",
   leaseTimeoutSecs = "137",
   prepareLockStaleSecs = "",
+  requests = [],
+  publishExit = 0,
   ...options
 } = {}) {
   const state = fixture(options);
+  const directory = path.join(state.root, "queue/notifications/publish");
+  fs.mkdirSync(directory, {recursive: true});
+  for (const name of requests) fs.writeFileSync(path.join(directory, name), "{}");
+  const publisher = path.join(state.root, "publish");
+  fs.writeFileSync(publisher, `#!/bin/bash
+set -eu
+test -z "\${WIKI_ECON_RUN_ID:-}"
+echo publish >> "${state.log}"
+touch "${directory}/concurrent.json"
+exit ${publishExit}
+`, {mode: 0o755});
   const result = spawnSync("bash", [script, resourceClass, `${resourceClass}-test`, "--once"], {
     encoding: "utf8",
     env: {
@@ -77,6 +91,7 @@ function runWorker({
       WIKI_ECON_DATA_DIR: path.join(state.root, "data"),
       WIKI_ECON_OUTPUT_DIR: state.outputDir,
       WIKI_ECON_BIN: state.binary,
+      WIKI_ECON_FLEET_PUBLISH_WRAPPER: publisher,
       WIKI_ECON_FLEET_PREPARE_WRAPPER: state.prepare,
       WIKI_ECON_FLEET_QUEUE_DIR: path.join(state.root, "queue"),
       WIKI_ECON_FLEET_HEARTBEAT_SECS: "1",
@@ -85,7 +100,7 @@ function runWorker({
       WIKI_ECON_WORKER_INSTANCE_ID: workerInstanceId,
     },
   });
-  return {...state, result, calls: fs.readFileSync(state.log, "utf8").trim().split("\n")};
+  return {...state, result, remaining: fs.readdirSync(directory).sort(), calls: fs.readFileSync(state.log, "utf8").trim().split("\n")};
 }
 
 test("one-shot worker pins the claimed snapshot and completes independently", () => {
@@ -156,4 +171,29 @@ test("overlapping pods use distinct NFS claim receipts even when the worker ID i
   assert.match(first.calls[0], /claim-small-a-pod-one-[0-9]+\.json$/);
   assert.match(second.calls[0], /claim-small-a-pod-two-[0-9]+\.json$/);
   assert.notEqual(first.calls[0], second.calls[0]);
+});
+
+test("only capable workers publish and acknowledge the captured requests", () => {
+  const requests = ["a.json", "b.json"];
+  const small = runWorker({requests});
+  assert.equal(small.result.status, 0);
+  assert.deepEqual(small.remaining, requests);
+  const completed = runWorker({resourceClass: "isolated", requests});
+  assert.equal(completed.result.status, 0, completed.result.stderr);
+  assert.deepEqual(completed.calls.slice(-2), ["fleet-complete", "publish"]);
+  assert.deepEqual(completed.remaining, ["concurrent.json"]);
+});
+
+test("idle medium worker retries failed publication without another ingestion", () => {
+  const options = {resourceClass: "medium_large", idle: true, requests: ["ready.json"]};
+  const failed = runWorker({...options, publishExit: 75});
+  assert.equal(failed.result.status, 75);
+  assert.deepEqual(failed.remaining, ["concurrent.json", "ready.json"]);
+  const retry = runWorker({...options, requests: failed.remaining});
+  assert.equal(retry.result.status, 0, retry.result.stderr);
+  assert.equal(retry.calls.at(-1), "publish");
+  assert.deepEqual(retry.remaining, []);
+  const idle = runWorker({...options, requests: []});
+  assert.equal(idle.result.status, 0);
+  assert.ok(!idle.calls.includes("publish"));
 });

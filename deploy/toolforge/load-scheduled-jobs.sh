@@ -22,11 +22,11 @@ scheduled_jobs=(
   wiki-econ-fleet-medium-b
   wiki-econ-fleet-isolated
   wiki-econ-admin-dispatcher
-  wiki-econ-publish-ready
   wiki-econ-artifact-scrub
   wiki-econ-fingerprint-check
 )
 on_demand_jobs=(
+  wiki-econ-publish-ready
   wiki-econ-prepare-nlwiki
   wiki-econ-prepare-ptwiki
   wiki-econ-prepare-frwiki

@@ -19,14 +19,14 @@ The [generated lifecycle table](../../docs/generated/stack-reference.md#publishe
 is the source of truth for scheduled Toolforge datasets and paused imports.
 The scheduled datasets are afwiki, arwiki, arzwiki, dewiki, elwiki, enwiki,
 eswiki, frwiki, hawiki, itwiki, jawiki, nlwiki, ptwiki, svwiki, swwiki,
-viwiki, yowiki, and zhwiki; the controller checks each every six hours.
+viwiki, yowiki, and zhwiki; the controller checks each on the monthly discovery schedule.
 frwiki completed the measured capacity qualification documented in
 [`docs/benchmarking.md`](../../docs/benchmarking.md) and uses the qualified
 256-logical-bucket envelope through the adaptive `small` profile. dewiki and
 enwiki were promoted to `published`/`scheduled` through the authenticated admin;
 enwiki is pinned to the `isolated` resource class and its August 2026 promotion
-receipts are recorded in the capacity policy. The controller checks every
-scheduled wiki every six hours, and the isolated worker processes a complete
+receipts are recorded in the capacity policy. Discovery runs at midnight UTC on days 1–15 and 18, 21, 24, 27 and 30.
+The isolated worker processes a complete
 monthly enwiki snapshot sequentially within the existing per-job ceilings.
 
 ## Files
@@ -92,11 +92,12 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   all three identities are recorded in refresh run provenance.
 - `jobs.yaml` — one Rust fleet controller, two fixed small-wiki workers, two
   fixed medium/large workers, one 6 GiB / 4-CPU monthly isolated worker, a
-  512 MiB admin routing dispatcher, and the `wiki-econ-publish-ready` job, plus
+  512 MiB admin routing dispatcher, and the manual `wiki-econ-publish-ready` job, plus
   legacy recovery jobs and six on-demand large-wiki pipeline jobs. The
-  controller resolves the scheduled wiki set every six hours; the publisher reserves its per-job
-  envelope of four CPU and six GiB and sets Rayon and Polars thread pools to
-  four; the dashboard Parquet scan retains bounded 250,000-row batches. The
+  controller resolves the scheduled wiki set. After successful ingestion, a
+  medium or isolated worker publishes in its existing 6 GiB allocation.
+  The manual publisher retains four CPUs and 6 GiB for operator recovery.
+  The dashboard Parquet scan retains bounded 250,000-row batches. The
   controller represents every scheduled wiki declared by the lifecycle
   registry. Adding a wiki does not add a Toolforge Job definition. Monthly
   layouts remain isolated and are claimed by the fixed isolated worker.

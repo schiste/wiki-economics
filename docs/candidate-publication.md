@@ -170,8 +170,7 @@ The scheduled jobs are:
 | `wiki-econ-fleet-isolated` | task lease + `<wiki>.lock` | Run monthly enwiki stages sequentially within 6 GiB / 4 CPUs |
 | `wiki-econ-publish-ready` | `.publication.lock` | Select, merge, build, validate, switch, retire |
 
-The controller runs every six hours as a discovery trigger rather than an
-instruction to rebuild. It resolves and pins the latest completed snapshot for
+Discovery runs at midnight UTC on days 1–15, 18, 21, 24, 27 and 30. It resolves and pins the latest completed snapshot for
 each scheduled wiki independently. If that version and its stage fingerprints are already represented
 by matching completed-task, notification, and ready-index evidence, no task is
 queued. A snapshot already present in the ready index also stays out of the
@@ -182,9 +181,12 @@ worker reaches an unchanged candidate, its run record reports
 
 The isolated monthly worker runs at minute 20 of each six-hour interval. When a
 new enwiki snapshot is complete, it runs ingest, metrics, lifecycle, page-week,
-patrol, and candidate publication sequentially. The existing publisher checks
-for validated candidates every two hours and retains the prior live generation
-if candidate or site validation fails.
+patrol, and candidate publication sequentially. Validated fleet completions create
+durable requests in `_fleet/notifications/publish`. Medium and isolated workers
+process them after completing a task or on an idle poll. Small workers leave
+delivery to a 6 GiB worker. A successful publication removes only requests
+observed before selection. Failures leave requests for retry. The separate
+`notifications/ready` evidence remains available for discovery.
 
 Every Wikimedia monthly history dump is treated as a complete authoritative
 snapshot. Snapshot rollover performs the complete source-generation ingest.
@@ -192,7 +194,7 @@ After byte-for-byte qualification, metric computation may reuse content-addresse
 logical months whose canonical digests are unchanged; it never invents source
 deltas or skips ingest validation.
 
-The publisher runs every two hours. It may publish one wiki while another is
+The publisher may publish one wiki while another is
 still computing; an incomplete or failed candidate is invisible to it. A
 publication with no new ready candidate and an identical publication digest
 is an immediate no-op; it does not walk candidate trees, decode Parquet, merge,

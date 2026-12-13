@@ -175,7 +175,7 @@ test("semantic publication and resource regressions become actionable alerts", (
       patrolSources: {nlwiki: {patrol_events: 0, rights_events: 0}},
     },
   });
-  const result = evaluateFreshness({last: current, history: [previous, current], lifecycle, now: Date.parse("2026-09-05T03:00:00Z")});
+  const result = evaluateFreshness({last: current, history: [previous, current], lifecycle, now: Date.parse("2026-09-12T03:00:00Z")});
   assert.equal(result.status, "critical");
   const codes = new Set(result.alerts.map((alert) => alert.code));
   for (const code of ["refresh_success_old", "output_cutoff_stalled", "patrol_output_zero", "patrol_source_zero", "memory_pressure", "disk_headroom_low"]) {
@@ -371,6 +371,7 @@ test("browser publication size evidence is fail-closed and budgeted", () => {
 
 test("partial releases preserve overdue and missing edition alerts", () => {
   const last = success();
+  last.publication.selectedSnapshots.nlwiki = "2026-06";
   last.publication.snapshotPublishedAt = {nlwiki: "2026-07-01T00:00:00Z"};
   const scheduled = lifecycle.wikis.nlwiki;
   const result = evaluateFreshness({
@@ -379,4 +380,16 @@ test("partial releases preserve overdue and missing edition alerts", () => {
   });
   assert.ok(result.alerts.some(a => a.wiki === "nlwiki" && a.code === "refresh_success_old"));
   assert.ok(result.alerts.some(a => a.wiki === "dewiki" && a.code === "refresh_success_missing"));
+});
+
+test("monthly grace follows the next release across years and leap February", () => {
+  for (const [snapshot, due] of [["2026-11", "2027-01-11"], ["2023-12", "2024-02-11"], ["2024-01", "2024-03-11"]]) {
+    const record = success({finishedAt: snapshot + "-28T00:00:00Z"});
+    record.publication.selectedSnapshots.nlwiki = snapshot;
+    const stale = now => evaluateFreshness({last: record, lifecycle, now}).alerts.some(a => a.code === "refresh_success_old");
+    assert.equal(stale(Date.parse(due) - 1), false);
+    assert.equal(stale(Date.parse(due)), true);
+    record.finishedAt = due + "T00:00:00Z";
+    assert.equal(stale(Date.parse(due) + 1), true);
+  }
 });

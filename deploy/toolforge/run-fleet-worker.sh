@@ -68,6 +68,18 @@ done
 [ -x "$prepare_wrapper" ] || { echo "Fleet preparation wrapper is not executable: $prepare_wrapper" >&2; exit 2; }
 export WIKI_ECON_PREPARE_LOCK_STALE_SECS="$prepare_lock_stale_secs"
 
+# Only 6 GiB pods may publish. Snapshot the request list before selection so
+# concurrent completions survive acknowledgement. The publisher owns the lock.
+publish_requested() (
+  if [ "$resource_class" = small ]; then return 0; fi
+  shopt -s nullglob
+  requests=("$queue_dir"/notifications/publish/*.json)
+  if [ "${#requests[@]}" -eq 0 ]; then return 0; fi
+  unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT
+  "${WIKI_ECON_FLEET_PUBLISH_WRAPPER:-$ROOT/deploy/toolforge/run-publish-ready.sh}"
+  rm -f -- "${requests[@]}"
+)
+
 ready_index_matches() {
   node - "$WIKI_ECON_OUTPUT_DIR/_ready-index/$1.json" "$1" "$2" <<'NODE'
 const fs = require("node:fs");
@@ -112,6 +124,7 @@ while true; do
     --receipt "$claim_receipt"
 
   if [ ! -f "$claim_receipt" ]; then
+    publish_requested
     if [ "$once" -eq 1 ]; then
       exit 0
     fi
@@ -207,6 +220,7 @@ process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.tas
   rm -f -- "$claim_receipt"
   trap - EXIT INT TERM
   unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT
+  publish_requested
 
   if [ "$once" -eq 1 ]; then
     exit 0

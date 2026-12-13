@@ -37,7 +37,7 @@ test("fleet capacity uses a fixed controller and worker pool", () => {
   ]);
   assert.match(
     manifest,
-    /- name: wiki-econ-fleet-controller[\s\S]*?schedule: "0 \*\/6 \* \* \*"/,
+    /- name: wiki-econ-fleet-controller[\s\S]*?schedule: "0 0 1-15,18,21,24,27,30 \* \*"/,
   );
   assert.match(
     manifest,
@@ -84,12 +84,11 @@ esac
       `jobs load --job wiki-econ-fleet-medium-b ${manifest}`,
       `jobs load --job wiki-econ-fleet-isolated ${manifest}`,
       `jobs load --job wiki-econ-admin-dispatcher ${manifest}`,
-      `jobs load --job wiki-econ-publish-ready ${manifest}`,
       `jobs load --job wiki-econ-artifact-scrub ${manifest}`,
       `jobs load --job wiki-econ-fingerprint-check ${manifest}`,
     ]);
     for (const name of [
-      "wiki-econ-prepare-nlwiki", "wiki-econ-prepare-ptwiki", "wiki-econ-prepare-frwiki",
+      "wiki-econ-publish-ready", "wiki-econ-prepare-nlwiki", "wiki-econ-prepare-ptwiki", "wiki-econ-prepare-frwiki",
       "wiki-econ-prepare-itwiki", "wiki-econ-prepare-svwiki", "wiki-econ-prepare-elwiki",
       "wiki-econ-refresh", "wiki-econ-ingest", "wiki-econ-compute", "wiki-econ-site",
     ]) {
@@ -130,6 +129,7 @@ test("scheduled job resources match the capacity admission source of truth", () 
     .split("- name: wiki-econ-publish-ready\n")[1]
     ?.split("\n- name:", 1)[0];
   assert.ok(publisher, "missing ready publisher job");
+  assert.doesNotMatch(publisher, /^  schedule:/m);
   assert.match(
     publisher,
     /^  command: \/usr\/bin\/env RAYON_NUM_THREADS=4 POLARS_MAX_THREADS=4 deploy\/toolforge\/run-publish-ready\.sh$/m,

@@ -45,10 +45,8 @@
 - name: wiki-econ-fleet-controller
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: deploy/toolforge/run-fleet-controller.sh
-  # Resolve each scheduled wiki independently every six hours. Incomplete
-  # upstream snapshots stay on the last completed generation; a new task is
-  # enqueued as soon as that wiki's full source inventory is available.
-  schedule: "0 */6 * * *"
+  # Midnight UTC. Poll daily in the monthly release window, then every third day.
+  schedule: "0 0 1-15,18,21,24,27,30 * *"
   filelog: true
   mount: all
   mem: 1Gi
@@ -116,12 +114,12 @@
   mem: 512Mi
   cpu: "0.25"
 
+# Manual recovery only. Workers normally publish after validated ingestion.
 # Publication selects only fully validated ready candidates, merges, builds,
 # validates, and switches the release while holding the sole global lock.
 - name: wiki-econ-publish-ready
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: /usr/bin/env RAYON_NUM_THREADS=4 POLARS_MAX_THREADS=4 deploy/toolforge/run-publish-ready.sh
-  schedule: "30 */2 * * *"
   filelog: true
   mount: all
   mem: 6Gi

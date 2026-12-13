@@ -96,12 +96,17 @@ function evaluateFreshness({last = null, history = [], lastSuccessful = null, la
   for (const [wiki, entry] of scheduledWikis) {
     const published = latestPublication?.publication?.snapshotPublishedAt;
     const finished = timestamp(published ? published[wiki] : latestPublication?.finishedAt);
-    const maximumAgeMs = Number(entry.freshness_sla_days) * DAY_MS;
+    // A November snapshot is current through December. December's data
+    // becomes due in January, with the configured grace period per wiki.
+    const snapshot = latestPublication?.publication?.selectedSnapshots?.[wiki];
+    const month = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(snapshot);
+    const grace = Number(entry.freshness_sla_days) * DAY_MS;
+    const due = month ? Date.UTC(Number(month[1]), Number(month[2]) + 1, 1) : finished;
     if (!finished) {
       alert("refresh_success_missing", "critical", `No successful refresh is recorded for ${wiki}.`, {wiki});
-    } else if (Number.isFinite(maximumAgeMs) && now - finished > maximumAgeMs) {
-      alert("refresh_success_old", "critical", `The last successful refresh for ${wiki} exceeds its ${entry.freshness_sla_days}-day SLA.`, {
-        wiki, ageMs: now - finished, thresholdMs: maximumAgeMs,
+    } else if (Number.isFinite(grace) && now - due >= grace) {
+      alert("refresh_success_old", "critical", `The next release for ${wiki} is overdue after its ${entry.freshness_sla_days}-day grace period.`, {
+        wiki, ageMs: now - due, thresholdMs: grace,
       });
     }
   }

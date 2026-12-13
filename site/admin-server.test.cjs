@@ -1737,6 +1737,9 @@ test("public freshness status is machine-readable without an admin session", asy
     },
   });
   const now = new Date().toISOString();
+  const previousMonth = new Date(now);
+  previousMonth.setUTCDate(0);
+  const snapshot = previousMonth.toISOString().slice(0, 7);
   const record = {
     schemaVersion: 2,
     state: "succeeded",
@@ -1744,13 +1747,13 @@ test("public freshness status is machine-readable without an admin session", asy
     runId: "healthy-run",
     startedAt: now,
     finishedAt: now,
-    selectedSnapshot: "2026-07",
+    selectedSnapshot: snapshot,
     memoryPeakBytes: 2 * 1024 ** 3,
     memoryLimitBytes: 6 * 1024 ** 3,
     diskFreeBytes: 100 * 1024 ** 3,
     publication: {
-      selectedSnapshots: {nlwiki: "2026-07"},
-      cutoffDates: {nlwiki: "2026-08"},
+      selectedSnapshots: {nlwiki: snapshot},
+      cutoffDates: {nlwiki: now.slice(0, 7)},
       metrics: {patrol: {rows: 100}},
       patrolSources: {nlwiki: {patrol_events: 1000, rights_events: 10}},
       browserData: {generation: "a".repeat(64), partitions: 9, rows: 1000, bytes: 1000, largestPartitionBytes: 500},
