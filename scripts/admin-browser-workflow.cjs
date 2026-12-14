@@ -204,11 +204,18 @@ async function runAdminBrowserWorkflow({distDir}) {
     })()`);
     assertContract(rowFloorReview.found && !rowFloorReview.disabled,
       "the publication stage does not require reviewing row floors", rowFloorReview);
+    const approvalBeforeReview = await evaluate(cdp, `(() => {
+      const details = document.querySelector('#admin-lifecycle-dewiki .admin-lifecycle-row-floors');
+      const button = details?.querySelector('button');
+      return {found: Boolean(button), open: Boolean(details?.open), visible: Boolean(button?.getClientRects().length)};
+    })()`);
+    assertContract(approvalBeforeReview.found && !approvalBeforeReview.open && !approvalBeforeReview.visible,
+      "exact promotion is exposed before the row floors are opened", approvalBeforeReview);
     await evaluate(cdp, "Array.from(document.querySelector('#admin-lifecycle-dewiki').closest('.admin-pipeline-dossier').querySelectorAll('.admin-stage-action button')).find(button => button.textContent.includes('Review row floors')).click()");
     await waitFor(cdp, "document.querySelector('#admin-lifecycle-dewiki .admin-lifecycle-row-floors')?.open === true");
     const reviewedFloorCount = await evaluate(cdp, "document.querySelectorAll('#admin-lifecycle-dewiki .admin-lifecycle-row-floors input').length");
     assertContract(reviewedFloorCount > 0, "promotion review does not expose per-dataset row floors", reviewedFloorCount);
-    await evaluate(cdp, "Array.from(document.querySelectorAll('#admin-lifecycle-dewiki .admin-lifecycle-actions button')).find(button => button.textContent.includes('Approve exact qualification')).click()");
+    await evaluate(cdp, "Array.from(document.querySelectorAll('#admin-lifecycle-dewiki .admin-lifecycle-row-floors .admin-lifecycle-actions button')).find(button => button.textContent.includes('Approve exact qualification')).click()");
     await waitFor(cdp, "document.querySelector('.admin-approval-dialog')?.open === true");
     const approvalDialog = await evaluate(cdp, `({
       title: document.querySelector('.admin-approval-dialog h2')?.textContent,

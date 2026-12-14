@@ -1952,6 +1952,14 @@ function lifecycleControls(name, lifecycle, direct) {
     ].map(([label, value]) => html`<option value=${value} selected=${(lifecycle.fleet_resource_class || "medium_large") === value}>${label}</option>`)}
   </select>`
   const slaInput = html`<input class="admin-lifecycle-number" type="number" min="1" max="365" step="1" value=${lifecycle.freshness_sla_days || 10} aria-label=${`${name} freshness SLA in days`}>`
+  const isQualification = lifecycle.publication === "hidden" && lifecycle.refresh === "qualification"
+  const qualification = isQualification
+    ? (qualifications[name] || []).find((entry) => entry.structurallyValid)
+    : null
+  const refreshSelect = isQualification ? html`<select class="admin-lifecycle-select" aria-label=${`${name} schedule after promotion`}>
+    <option value="manual" selected>Manual updates</option>
+    <option value="scheduled">Scheduled updates</option>
+  </select>` : null
   const minimumRowFloorInputs = new Map()
   const minimumRowFloorFields = Object.entries(lifecycleDatasetContracts).map(([dataset, contract]) => {
     const label = dataset === "page_weekly_edits" ? "page-week edits" : dataset.replaceAll("_", " ")
@@ -1959,7 +1967,18 @@ function lifecycleControls(name, lifecycle, direct) {
     minimumRowFloorInputs.set(dataset, input)
     return html`<label class="admin-lifecycle-floor"><span>Minimum ${label} rows<small>blank uses ${formatCount(contract.minimum_rows_per_wiki || 0)} default</small></span>${input}</label>`
   })
-  const minimumRowFloorPanel = html`<details class="admin-lifecycle-row-floors"><summary>Per-wiki minimum row floors</summary><div>${minimumRowFloorFields}</div></details>`
+  const minimumRowFloorPanel = html`<details class="admin-lifecycle-row-floors">
+    <summary>Per-wiki minimum row floors</summary>
+    <div>${minimumRowFloorFields}</div>
+    ${qualification ? html`<div class="admin-lifecycle-actions">
+      <button class="admin-btn primary" title=${actionTooltipWithApi("promote-qualification", apiStatus)} ?disabled=${controlsDisabled} onclick=${() => promoteQualification(name, qualification, {
+          refresh: refreshSelect.value,
+          resourceClass: resourceSelect.value,
+          freshnessSlaDays: Number(slaInput.value),
+          minimumRowsByDataset: minimumRowsByDataset()
+        })}>Approve exact qualification</button>
+    </div>` : ""}
+  </details>`
   const minimumRowsByDataset = () => {
     const updates = {}
     for (const [dataset, input] of minimumRowFloorInputs) {
@@ -1993,12 +2012,7 @@ function lifecycleControls(name, lifecycle, direct) {
     })
   }
 
-  if (lifecycle.publication === "hidden" && lifecycle.refresh === "qualification") {
-    const qualification = (qualifications[name] || []).find((entry) => entry.structurallyValid)
-    const refreshSelect = html`<select class="admin-lifecycle-select" aria-label=${`${name} schedule after promotion`}>
-      <option value="manual" selected>Manual updates</option>
-      <option value="scheduled">Scheduled updates</option>
-    </select>`
+  if (isQualification) {
     return html`<section id=${`admin-lifecycle-${name}`} class="admin-lifecycle-console qualification">
       <header><div><span>Lifecycle decision</span><strong>Qualification remains invisible</strong></div><code>${lifecycleRevision?.slice(0, 12) || "no revision"}</code></header>
       ${qualification ? html`
@@ -2013,12 +2027,6 @@ function lifecycleControls(name, lifecycle, direct) {
         ${minimumRowFloorPanel}
         <div class="admin-lifecycle-actions">
           <button class="admin-btn" ?disabled=${controlsDisabled} onclick=${() => saveLifecyclePolicy(false)}>Save resource &amp; SLA policy</button>
-          <button class="admin-btn primary" title=${actionTooltipWithApi("promote-qualification", apiStatus)} ?disabled=${controlsDisabled} onclick=${() => promoteQualification(name, qualification, {
-              refresh: refreshSelect.value,
-              resourceClass: resourceSelect.value,
-              freshnessSlaDays: Number(slaInput.value),
-              minimumRowsByDataset: minimumRowsByDataset()
-            })}>Approve exact qualification</button>
         </div>` : html`<p class="admin-lifecycle-empty">No structurally valid qualification receipt is available. Complete or resume qualification before promotion.</p>`}
     </section>`
   }
