@@ -183,14 +183,15 @@ test("admin uses one adaptive poll with no fixed polling intervals", () => {
   assert.doesNotMatch(source, /pollTimer|bgTimer/);
 });
 
-test("admin unwraps Mutable state before rendering operational data", () => {
-  assert.match(source, /const apiStatus = apiAvailable\.value/);
-  assert.match(source, /const job = jobStatus\.value/);
-  assert.match(source, /const auth = authState\.value/);
-  assert.match(source, /const currentManifest = liveManifest\.value/);
-  assert.match(source, /const operationReceipts = operationReceiptState\.value/);
-  assert.match(source, /selectedWikiState\.value/);
-  assert.match(source, /const selectedRunId = selectedRunState\.value/);
+test("admin consumes Observable Mutable values without dereferencing their unwrapped values", () => {
+  assert.match(source, /^const apiStatus = apiAvailable$/m);
+  assert.match(source, /^const job = jobStatus$/m);
+  assert.match(source, /^const auth = authState$/m);
+  assert.match(source, /^const currentManifest = liveManifest \|\|/m);
+  assert.match(source, /^const operationReceipts = operationReceiptState$/m);
+  assert.match(source, /wikiNames\.includes\(selectedWikiState\) \? selectedWikiState : null/);
+  assert.match(source, /^const selectedRunId = selectedRunState$/m);
+  assert.doesNotMatch(source, /^const (?:apiStatus|job|auth|currentManifest|operationReceipts|selectedRunId) = [^\n]*\.value$/m);
 });
 
 test("project dossiers expose receipt-backed controls for every pipeline stage", () => {

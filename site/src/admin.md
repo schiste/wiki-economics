@@ -512,10 +512,10 @@ invalidation.then(() => {
 ```
 
 ```js
-const apiStatus = apiAvailable.value
-const job = jobStatus.value
-const auth = authState.value
-const currentManifest = liveManifest.value || initialManifest || {generated_at: "unknown", wikis: {}, merged: []}
+const apiStatus = apiAvailable
+const job = jobStatus
+const auth = authState
+const currentManifest = liveManifest || initialManifest || {generated_at: "unknown", wikis: {}, merged: []}
 const currentWikis = currentManifest.wikis || {}
 const lifecycleStates = job?.wikiStates || currentManifest.lifecycle?.wikis || {}
 const lifecycleDatasetContracts = job?.wikiLifecycle?.publication_contract?.datasets || {}
@@ -570,7 +570,7 @@ display(adminViewController.element)
 <div data-admin-view="runs">
 
 ```js
-const operationReceipts = operationReceiptState.value
+const operationReceipts = operationReceiptState
 const visibleOperationReceipts = operationReceipts.slice(0, 8)
 
 function receiptTone(state) {
@@ -726,12 +726,12 @@ const wikiEntries = Array.from(wikiMap.entries()).sort(([leftName, left], [right
 })
 const wikiNames = wikiEntries.map(([name]) => name)
 const activeOperatorWiki = adminOperations.running?.[0]?.wiki || adminOperations.queued?.[0]?.wiki || null
-const selectedWikiCandidate = (adminUiState.selectedWikiUser && wikiNames.includes(selectedWikiState.value) ? selectedWikiState.value : null)
+const selectedWikiCandidate = (adminUiState.selectedWikiUser && wikiNames.includes(selectedWikiState) ? selectedWikiState : null)
   || runningWiki
   || activeOperatorWiki
   || wikiNames[0]
   || "—"
-if (selectedWikiCandidate !== "—" && selectedWikiCandidate !== selectedWikiState.value) {
+if (selectedWikiCandidate !== "—" && selectedWikiCandidate !== selectedWikiState) {
   setSelectedWiki(selectedWikiCandidate, false)
 }
 const selectedWiki = selectedWikiCandidate.trim().toLowerCase()
@@ -1256,7 +1256,7 @@ display(activityRows.length
 ```
 
 ```js
-const selectedRunId = selectedRunState.value
+const selectedRunId = selectedRunState
 const selectedRun = activityRows.find((entry) => (entry.runId || entry.taskId) === selectedRunId) || null
 const selectedRunTruth = selectedRun?.wiki ? operationalWikiTruth[selectedRun.wiki] || null : null
 
