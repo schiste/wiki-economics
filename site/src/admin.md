@@ -474,7 +474,7 @@ function actionTooltip(action) {
     case "register-wiki":
       return "Persist this project in the lifecycle registry before any data is downloaded."
     case "update-lifecycle":
-      return "Atomically change scheduling, resource class, or freshness SLA and record the operator action."
+      return "Atomically change scheduling, resource class, freshness SLA, or per-wiki dataset row floors and record the operator action."
     case "promote-qualification":
       return "Copy one exact validated qualification into a managed candidate, then update lifecycle policy only after that succeeds."
     case "retire-candidate":
@@ -512,12 +512,13 @@ invalidation.then(() => {
 ```
 
 ```js
-const apiStatus = apiAvailable
-const job = jobStatus
-const auth = authState
-const currentManifest = liveManifest || initialManifest || {generated_at: "unknown", wikis: {}, merged: []}
+const apiStatus = apiAvailable.value
+const job = jobStatus.value
+const auth = authState.value
+const currentManifest = liveManifest.value || initialManifest || {generated_at: "unknown", wikis: {}, merged: []}
 const currentWikis = currentManifest.wikis || {}
 const lifecycleStates = job?.wikiStates || currentManifest.lifecycle?.wikis || {}
+const lifecycleDatasetContracts = job?.wikiLifecycle?.publication_contract?.datasets || {}
 const lifecycleRevision = job?.lifecycleRevision || null
 const lifecycleAudit = job?.lifecycleAudit || {events: [], invalid: []}
 const qualifications = job?.qualifications || {}
@@ -569,7 +570,7 @@ display(adminViewController.element)
 <div data-admin-view="runs">
 
 ```js
-const operationReceipts = operationReceiptState
+const operationReceipts = operationReceiptState.value
 const visibleOperationReceipts = operationReceipts.slice(0, 8)
 
 function receiptTone(state) {
@@ -725,12 +726,12 @@ const wikiEntries = Array.from(wikiMap.entries()).sort(([leftName, left], [right
 })
 const wikiNames = wikiEntries.map(([name]) => name)
 const activeOperatorWiki = adminOperations.running?.[0]?.wiki || adminOperations.queued?.[0]?.wiki || null
-const selectedWikiCandidate = (adminUiState.selectedWikiUser && wikiNames.includes(selectedWikiState) ? selectedWikiState : null)
+const selectedWikiCandidate = (adminUiState.selectedWikiUser && wikiNames.includes(selectedWikiState.value) ? selectedWikiState.value : null)
   || runningWiki
   || activeOperatorWiki
   || wikiNames[0]
   || "—"
-if (selectedWikiCandidate !== "—" && selectedWikiCandidate !== selectedWikiState) {
+if (selectedWikiCandidate !== "—" && selectedWikiCandidate !== selectedWikiState.value) {
   setSelectedWiki(selectedWikiCandidate, false)
 }
 const selectedWiki = selectedWikiCandidate.trim().toLowerCase()
@@ -794,6 +795,15 @@ function showAdminArea(viewName, targetId = null, focusSelector = null) {
 function inspectProject(name) {
   setSelectedWiki(name)
   showAdminArea("wikis", "admin-view-wikis")
+}
+
+function reviewRowFloors(name) {
+  const lifecycle = document.getElementById(`admin-lifecycle-${name}`)
+  const floors = lifecycle?.querySelector(".admin-lifecycle-row-floors")
+  if (!lifecycle || !floors) return inspectProject(name)
+  floors.open = true
+  lifecycle.scrollIntoView({behavior: "smooth", block: "center"})
+  floors.querySelector("input")?.focus({preventScroll: true})
 }
 
 function openTypedApproval({
@@ -936,6 +946,10 @@ function promoteQualification(name, qualification, options = {}) {
   const refresh = options.refresh || "scheduled"
   const resourceClass = options.resourceClass || lifecycle.fleet_resource_class || qualification.resourceClass || "medium_large"
   const freshnessSlaDays = Number(options.freshnessSlaDays || lifecycle.freshness_sla_days || 14)
+  const floorEntries = Object.entries(options.minimumRowsByDataset || {})
+  const floorSummary = floorEntries.length
+    ? floorEntries.map(([dataset, rows]) => `${dataset}: ${rows == null ? "dataset default" : formatCount(rows)}`).join(", ")
+    : "Use dataset defaults"
   const currentBlockers = operationalTruth.public?.publication?.preflight?.blockers?.length || 0
   const publicationNote = currentBlockers
     ? ` The current fleet publication has ${currentBlockers} preflight blocker${currentBlockers === 1 ? "" : "s"}; promotion is still safe, but dewiki will remain private until those blockers are corrected and publication succeeds.`
@@ -952,6 +966,7 @@ function promoteQualification(name, qualification, options = {}) {
       ["Future updates", refresh === "scheduled" ? "Scheduled" : "Manual"],
       ["Worker class", resourceClass.replaceAll("_", " / ")],
       ["Freshness SLA", `${freshnessSlaDays} days`],
+      ["Per-wiki row floors", floorSummary],
       ["Public effect", "No immediate public change"]
     ],
     successTitle: `${name} approval registered`,
@@ -962,7 +977,8 @@ function promoteQualification(name, qualification, options = {}) {
       lifecycleRevision,
       refresh,
       resourceClass,
-      freshnessSlaDays
+      freshnessSlaDays,
+      ...(floorEntries.length ? {minimumRowsByDataset: options.minimumRowsByDataset} : {})
     })
   })
 }
@@ -1042,7 +1058,7 @@ display(html`<div class="admin-control-grid">
       <i aria-hidden="true"></i>
       <div><strong>${wikipediaProjectLabel(qualification.wiki)} is ready for approval</strong><span>Processing is complete: snapshot ${qualification.snapshot || "unknown"} has ${qualification.artifactCount} validated artifacts. Approval creates a managed candidate; the site changes only after publication passes.</span></div>
       <div class="admin-decision-actions">
-        <button class="admin-btn primary" ?disabled=${!apiStatus || !lifecycleRevision || Boolean(activePromotion)} onclick=${() => promoteQualification(qualification.wiki, operationalWikiTruth[qualification.wiki]?.qualification)}>${activePromotion ? operationLabel(activePromotion.state) : "Approve & schedule"}</button>
+        <button class="admin-btn primary" ?disabled=${Boolean(activePromotion)} onclick=${() => inspectProject(qualification.wiki)}>${activePromotion ? operationLabel(activePromotion.state) : "Review exact qualification"}</button>
         <button class="admin-btn" onclick=${() => inspectProject(qualification.wiki)}>Inspect evidence</button>
       </div>
     </article>`})}
@@ -1240,7 +1256,7 @@ display(activityRows.length
 ```
 
 ```js
-const selectedRunId = selectedRunState
+const selectedRunId = selectedRunState.value
 const selectedRun = activityRows.find((entry) => (entry.runId || entry.taskId) === selectedRunId) || null
 const selectedRunTruth = selectedRun?.wiki ? operationalWikiTruth[selectedRun.wiki] || null : null
 
@@ -1936,6 +1952,46 @@ function lifecycleControls(name, lifecycle, direct) {
     ].map(([label, value]) => html`<option value=${value} selected=${(lifecycle.fleet_resource_class || "medium_large") === value}>${label}</option>`)}
   </select>`
   const slaInput = html`<input class="admin-lifecycle-number" type="number" min="1" max="365" step="1" value=${lifecycle.freshness_sla_days || 10} aria-label=${`${name} freshness SLA in days`}>`
+  const minimumRowFloorInputs = new Map()
+  const minimumRowFloorFields = Object.entries(lifecycleDatasetContracts).map(([dataset, contract]) => {
+    const label = dataset === "page_weekly_edits" ? "page-week edits" : dataset.replaceAll("_", " ")
+    const input = html`<input class="admin-lifecycle-number" type="number" min="1" max="9007199254740991" step="1" value=${contract.minimum_rows_by_wiki?.[name] ?? ""} placeholder="Use default" aria-label=${`${name} minimum ${label} rows`}>`
+    minimumRowFloorInputs.set(dataset, input)
+    return html`<label class="admin-lifecycle-floor"><span>Minimum ${label} rows<small>blank uses ${formatCount(contract.minimum_rows_per_wiki || 0)} default</small></span>${input}</label>`
+  })
+  const minimumRowFloorPanel = html`<details class="admin-lifecycle-row-floors"><summary>Per-wiki minimum row floors</summary><div>${minimumRowFloorFields}</div></details>`
+  const minimumRowsByDataset = () => {
+    const updates = {}
+    for (const [dataset, input] of minimumRowFloorInputs) {
+      const contract = lifecycleDatasetContracts[dataset] || {}
+      const current = contract.minimum_rows_by_wiki?.[name] ?? null
+      const raw = input.value.trim()
+      if (raw === "") {
+        if (current != null) updates[dataset] = null
+        continue
+      }
+      const next = Number(raw)
+      if (next !== current) updates[dataset] = next
+    }
+    return updates
+  }
+  const saveLifecyclePolicy = (includeMinimumRows = true) => {
+    const policyInputs = [slaInput, ...(includeMinimumRows ? minimumRowFloorInputs.values() : [])]
+    if (!policyInputs.every((input) => input.checkValidity())) {
+      for (const input of policyInputs) {
+        if (!input.checkValidity()) { input.reportValidity(); return }
+      }
+    }
+    const rowFloorUpdates = includeMinimumRows ? minimumRowsByDataset() : {}
+    return runCommand("update-lifecycle", {
+      wiki: name,
+      operation: "configure",
+      resourceClass: resourceSelect.value,
+      freshnessSlaDays: Number(slaInput.value),
+      ...(Object.keys(rowFloorUpdates).length ? {minimumRowsByDataset: rowFloorUpdates} : {}),
+      lifecycleRevision
+    })
+  }
 
   if (lifecycle.publication === "hidden" && lifecycle.refresh === "qualification") {
     const qualification = (qualifications[name] || []).find((entry) => entry.structurallyValid)
@@ -1943,7 +1999,7 @@ function lifecycleControls(name, lifecycle, direct) {
       <option value="manual" selected>Manual updates</option>
       <option value="scheduled">Scheduled updates</option>
     </select>`
-    return html`<section class="admin-lifecycle-console qualification">
+    return html`<section id=${`admin-lifecycle-${name}`} class="admin-lifecycle-console qualification">
       <header><div><span>Lifecycle decision</span><strong>Qualification remains invisible</strong></div><code>${lifecycleRevision?.slice(0, 12) || "no revision"}</code></header>
       ${qualification ? html`
         <div class="admin-lifecycle-evidence">
@@ -1954,11 +2010,14 @@ function lifecycleControls(name, lifecycle, direct) {
           <div><span>Cutoff</span><strong>${qualification.cutoffDate || "not reported"}</strong></div>
         </div>
         <div class="admin-lifecycle-policy">${refreshSelect}${resourceSelect}${slaInput}</div>
+        ${minimumRowFloorPanel}
         <div class="admin-lifecycle-actions">
+          <button class="admin-btn" ?disabled=${controlsDisabled} onclick=${() => saveLifecyclePolicy(false)}>Save resource &amp; SLA policy</button>
           <button class="admin-btn primary" title=${actionTooltipWithApi("promote-qualification", apiStatus)} ?disabled=${controlsDisabled} onclick=${() => promoteQualification(name, qualification, {
               refresh: refreshSelect.value,
               resourceClass: resourceSelect.value,
-              freshnessSlaDays: Number(slaInput.value)
+              freshnessSlaDays: Number(slaInput.value),
+              minimumRowsByDataset: minimumRowsByDataset()
             })}>Approve exact qualification</button>
         </div>` : html`<p class="admin-lifecycle-empty">No structurally valid qualification receipt is available. Complete or resume qualification before promotion.</p>`}
     </section>`
@@ -1972,13 +2031,14 @@ function lifecycleControls(name, lifecycle, direct) {
     <option value="scheduled" selected>Scheduled updates</option>
     <option value="manual">Manual updates</option>
   </select>`
-  return html`<section class="admin-lifecycle-console">
+  return html`<section id=${`admin-lifecycle-${name}`} class="admin-lifecycle-console">
     <header><div><span>Lifecycle policy</span><strong>${lifecycle.refresh === "paused" ? "Paused safely" : lifecycle.refresh === "scheduled" ? "Scheduled and managed" : "Operator-triggered"}</strong></div><code>${lifecycleRevision?.slice(0, 12) || "no revision"}</code></header>
     <div class="admin-lifecycle-policy">
       ${lifecycle.refresh === "paused" ? resumeSelect : html`<div class="admin-lifecycle-readonly"><span>Refresh</span><strong>${lifecycle.refresh}</strong></div>`}
       ${resourceSelect}
       ${slaInput}
     </div>
+    ${minimumRowFloorPanel}
     <div class="admin-lifecycle-actions">
       ${lifecycle.refresh === "paused" ? html`<button class="admin-btn primary" ?disabled=${controlsDisabled} onclick=${() => runCommand("update-lifecycle", {
         wiki: name, operation: "resume", refresh: resumeSelect.value,
@@ -1988,10 +2048,7 @@ function lifecycleControls(name, lifecycle, direct) {
           runCommand("update-lifecycle", {wiki: name, operation: "pause", lifecycleRevision})
         }
       }}>Pause scheduling</button>`}
-      <button class="admin-btn" ?disabled=${controlsDisabled} onclick=${() => runCommand("update-lifecycle", {
-        wiki: name, operation: "configure", resourceClass: resourceSelect.value,
-        freshnessSlaDays: Number(slaInput.value), lifecycleRevision
-      })}>Save resource &amp; SLA policy</button>
+      <button class="admin-btn" ?disabled=${controlsDisabled} onclick=${saveLifecyclePolicy}>Save resource, SLA &amp; row floors</button>
       <button class="admin-btn" title=${actionTooltipWithApi("rebuild-candidate", apiStatus)} ?disabled=${!apiStatus || operationActive || !exactSnapshot} onclick=${() => {
         const token = `rebuild ${name}`
         openTypedApproval({
@@ -2100,7 +2157,7 @@ function pipelineStageAction(name, stage, lifecycle, operationActive, candidate,
   if (stage.id === "validation") return html`<button class="admin-btn small" ?disabled=${commonDisabled} title=${stage.blockedReason || actionTooltipWithApi(isQualification ? "qualify" : "run", apiStatus)} onclick=${() => runCommand(isQualification ? "qualify" : "run", {wiki: name, version: selectedVersion})}>Run through checks</button>`
   if (stage.id === "publication") {
     if (isQualification && truth?.qualification?.structurallyValid) {
-      return html`<button class="admin-btn small primary" ?disabled=${commonDisabled} title=${stage.blockedReason || "Approve this exact qualification and schedule future updates."} onclick=${() => promoteQualification(name, truth.qualification)}>Approve &amp; schedule</button>`
+      return html`<button class="admin-btn small primary" ?disabled=${commonDisabled} title=${stage.blockedReason || "Review per-dataset minimum rows before approving this exact qualification."} onclick=${() => reviewRowFloors(name)}>Review row floors</button>`
     }
     const button = html`<button class="admin-btn small" onclick=${() => showAdminArea("overview", "admin-publication-workbench")}>Review publication</button>`
     button.title = stage.blockedReason || "Open the fleet-wide publication preflight and change plan."
@@ -2169,8 +2226,8 @@ function pipelineDossier(name, wiki, state, lifecycle, direct, fleetWork, plan) 
         ${direct?.requestId && state === "stalled" ? html`<button class="admin-btn" ?disabled=${!apiStatus} onclick=${() => runCommand("recover-admin")}>Recover operator queue</button>` : ""}
       ` : state === "qualified" ? html`
         <div class="admin-qualified-next">
-          <span><strong>Processing is complete.</strong> Approve this exact qualification to create a managed candidate and schedule future updates.</span>
-          <button class="admin-btn primary" ?disabled=${!apiStatus || !lifecycleRevision || operationActive} onclick=${() => promoteQualification(name, truth.qualification)}>Approve &amp; schedule ${name}</button>
+          <span><strong>Processing is complete.</strong> Review per-dataset minimum rows before approving this exact qualification.</span>
+          <button class="admin-btn primary" ?disabled=${!apiStatus || !lifecycleRevision || operationActive} onclick=${() => reviewRowFloors(name)}>Review row floors</button>
         </div>
       ` : html`
         <button class="admin-btn primary" ?disabled=${!apiStatus || operationActive}
@@ -4230,7 +4287,12 @@ Array.isArray(currentManifest.merged) && currentManifest.merged.length > 0
 .admin-lifecycle-evidence > div:first-child { border-left: 0; }
 .admin-lifecycle-evidence span, .admin-lifecycle-readonly span { color: var(--theme-foreground-muted); font-size: 0.6rem; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; }
 .admin-lifecycle-evidence strong, .admin-lifecycle-evidence code { overflow: hidden; font-size: 0.7rem; text-overflow: ellipsis; white-space: nowrap; }
-.admin-lifecycle-policy { display: grid; grid-template-columns: repeat(3, minmax(10rem, 1fr)); gap: 0.55rem; padding: 0.7rem 1rem; }
+.admin-lifecycle-policy { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.55rem; padding: 0.7rem 1rem; }
+.admin-lifecycle-floor { display: grid; gap: 0.18rem; min-width: 0; color: var(--theme-foreground-muted); font-size: 0.61rem; }
+.admin-lifecycle-floor small { display: block; margin-top: 0.12rem; font-size: 0.57rem; }
+.admin-lifecycle-row-floors { padding: 0 1rem 0.7rem; }
+.admin-lifecycle-row-floors summary { color: var(--theme-foreground-muted); cursor: pointer; font-size: 0.65rem; font-weight: 700; }
+.admin-lifecycle-row-floors > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.55rem; padding-top: 0.65rem; }
 .admin-lifecycle-select, .admin-lifecycle-number { width: 100%; min-height: 2.25rem; padding: 0.38rem 0.5rem; border: 1px solid var(--theme-foreground-faintest); border-radius: 0.25rem; background: var(--theme-background); color: var(--theme-foreground); font: inherit; font-size: 0.72rem; }
 .admin-lifecycle-select:focus-visible, .admin-lifecycle-number:focus-visible { outline: 2px solid #315b8a; outline-offset: 2px; }
 .admin-lifecycle-readonly { display: grid; align-content: center; gap: 0.1rem; min-height: 2.25rem; padding-inline: 0.55rem; border-left: 2px solid #315b8a; }

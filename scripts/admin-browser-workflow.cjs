@@ -181,7 +181,7 @@ async function runAdminBrowserWorkflow({distDir}) {
       && controlRoom.heading.includes("Run the profile qualification before retrying these projects"),
       "the control room does not surface the blocking decision and its next action", controlRoom);
     assertContract(controlRoom.decisions?.includes("German Wikipedia") && controlRoom.decisions.includes("ready for approval")
-      && controlRoom.decisions.includes("Approve & schedule"),
+      && controlRoom.decisions.includes("Review exact qualification"),
       "the qualification decision is not visible from the control room", controlRoom);
     assertContract(controlRoom.decisions?.includes("One setup constraint affects 5 projects")
       && controlRoom.decisions.includes("not 5 separate data failures"),
@@ -190,12 +190,25 @@ async function runAdminBrowserWorkflow({distDir}) {
       "the control room primary action does not lead to the blocking decision", controlRoom);
 
     const promotionControl = await evaluate(cdp, `(() => {
-      const button = Array.from(document.querySelectorAll('#admin-decisions button')).find(node => node.textContent.includes('Approve & schedule'));
+      const button = Array.from(document.querySelectorAll('#admin-decisions button')).find(node => node.textContent.includes('Review exact qualification'));
       return {found: Boolean(button), disabled: button?.disabled, label: button?.textContent.trim()};
     })()`);
     assertContract(promotionControl.found && !promotionControl.disabled,
-      "the completed qualification has no enabled primary promotion action", promotionControl);
-    await evaluate(cdp, "Array.from(document.querySelectorAll('#admin-decisions button')).find(button => button.textContent.includes('Approve & schedule')).click()");
+      "the completed qualification has no enabled review action", promotionControl);
+    await evaluate(cdp, "Array.from(document.querySelectorAll('#admin-decisions button')).find(button => button.textContent.includes('Review exact qualification')).click()");
+    await waitFor(cdp, "document.querySelector('#admin-lifecycle-dewiki') !== null");
+    const rowFloorReview = await evaluate(cdp, `(() => {
+      const dossier = document.querySelector('#admin-lifecycle-dewiki')?.closest('.admin-pipeline-dossier');
+      const button = Array.from(dossier?.querySelectorAll('.admin-stage-action button') || []).find(node => node.textContent.includes('Review row floors'));
+      return {found: Boolean(button), disabled: button?.disabled};
+    })()`);
+    assertContract(rowFloorReview.found && !rowFloorReview.disabled,
+      "the publication stage does not require reviewing row floors", rowFloorReview);
+    await evaluate(cdp, "Array.from(document.querySelector('#admin-lifecycle-dewiki').closest('.admin-pipeline-dossier').querySelectorAll('.admin-stage-action button')).find(button => button.textContent.includes('Review row floors')).click()");
+    await waitFor(cdp, "document.querySelector('#admin-lifecycle-dewiki .admin-lifecycle-row-floors')?.open === true");
+    const reviewedFloorCount = await evaluate(cdp, "document.querySelectorAll('#admin-lifecycle-dewiki .admin-lifecycle-row-floors input').length");
+    assertContract(reviewedFloorCount > 0, "promotion review does not expose per-dataset row floors", reviewedFloorCount);
+    await evaluate(cdp, "Array.from(document.querySelectorAll('#admin-lifecycle-dewiki .admin-lifecycle-actions button')).find(button => button.textContent.includes('Approve exact qualification')).click()");
     await waitFor(cdp, "document.querySelector('.admin-approval-dialog')?.open === true");
     const approvalDialog = await evaluate(cdp, `({
       title: document.querySelector('.admin-approval-dialog h2')?.textContent,
@@ -289,7 +302,7 @@ async function runAdminBrowserWorkflow({distDir}) {
     assertContract(stageLedger.statuses.slice(0, 7).every((status) => status === "Complete")
       && stageLedger.statuses[7] === "Approval needed", "qualified evidence is not represented accurately by stage", stageLedger);
     assertContract(stageLedger.actions.length === 8 && !stageLedger.actions.at(-1).disabled
-      && stageLedger.actions.at(-1).label === "Approve & schedule",
+      && stageLedger.actions.at(-1).label === "Review row floors",
       "each pipeline stage does not expose an appropriately gated control", stageLedger);
     assertContract(stageLedger.horizontalOverflow <= 16, "expanded stage controls overflow the desktop viewport", stageLedger);
 

@@ -840,7 +840,10 @@ test("one generic onboarding transaction registers and queues any supported proj
 test("operators can pause, resume, and configure lifecycle with revision protection", async (t) => {
   const lifecycle = {
     schema_version: 1,
-    publication_contract: {datasets: {}},
+    publication_contract: {datasets: {
+      page_weekly_edits: {wikis: ["nlwiki"], minimum_rows_per_wiki: 30000000},
+      patrol: {wikis: ["nlwiki"], minimum_rows_per_wiki: 5000},
+    }},
     wikis: {
       nlwiki: {
         refresh: "scheduled",
@@ -851,7 +854,7 @@ test("operators can pause, resume, and configure lifecycle with revision protect
       },
     },
   };
-  const {module, host, outputDir} = await startServer(t, LOCAL_ENV, lifecycle);
+  const {module, host, outputDir, tempRoot} = await startServer(t, LOCAL_ENV, lifecycle);
   const initial = JSON.parse((await invoke(module, {url: "/api/status", headers: {host}})).text());
   assert.match(initial.lifecycleRevision, /^[a-f0-9]{64}$/);
 
@@ -887,6 +890,7 @@ test("operators can pause, resume, and configure lifecycle with revision protect
       operation: "configure",
       resourceClass: "medium_large",
       freshnessSlaDays: 21,
+      minimumRowsByDataset: {page_weekly_edits: 18000000},
       lifecycleRevision: pausedBody.lifecycleRevision,
     }),
   });
@@ -894,6 +898,9 @@ test("operators can pause, resume, and configure lifecycle with revision protect
   const configuredBody = JSON.parse(configured.text());
   assert.equal(configuredBody.lifecycle.fleet_resource_class, "medium_large");
   assert.equal(configuredBody.lifecycle.freshness_sla_days, 21);
+  assert.equal(configuredBody.lifecycleRevision.length, 64);
+  const configuredRegistry = JSON.parse(fs.readFileSync(path.join(tempRoot, "wiki-lifecycle.json"), "utf8"));
+  assert.equal(configuredRegistry.publication_contract.datasets.page_weekly_edits.minimum_rows_by_wiki.nlwiki, 18000000);
 
   const resumed = await invoke(module, {
     method: "POST",
@@ -915,7 +922,9 @@ test("operators can pause, resume, and configure lifecycle with revision protect
 test("isolated qualification promotion is queued with exact candidate and lifecycle identities", async (t) => {
   const lifecycle = {
     schema_version: 1,
-    publication_contract: {datasets: {}},
+    publication_contract: {datasets: {
+      page_weekly_edits: {coverage: "all_published", minimum_rows_per_wiki: 30000000},
+    }},
     wikis: {
       dewiki: {
         refresh: "qualification",
@@ -955,6 +964,21 @@ test("isolated qualification promotion is queued with exact candidate and lifecy
   const status = JSON.parse((await invoke(module, {url: "/api/status", headers: {host}})).text());
   assert.equal(status.qualifications.dewiki[0].structurallyValid, true);
   assert.equal(status.qualifications.dewiki[0].source, "isolated");
+  const invalidFloor = await invoke(module, {
+    method: "POST",
+    url: "/api/promote-qualification",
+    headers: {host, "content-type": "application/json"},
+    body: JSON.stringify({
+      wiki: "dewiki",
+      version: "2026-08",
+      qualificationRunId: "qualification-1",
+      refresh: "scheduled",
+      minimumRowsByDataset: {missing: 100},
+      lifecycleRevision: status.lifecycleRevision,
+    }),
+  });
+  assert.equal(invalidFloor.statusCode, 409);
+  assert.match(JSON.parse(invalidFloor.text()).error, /Unknown publication dataset/);
   const response = await invoke(module, {
     method: "POST",
     url: "/api/promote-qualification",
@@ -966,6 +990,7 @@ test("isolated qualification promotion is queued with exact candidate and lifecy
       refresh: "scheduled",
       freshnessSlaDays: 14,
       resourceClass: "medium_large",
+      minimumRowsByDataset: {page_weekly_edits: 18000000},
       lifecycleRevision: status.lifecycleRevision,
     }),
   });
@@ -975,6 +1000,7 @@ test("isolated qualification promotion is queued with exact candidate and lifecy
   assert.equal(body.operation.qualificationSource, "isolated");
   assert.equal(body.operation.qualificationReceiptSha256, status.qualifications.dewiki[0].receiptSha256);
   assert.equal(body.operation.lifecycleMutation.action, "promote");
+  assert.deepEqual(body.operation.lifecycleMutation.minimumRowsByDataset, {page_weekly_edits: 18000000});
   assert.equal(body.operation.lifecycleRevision, status.lifecycleRevision);
   const auditDir = path.join(outputDir, "_admin", "lifecycle-audit");
   const audit = JSON.parse(fs.readFileSync(path.join(auditDir, fs.readdirSync(auditDir)[0]), "utf8"));
@@ -1521,7 +1547,10 @@ test("admin dispatcher commits lifecycle only after qualification promotion succ
   fs.mkdirSync(outputDir, {recursive: true});
   const lifecycle = {
     schema_version: 1,
-    publication_contract: {datasets: {patrol: {wikis: ["nlwiki"], minimum_rows_per_wiki: 1}}},
+    publication_contract: {datasets: {
+      page_weekly_edits: {wikis: ["nlwiki"], minimum_rows_per_wiki: 30000000},
+      patrol: {wikis: ["nlwiki"], minimum_rows_per_wiki: 1},
+    }},
     wikis: {
       dewiki: {publication: "hidden", refresh: "qualification", provenance: "qualification", fleet_resource_class: "medium_large"},
       nlwiki: {publication: "published", refresh: "manual", provenance: "toolforge"},
@@ -1543,6 +1572,7 @@ test("admin dispatcher commits lifecycle only after qualification promotion succ
       refresh: "scheduled",
       resourceClass: "medium_large",
       freshnessSlaDays: 14,
+      minimumRowsByDataset: {page_weekly_edits: 18000000},
     },
     lifecycleRevision: registryRevision(lifecycle),
     requestedBy: "Alice",
@@ -1579,6 +1609,8 @@ test("admin dispatcher commits lifecycle only after qualification promotion succ
   assert.equal(updated.wikis.dewiki.publication, "published");
   assert.equal(updated.wikis.dewiki.refresh, "scheduled");
   assert.equal(updated.wikis.dewiki.freshness_sla_days, 14);
+  assert.equal(updated.publication_contract.datasets.page_weekly_edits.minimum_rows_by_wiki.dewiki, 18000000);
+  assert.deepEqual(updated.publication_contract.datasets.page_weekly_edits.wikis, ["dewiki", "nlwiki"]);
   assert.deepEqual(updated.publication_contract.datasets.patrol.wikis, ["dewiki", "nlwiki"]);
   assert.equal(fs.readdirSync(path.join(outputDir, "_admin", "lifecycle-audit")).length, 3);
 });

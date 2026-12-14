@@ -315,6 +315,32 @@ function validatedResourceClass(value, fallback = null) {
   return resourceClass;
 }
 
+function configureMinimumRows(registry, wiki, minimumRowsByDataset) {
+  if (!minimumRowsByDataset || typeof minimumRowsByDataset !== "object" || Array.isArray(minimumRowsByDataset)) {
+    throw new Error("Minimum rows configuration must be an object keyed by dataset");
+  }
+  const datasets = registry.publication_contract?.datasets || {};
+  const entries = Object.entries(minimumRowsByDataset);
+  if (entries.length === 0) throw new Error("Minimum rows configuration must include at least one dataset");
+  for (const [dataset, rawMinimum] of entries) {
+    if (!Object.hasOwn(datasets, dataset)) throw new Error(`Unknown publication dataset ${dataset}`);
+    const contract = datasets[dataset];
+    if (rawMinimum == null || rawMinimum === "") {
+      if (contract.minimum_rows_by_wiki) {
+        delete contract.minimum_rows_by_wiki[wiki];
+        if (Object.keys(contract.minimum_rows_by_wiki).length === 0) delete contract.minimum_rows_by_wiki;
+      }
+      continue;
+    }
+    const minimum = Number(rawMinimum);
+    if (!Number.isSafeInteger(minimum) || minimum <= 0) {
+      throw new Error(`Minimum rows for ${dataset} must be a positive safe integer or blank to use the default`);
+    }
+    contract.minimum_rows_by_wiki ||= {};
+    contract.minimum_rows_by_wiki[wiki] = minimum;
+  }
+}
+
 function mutateRegistry(registry, mutation, operator) {
   const next = structuredClone(registry);
   const wiki = mutation.wiki;
@@ -355,8 +381,9 @@ function mutateRegistry(registry, mutation, operator) {
     }
     case "configure": {
       if (!current) throw new Error(`${wiki} is not registered`);
-      if (mutation.resourceClass == null && mutation.freshnessSlaDays == null) {
-        throw new Error("Lifecycle configuration requires a resource class or freshness SLA");
+      const hasMinimumRows = mutation.minimumRowsByDataset != null;
+      if (mutation.resourceClass == null && mutation.freshnessSlaDays == null && !hasMinimumRows) {
+        throw new Error("Lifecycle configuration requires a resource class, freshness SLA, or dataset minimum rows");
       }
       if (mutation.resourceClass != null) {
         current.fleet_resource_class = validatedResourceClass(mutation.resourceClass);
@@ -364,6 +391,7 @@ function mutateRegistry(registry, mutation, operator) {
       if (mutation.freshnessSlaDays != null) {
         current.freshness_sla_days = positiveSla(mutation.freshnessSlaDays);
       }
+      if (hasMinimumRows) configureMinimumRows(next, wiki, mutation.minimumRowsByDataset);
       break;
     }
     case "promote": {
@@ -384,6 +412,7 @@ function mutateRegistry(registry, mutation, operator) {
         current.freshness_sla_days = positiveSla(mutation.freshnessSlaDays, current.freshness_sla_days || 10);
       }
       updateExplicitDatasetCoverage(next, wiki, true);
+      if (mutation.minimumRowsByDataset != null) configureMinimumRows(next, wiki, mutation.minimumRowsByDataset);
       break;
     }
     default:

@@ -72,7 +72,8 @@ test("control room makes live work, unresolved failures, and pending decisions e
   assert.match(source, /deriveOperatorSituation/);
   assert.match(source, /Do this next/);
   assert.match(source, /Retry compatibility repair/);
-  assert.match(source, /Approve &amp; schedule/);
+  assert.match(source, /Review row floors/);
+  assert.match(source, /Review exact qualification/);
   assert.match(source, /Inspect evidence/);
   assert.match(source, /The request is durable and resumable/);
 });
@@ -120,6 +121,11 @@ test("lifecycle console exposes safe policy, promotion, rebuild, and retirement 
   assert.match(source, /Pause scheduling/);
   assert.match(source, /Resume scheduling/);
   assert.match(source, /Save resource &amp; SLA policy/);
+  assert.match(source, /Save resource, SLA &amp; row floors/);
+  assert.match(source, /Minimum \$\{label\} rows/);
+  assert.match(source, /page-week edits/);
+  assert.match(source, /Per-wiki minimum row floors/);
+  assert.match(source, /minimumRowsByDataset: minimumRowsByDataset\(\)/);
   assert.match(source, /Rebuild exact snapshot/);
   assert.match(source, /Retire unpublished candidate/);
   assert.match(source, /openTypedApproval/);
@@ -175,6 +181,16 @@ test("admin uses one adaptive poll with no fixed polling intervals", () => {
   assert.match(source, /hasActiveAdminWork/);
   assert.doesNotMatch(source, /setInterval\s*\(/);
   assert.doesNotMatch(source, /pollTimer|bgTimer/);
+});
+
+test("admin unwraps Mutable state before rendering operational data", () => {
+  assert.match(source, /const apiStatus = apiAvailable\.value/);
+  assert.match(source, /const job = jobStatus\.value/);
+  assert.match(source, /const auth = authState\.value/);
+  assert.match(source, /const currentManifest = liveManifest\.value/);
+  assert.match(source, /const operationReceipts = operationReceiptState\.value/);
+  assert.match(source, /selectedWikiState\.value/);
+  assert.match(source, /const selectedRunId = selectedRunState\.value/);
 });
 
 test("project dossiers expose receipt-backed controls for every pipeline stage", () => {
