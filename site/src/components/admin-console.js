@@ -5,7 +5,7 @@ const DEFAULT_RECEIPT_KEY = "wiki-economics.admin.operation-receipts.v1";
 
 const ADMIN_VIEWS = Object.freeze([
   {id: "overview", label: "Control room", description: "What is happening and what needs a decision"},
-  {id: "wikis", label: "Projects", description: "Start work and manage project lifecycle"},
+  {id: "wikis", label: "Languages", description: "Add language editions, follow qualification, and review publication"},
   {id: "runs", label: "Runs & logs", description: "Active work, run evidence, and operator audit"},
   {id: "quality", label: "Data quality", description: "Metric receipts, anomalies, and merged outputs"}
 ]);
