@@ -44,11 +44,17 @@ const SKIPS_2002: YearlySourcePolicy = YearlySourcePolicy {
     empty_years: &[2002],
 };
 
+const IDWIKI_EMPTY_YEARS: YearlySourcePolicy = YearlySourcePolicy {
+    first_history_month: "2001-01",
+    // The upstream 2001 object is header-only; 2002 is not published.
+    empty_years: &[2001, 2002],
+};
+
 const YEARLY_SOURCE_POLICIES: &[(&str, YearlySourcePolicy)] = &[
     ("arwiki", SKIPS_2002),
     ("cebwiki", yearly_from("2005-01")),
     ("fawiki", yearly_from("2003-01")),
-    ("idwiki", SKIPS_2002),
+    ("idwiki", IDWIKI_EMPTY_YEARS),
     ("jawiki", yearly_from("2002-01")),
     ("kowiki", yearly_from("2002-01")),
     ("ruwiki", yearly_from("2002-01")),
@@ -583,6 +589,24 @@ mod tests {
             "2026-07.arwiki.2003.tsv.bz2"
         );
 
+        let indonesian = SnapshotPlan::resolve("idwiki", "2026-07")?;
+        assert_eq!(
+            indonesian.expected_date_range,
+            DateRange::new("2001-01", "2026-08")?
+        );
+        assert_eq!(indonesian.sources.len(), 24);
+        assert_eq!(
+            indonesian.sources.first().unwrap().filename()?,
+            "2026-07.idwiki.2003.tsv.bz2"
+        );
+        assert!(
+            indonesian
+                .filenames()?
+                .iter()
+                .all(|filename| !filename.ends_with(".2001.tsv.bz2")
+                    && !filename.ends_with(".2002.tsv.bz2"))
+        );
+
         for wiki in ["jawiki", "viwiki", "zhwiki"] {
             let plan = SnapshotPlan::resolve(wiki, "2026-07")?;
             assert_eq!(
@@ -618,7 +642,7 @@ mod tests {
             ("kowiki", 2002),
         ] {
             let expected = (first..=2026)
-                .filter(|&year| wiki != "idwiki" || year != 2002)
+                .filter(|&year| !(wiki == "idwiki" && matches!(year, 2001 | 2002)))
                 .map(|year| format!("2026-11.{wiki}.{year}.tsv.bz2"))
                 .collect::<Vec<_>>();
             let plan = SnapshotPlan::resolve(wiki, "2026-11")?;
