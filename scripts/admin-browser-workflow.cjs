@@ -24,6 +24,7 @@ async function runAdminBrowserWorkflow({distDir}) {
     .find((name) => /^manifest\.[a-f0-9]+\.json$/.test(name));
   if (!manifestName) throw new Error("built admin fixture has no manifest attachment");
   const manifest = JSON.parse(fs.readFileSync(path.join(distDir, "_file", "data", manifestName), "utf8"));
+  const wikiLifecycle = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../config/wiki-lifecycle.json"), "utf8"));
   let operation = null;
   let statusReadsAfterQueue = 0;
   const apiRequests = [];
@@ -50,6 +51,7 @@ async function runAdminBrowserWorkflow({distDir}) {
           manifest,
           lifecycleRevision: "a".repeat(64),
           runner: {label: "fixture runner"},
+          wikiLifecycle,
           wikiStates: {
             ...(manifest.lifecycle?.wikis || {}),
             dewiki: {publication: "hidden", refresh: "qualification", fleet_resource_class: "medium_large"},
@@ -159,7 +161,22 @@ async function runAdminBrowserWorkflow({distDir}) {
     await cdp.send("Page.navigate", {url: `${origin}/admin`});
     await waitFor(cdp, "document.readyState === 'complete'");
     await waitFor(cdp, "document.querySelectorAll('[data-admin-view-tab]').length === 4");
-    await waitFor(cdp, "Boolean(document.querySelector('.admin-operation-receipts'))");
+    await evaluate(cdp, "document.querySelector('[data-admin-view-tab=runs]').click()");
+    await evaluate(cdp, "window.scrollTo(0, document.documentElement.scrollHeight)");
+    await waitFor(cdp, "document.querySelector('.admin-operation-receipts')?.getClientRects().length > 0");
+    const operationReceiptPanel = await evaluate(cdp, `({
+      heading: document.querySelector('#operation-receipts-title')?.textContent,
+      emptyMessage: document.querySelector('.admin-operation-receipts.empty strong')?.textContent,
+      liveRegion: Boolean(document.querySelector('.admin-operation-receipt-list[aria-live=polite], .admin-operation-receipts[aria-live=polite]')),
+      selected: document.querySelector('[data-admin-view-tab=runs]')?.getAttribute('aria-selected')
+    })`);
+    assertContract((operationReceiptPanel.heading === "Operation receipts"
+      || operationReceiptPanel.emptyMessage === "No operator action receipts yet.")
+      && operationReceiptPanel.liveRegion && operationReceiptPanel.selected === "true",
+      "the Runs view does not expose accessible operation receipts", operationReceiptPanel);
+    await evaluate(cdp, "document.querySelector('[data-admin-view-tab=overview]').click()");
+    await waitFor(cdp, "document.querySelector('[data-admin-view-tab=overview]')?.getAttribute('aria-selected') === 'true'");
+    await evaluate(cdp, "window.scrollTo(0, 0)");
     await waitFor(cdp, "!document.querySelector('[data-admin-view-tab=overview]').disabled");
 
     const initial = await evaluate(cdp, `({
@@ -181,7 +198,7 @@ async function runAdminBrowserWorkflow({distDir}) {
       && controlRoom.heading.includes("Run the profile qualification before retrying these projects"),
       "the control room does not surface the blocking decision and its next action", controlRoom);
     assertContract(controlRoom.decisions?.includes("German Wikipedia") && controlRoom.decisions.includes("ready for approval")
-      && controlRoom.decisions.includes("Approve & schedule"),
+      && controlRoom.decisions.includes("Review exact qualification"),
       "the qualification decision is not visible from the control room", controlRoom);
     assertContract(controlRoom.decisions?.includes("One setup constraint affects 5 projects")
       && controlRoom.decisions.includes("not 5 separate data failures"),
@@ -190,12 +207,41 @@ async function runAdminBrowserWorkflow({distDir}) {
       "the control room primary action does not lead to the blocking decision", controlRoom);
 
     const promotionControl = await evaluate(cdp, `(() => {
-      const button = Array.from(document.querySelectorAll('#admin-decisions button')).find(node => node.textContent.includes('Approve & schedule'));
+      const button = Array.from(document.querySelectorAll('#admin-decisions button')).find(node => node.textContent.includes('Review exact qualification'));
       return {found: Boolean(button), disabled: button?.disabled, label: button?.textContent.trim()};
     })()`);
     assertContract(promotionControl.found && !promotionControl.disabled,
-      "the completed qualification has no enabled primary promotion action", promotionControl);
-    await evaluate(cdp, "Array.from(document.querySelectorAll('#admin-decisions button')).find(button => button.textContent.includes('Approve & schedule')).click()");
+      "the completed qualification has no enabled review action", promotionControl);
+    await evaluate(cdp, "Array.from(document.querySelectorAll('#admin-decisions button')).find(button => button.textContent.includes('Review exact qualification')).click()");
+    await waitFor(cdp, "document.querySelector('#admin-lifecycle-dewiki') !== null");
+    const promotionSchedule = await evaluate(cdp, `(() => {
+      const select = document.querySelector('#admin-lifecycle-dewiki select[aria-label="dewiki schedule after promotion"]');
+      if (!select) return null;
+      select.value = "scheduled";
+      select.dispatchEvent(new Event("change", {bubbles: true}));
+      return select.value;
+    })()`);
+    assertContract(promotionSchedule === "scheduled",
+      "the promotion workflow did not select scheduled updates", promotionSchedule);
+    const rowFloorReview = await evaluate(cdp, `(() => {
+      const dossier = document.querySelector('#admin-lifecycle-dewiki')?.closest('.admin-pipeline-dossier');
+      const button = Array.from(dossier?.querySelectorAll('.admin-stage-action button') || []).find(node => node.textContent.includes('Review row floors'));
+      return {found: Boolean(button), disabled: button?.disabled};
+    })()`);
+    assertContract(rowFloorReview.found && !rowFloorReview.disabled,
+      "the publication stage does not require reviewing row floors", rowFloorReview);
+    const approvalBeforeReview = await evaluate(cdp, `(() => {
+      const details = document.querySelector('#admin-lifecycle-dewiki .admin-lifecycle-row-floors');
+      const button = details?.querySelector('button');
+      return {found: Boolean(button), open: Boolean(details?.open), visible: Boolean(button?.checkVisibility())};
+    })()`);
+    assertContract(approvalBeforeReview.found && !approvalBeforeReview.open && !approvalBeforeReview.visible,
+      "exact promotion is exposed before the row floors are opened", approvalBeforeReview);
+    await evaluate(cdp, "Array.from(document.querySelector('#admin-lifecycle-dewiki').closest('.admin-pipeline-dossier').querySelectorAll('.admin-stage-action button')).find(button => button.textContent.includes('Review row floors')).click()");
+    await waitFor(cdp, "document.querySelector('#admin-lifecycle-dewiki .admin-lifecycle-row-floors')?.open === true");
+    const reviewedFloorCount = await evaluate(cdp, "document.querySelectorAll('#admin-lifecycle-dewiki .admin-lifecycle-row-floors input').length");
+    assertContract(reviewedFloorCount > 0, "promotion review does not expose per-dataset row floors", reviewedFloorCount);
+    await evaluate(cdp, "Array.from(document.querySelectorAll('#admin-lifecycle-dewiki .admin-lifecycle-row-floors .admin-lifecycle-actions button')).find(button => button.textContent.includes('Approve exact qualification')).click()");
     await waitFor(cdp, "document.querySelector('.admin-approval-dialog')?.open === true");
     const approvalDialog = await evaluate(cdp, `({
       title: document.querySelector('.admin-approval-dialog h2')?.textContent,
@@ -218,7 +264,7 @@ async function runAdminBrowserWorkflow({distDir}) {
       input.dispatchEvent(new Event('input', {bubbles: true}));
       document.querySelector('.admin-approval-submit').click();
     })()`);
-    await waitFor(cdp, "JSON.parse(localStorage.getItem('wiki-economics.admin.operation-receipts.v1') || '[]').some(entry => entry.requestId === 'admin-e2e-promote-dewiki' && entry.state === 'succeeded')", 10000);
+    await waitFor(cdp, "JSON.parse(localStorage.getItem('wiki-economics.admin.operation-receipts.v2') || 'null')?.receipts?.some(entry => entry.requestId === 'admin-e2e-promote-dewiki' && entry.state === 'succeeded')", 10000);
     await waitFor(cdp, "document.querySelector('.admin-approval-status.success')?.textContent.includes('admin-e2e-promote-dewiki')");
     const registeredApproval = await evaluate(cdp, `({
       status: document.querySelector('.admin-approval-status.success')?.textContent,
@@ -289,21 +335,24 @@ async function runAdminBrowserWorkflow({distDir}) {
     assertContract(stageLedger.statuses.slice(0, 7).every((status) => status === "Complete")
       && stageLedger.statuses[7] === "Approval needed", "qualified evidence is not represented accurately by stage", stageLedger);
     assertContract(stageLedger.actions.length === 8 && !stageLedger.actions.at(-1).disabled
-      && stageLedger.actions.at(-1).label === "Approve & schedule",
+      && stageLedger.actions.at(-1).label === "Review row floors",
       "each pipeline stage does not expose an appropriately gated control", stageLedger);
     assertContract(stageLedger.horizontalOverflow <= 16, "expanded stage controls overflow the desktop viewport", stageLedger);
 
     await evaluate(cdp, "document.querySelector('[data-admin-view-tab=overview]').click()");
     await waitFor(cdp, "Array.from(document.querySelectorAll('button')).some(button => button.textContent.includes('Run publication preflight') && !button.disabled)");
     await evaluate(cdp, "Array.from(document.querySelectorAll('button')).find(button => button.textContent.includes('Run publication preflight')).click()");
-    await waitFor(cdp, "JSON.parse(localStorage.getItem('wiki-economics.admin.operation-receipts.v1') || '[]').some(entry => entry.requestId === 'admin-e2e-preflight' && entry.state === 'succeeded')", 10000);
+    await waitFor(cdp, "JSON.parse(localStorage.getItem('wiki-economics.admin.operation-receipts.v2') || 'null')?.receipts?.some(entry => entry.requestId === 'admin-e2e-preflight' && entry.state === 'succeeded')", 10000);
     const receipt = await evaluate(cdp, `({
       text: document.querySelector('.admin-operation-receipt')?.textContent,
-      stored: JSON.parse(localStorage.getItem('wiki-economics.admin.operation-receipts.v1') || '[]'),
+      storage: JSON.parse(localStorage.getItem('wiki-economics.admin.operation-receipts.v2') || 'null'),
+      stored: JSON.parse(localStorage.getItem('wiki-economics.admin.operation-receipts.v2') || 'null')?.receipts || [],
       alerts: globalThis.__adminAlertCalls
     })`);
     assertContract(receipt.stored.some((entry) => entry.requestId === "admin-e2e-preflight" && entry.state === "succeeded"),
       "the operation receipt did not survive server reconciliation", receipt);
+    assertContract(receipt.storage?.schemaVersion === 2 && receipt.storage.owner === "local",
+      "the operation receipt is not isolated in the current versioned session envelope", receipt.storage);
     assertContract(apiRequests.includes("POST /admin-api/publication-preflight"),
       "the operator action did not reach the admin API", apiRequests);
     assertContract(receipt.alerts === 0, "operator workflow opened a blocking browser alert", receipt);

@@ -169,6 +169,8 @@ Supported endpoints:
 | --- | --- | --- |
 | `GET` | `/status` | Returns current job state plus the authoritative operational snapshot described below. |
 | `POST` | `/register-wiki` | Add a supported project to the lifecycle without starting work. |
+| `POST` | `/update-lifecycle` | Pause, resume, or configure a registered project. Configuration can set a per-wiki minimum row count for a named publication dataset; omit an override or send `null` to use that dataset's default. |
+| `POST` | `/promote-qualification` | Promote one exact hidden qualification. Optional `minimumRowsByDataset` floors are validated and recorded atomically with publication coverage. |
 | `POST` | `/onboard-wiki` | Atomically register a project and queue its first preparation or qualification. |
 | `POST` | `/fetch` | Run `wiki-econ fetch <wiki>`. |
 | `POST` | `/ingest` | Run `wiki-econ ingest <wiki>`. |

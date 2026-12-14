@@ -34,6 +34,7 @@ const {buildOperationalTruth, latestPublicationPreflight} = require("./admin-ope
 const {
   applyLifecycleMutation,
   immutableAuditEvent,
+  mutateRegistry,
   qualificationCandidates,
   readAuditTrail,
   registryRevision,
@@ -2122,6 +2123,9 @@ async function handleRequest(req, res) {
               ...(params.refresh ? {refresh: String(params.refresh)} : {}),
               ...(params.resourceClass ? {resourceClass: String(params.resourceClass)} : {}),
               ...(params.freshnessSlaDays != null ? {freshnessSlaDays: params.freshnessSlaDays} : {}),
+              ...(Object.hasOwn(params, "minimumRowsByDataset")
+                ? {minimumRowsByDataset: params.minimumRowsByDataset}
+                : {}),
             },
             operator,
             requestId: adminRunId(`lifecycle-${lifecycleAction}`, wiki),
@@ -2328,7 +2332,16 @@ async function handleRequest(req, res) {
           refresh: String(params.refresh || "manual"),
           resourceClass: String(params.resourceClass || lifecycle.fleet_resource_class || "medium_large"),
           ...(params.freshnessSlaDays != null ? {freshnessSlaDays: params.freshnessSlaDays} : {}),
+          ...(Object.hasOwn(params, "minimumRowsByDataset")
+            ? {minimumRowsByDataset: params.minimumRowsByDataset}
+            : {}),
         };
+        try {
+          mutateRegistry(WIKI_LIFECYCLE, requestedLifecycleMutation, operator);
+        } catch (error) {
+          writeJson(res, 409, {error: error.message});
+          return;
+        }
         requestedQualificationSource = qualification.source || "production";
         requestedQualificationReceiptSha256 = qualification.receiptSha256;
         immutableAuditEvent(ADMIN_LIFECYCLE_AUDIT_DIR, {

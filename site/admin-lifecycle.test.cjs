@@ -21,6 +21,7 @@ function registry() {
     publication_contract: {
       datasets: {
         gdp: {coverage: "all_published", minimum_rows_per_wiki: 1},
+        page_weekly_edits: {wikis: ["nlwiki"], minimum_rows_per_wiki: 30000000},
         patrol: {wikis: ["nlwiki"], minimum_rows_per_wiki: 1},
       },
     },
@@ -49,6 +50,7 @@ test("lifecycle mutations cover promotion, pause, resume, and resource policy", 
     refresh: "scheduled",
     resourceClass: "isolated",
     freshnessSlaDays: 14,
+    minimumRowsByDataset: {page_weekly_edits: 18000000},
   }, "Alice");
   assert.deepEqual(promoted.wikis.dewiki, {
     publication: "published",
@@ -58,6 +60,8 @@ test("lifecycle mutations cover promotion, pause, resume, and resource policy", 
     freshness_sla_days: 14,
   });
   assert.deepEqual(promoted.publication_contract.datasets.patrol.wikis, ["dewiki", "nlwiki"]);
+  assert.deepEqual(promoted.publication_contract.datasets.page_weekly_edits.wikis, ["dewiki", "nlwiki"]);
+  assert.equal(promoted.publication_contract.datasets.page_weekly_edits.minimum_rows_by_wiki.dewiki, 18000000);
 
   const paused = mutateRegistry(promoted, {action: "pause", wiki: "dewiki"}, "Alice");
   assert.equal(paused.wikis.dewiki.refresh, "paused");
@@ -69,6 +73,19 @@ test("lifecycle mutations cover promotion, pause, resume, and resource policy", 
   }, "Alice");
   assert.equal(configured.wikis.dewiki.fleet_resource_class, "medium_large");
   assert.equal(configured.wikis.dewiki.freshness_sla_days, 21);
+  const floors = mutateRegistry(configured, {
+    action: "configure",
+    wiki: "nlwiki",
+    minimumRowsByDataset: {page_weekly_edits: 18000000, patrol: 4000},
+  }, "Alice");
+  assert.equal(floors.publication_contract.datasets.page_weekly_edits.minimum_rows_by_wiki.nlwiki, 18000000);
+  assert.equal(floors.publication_contract.datasets.patrol.minimum_rows_by_wiki.nlwiki, 4000);
+  const cleared = mutateRegistry(floors, {
+    action: "configure",
+    wiki: "nlwiki",
+    minimumRowsByDataset: {page_weekly_edits: null},
+  }, "Alice");
+  assert.deepEqual(cleared.publication_contract.datasets.page_weekly_edits.minimum_rows_by_wiki, {dewiki: 18000000});
   const resumed = mutateRegistry(configured, {
     action: "resume",
     wiki: "dewiki",
@@ -84,6 +101,9 @@ test("invalid or unsafe lifecycle transitions fail closed", () => {
   assert.throws(() => mutateRegistry(fixture, {action: "configure", wiki: "nlwiki"}, "Alice"), /requires/);
   assert.throws(() => mutateRegistry(fixture, {action: "configure", wiki: "nlwiki", resourceClass: "huge"}, "Alice"), /Resource class/);
   assert.throws(() => mutateRegistry(fixture, {action: "configure", wiki: "nlwiki", freshnessSlaDays: 0}, "Alice"), /Freshness SLA/);
+  assert.throws(() => mutateRegistry(fixture, {action: "configure", wiki: "nlwiki", minimumRowsByDataset: []}, "Alice"), /must be an object/);
+  assert.throws(() => mutateRegistry(fixture, {action: "configure", wiki: "nlwiki", minimumRowsByDataset: {missing: 1}}, "Alice"), /Unknown publication dataset/);
+  assert.throws(() => mutateRegistry(fixture, {action: "configure", wiki: "nlwiki", minimumRowsByDataset: {gdp: 0}}, "Alice"), /positive safe integer/);
   assert.throws(() => mutateRegistry(fixture, {action: "promote", wiki: "nlwiki"}, "Alice"), /hidden\/qualification/);
   assert.throws(() => mutateRegistry(fixture, {action: "unknown", wiki: "nlwiki"}, "Alice"), /Unsupported/);
 });
