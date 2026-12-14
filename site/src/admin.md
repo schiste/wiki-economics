@@ -3,9 +3,9 @@ title: Admin
 toc: false
 ---
 
-# Operator control room
+# Language data control room
 
-<p class="admin-page-intro">Start and monitor data work, understand what stopped, and make publication decisions.</p>
+<p class="admin-page-intro">Add a Wikipedia language, track its data processing, approve its validated edition, and publish it.</p>
 
 ```js
 import {
@@ -997,17 +997,21 @@ display(html`<div class="admin-command-header">
     <div><dt>Last operator result</dt><dd class=${operatorSituation.state === "failed" || operatorSituation.state === "critical" ? "bad" : operatorSituation.state === "running" ? "active" : ""}>${operatorSituation.operation ? receiptStateLabel(operatorSituation.operation.state) : "No unresolved run"}</dd></div>
   </dl>
   <div class="admin-command-session">
-    <span>${auth?.user?.email || (auth?.enabled ? "Sign-in required" : "Local operator")}</span>
-    ${auth?.logoutUrl ? html`<a href=${auth.logoutUrl} onclick=${signOut}>Sign out</a>` : ""}
+    <span>${auth?.user?.name || auth?.user?.email || (auth?.enabled ? "Sign-in required" : "Local operator")}</span>
+    ${auth?.enabled && auth?.authenticated === false
+      ? html`<a class="admin-sign-in-link" href=${auth.loginUrl || "/admin/login"}>Sign in</a>`
+      : auth?.logoutUrl ? html`<a href=${auth.logoutUrl} onclick=${signOut}>Sign out</a>` : ""}
   </div>
   <div class="admin-command-actions" aria-label="Primary operator actions">
-    ${operatorSituation.state === "failed" && operatorSituation.operation?.action === "rebuild-compatibility-cohort"
+    ${auth?.enabled && auth?.authenticated === false
+      ? html`<a class="admin-btn primary" href=${auth.loginUrl || "/admin/login"}>Sign in to add a language</a>`
+      : operatorSituation.state === "failed" && operatorSituation.operation?.action === "rebuild-compatibility-cohort"
       ? html`<button class="admin-btn primary" ?disabled=${!apiStatus} onclick=${() => requestCompatibilityRepair(true)}>Retry compatibility repair</button>`
       : operatorSituation.operation
         ? html`<button class="admin-btn primary" onclick=${() => openSituationOperation()}>${operatorSituation.state === "running" ? "Watch current run" : "Open current operation"}</button>`
         : ["critical", "blocked", "attention"].includes(operatorSituation.state)
           ? html`<button class="admin-btn primary" onclick=${() => showAdminArea("overview", "admin-decisions")}>Review required decision</button>`
-          : html`<button class="admin-btn primary" onclick=${() => showAdminArea("wikis", "admin-start-work", ".admin-wiki-combobox")}>Start or update a project</button>`}
+          : html`<button class="admin-btn primary" onclick=${() => showAdminArea("wikis", "admin-start-work", ".admin-wiki-combobox")}>Add a language edition</button>`}
     <button class="admin-btn" onclick=${() => showAdminArea("runs", "admin-view-runs")}>See all runs and logs${activeCount ? ` (${activeCount})` : ""}</button>
     <button class="admin-btn" onclick=${() => showAdminArea("overview", "admin-decisions")}>Review decisions${operatorSummary.decisionCount ? ` (${operatorSummary.decisionCount})` : ""}</button>
   </div>
@@ -1015,6 +1019,33 @@ display(html`<div class="admin-command-header">
 ```
 
 <div id="admin-control-room" class="chart-section admin-control-room" data-admin-view="overview">
+
+```js
+const rolloutQualificationCount = operatorSummary.qualificationReady.length
+display(html`<section id="admin-language-rollout" class="admin-rollout-guide" aria-labelledby="admin-language-rollout-title">
+  <header>
+    <div><span>Language rollout</span><h2 id="admin-language-rollout-title">Add and publish a language edition</h2></div>
+    <p>New editions stay hidden until a completed qualification is approved and a verified candidate is published.</p>
+  </header>
+  <ol class="admin-rollout-steps" aria-label="Language edition rollout steps">
+    <li>
+      <span class="admin-rollout-number" aria-hidden="true">1</span>
+      <div><strong>Add a language</strong><span>Choose a Wikipedia and start its tracked data workflow. It is safe to leave running.</span></div>
+      <button class="admin-btn primary" onclick=${() => showAdminArea("wikis", "admin-start-work", ".admin-wiki-combobox")}>Choose language</button>
+    </li>
+    <li>
+      <span class="admin-rollout-number" aria-hidden="true">2</span>
+      <div><strong>Review completed work</strong><span>${rolloutQualificationCount ? `${rolloutQualificationCount} qualification${rolloutQualificationCount === 1 ? " is" : "s are"} ready for approval.` : "Completed qualifications will appear here for exact-snapshot review."}</span></div>
+      <button class="admin-btn" onclick=${() => showAdminArea("overview", "admin-decisions")}>${rolloutQualificationCount ? `Review ${rolloutQualificationCount} ready` : "Review qualifications"}</button>
+    </li>
+    <li>
+      <span class="admin-rollout-number" aria-hidden="true">3</span>
+      <div><strong>Verify and publish</strong><span>Run a fresh preflight. Publishing unlocks only when the verified candidate set passes every gate.</span></div>
+      <button class="admin-btn" onclick=${() => showAdminArea("overview", "admin-publication-workbench")}>Open publish controls</button>
+    </li>
+  </ol>
+</section>`)
+```
 
 ## Work and decisions
 
@@ -1048,7 +1079,7 @@ display(html`<div class="admin-control-grid">
             ? html`<div class="admin-idle-explanation"><strong>${operatorSituation.headline}</strong><span>${operatorSituation.detail}</span><small>${operatorSituation.nextAction}</small></div>`
             : html`<div class="admin-idle-explanation"><strong>Idle is normal.</strong><span>${operatorSituation.detail}</span><small>${operatorSituation.nextAction}</small></div>`}
     ${operatorSummary.queuedCount || operatorSummary.waitingUpstreamCount ? html`<div class="admin-queue-note"><strong>${operatorSummary.queuedCount} queued</strong><span>${operatorSummary.waitingUpstreamCount ? ` · ${operatorSummary.waitingUpstreamCount} waiting for Wikimedia` : " · waiting for the next worker"}</span></div>` : ""}
-    ${operatorSituation.state === "idle" ? html`<button class="admin-btn primary" onclick=${() => showAdminArea("wikis", "admin-start-work", ".admin-wiki-combobox")}>Choose a project and start work</button>` : ""}
+    ${operatorSituation.state === "idle" ? html`<button class="admin-btn primary" onclick=${() => showAdminArea("wikis", "admin-start-work", ".admin-wiki-combobox")}>Add a language edition</button>` : ""}
   </section>
   <section id="admin-decisions" class="admin-decision-panel" aria-labelledby="admin-decisions-title">
     <header><div><span>Operator decisions</span><h3 id="admin-decisions-title">${operatorSummary.decisionCount ? `${operatorSummary.decisionCount} ${operatorSummary.decisionCount === 1 ? "decision" : "decisions"} waiting` : "No decision needed"}</h3></div></header>
@@ -1736,7 +1767,7 @@ display(qualityEntries.length ? html`<div class="admin-quality-ledger">
 <div class="note">Open a project to see its current state, the evidence behind it, and the one recommended action. Shared infrastructure constraints are grouped instead of presented as unrelated project failures.</div>
 
 ```js
-html`<div class="admin-projects-toolbar"><div><strong>Need to start something?</strong><span>Use the guided launcher for a complete, resumable preparation or qualification.</span></div><button class="admin-btn primary" onclick=${() => showAdminArea("wikis", "admin-start-work", ".admin-wiki-combobox")}>Start work</button></div>`
+html`<div class="admin-projects-toolbar"><div><strong>Need to add a language?</strong><span>Use the guided launcher for a complete, resumable preparation or qualification.</span></div><button class="admin-btn primary" onclick=${() => showAdminArea("wikis", "admin-start-work", ".admin-wiki-combobox")}>Add a language</button></div>`
 ```
 
 ```js
@@ -2379,7 +2410,7 @@ display(html`<div class="admin-pipeline-board">
 
 <div id="admin-start-work" class="chart-section admin-start-work" data-admin-view="wikis">
 
-## Start work
+## Add a language edition
 
 <div class="note">Choose a Wikipedia, review how it will be managed, then start the complete safe workflow. The request is durable and resumable; closing this page does not stop it.</div>
 
@@ -3811,6 +3842,63 @@ Array.isArray(currentManifest.merged) && currentManifest.merged.length > 0
   border-top: 1px solid var(--admin-line);
 }
 .admin-control-room { scroll-margin-top: 5rem; }
+.admin-rollout-guide {
+  margin: 0 0 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--theme-foreground-faintest);
+  border-left: 4px solid #315b8a;
+  background: color-mix(in srgb, var(--theme-background) 97%, #315b8a 3%);
+}
+.admin-rollout-guide > header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.8rem;
+}
+.admin-rollout-guide > header > div { display: grid; gap: 0.12rem; }
+.admin-rollout-guide > header > div > span {
+  color: var(--theme-foreground-muted);
+  font-size: 0.66rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.admin-rollout-guide h2 { margin: 0; font-size: 1.1rem; }
+.admin-rollout-guide > header > p { max-width: 46ch; margin: 0; color: var(--theme-foreground-muted); font-size: 0.74rem; line-height: 1.45; }
+.admin-rollout-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-rollout-steps > li {
+  display: grid;
+  grid-template-columns: 1.55rem minmax(0, 1fr);
+  gap: 0.45rem 0.55rem;
+  align-content: start;
+  padding: 0.75rem;
+  border: 1px solid var(--theme-foreground-faintest);
+  background: var(--theme-background);
+}
+.admin-rollout-number {
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 50%;
+  color: var(--theme-background);
+  background: #315b8a;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+.admin-rollout-steps > li > div { display: grid; gap: 0.2rem; }
+.admin-rollout-steps strong { font-size: 0.78rem; }
+.admin-rollout-steps > li > div > span { color: var(--theme-foreground-muted); font-size: 0.69rem; line-height: 1.45; }
+.admin-rollout-steps .admin-btn { grid-column: 2; justify-self: start; min-height: 2.3rem; }
+.admin-sign-in-link { color: #315b8a; font-weight: 700; }
 .admin-control-grid {
   display: grid;
   grid-template-columns: minmax(17rem, 0.85fr) minmax(24rem, 1.45fr);
@@ -4400,6 +4488,10 @@ Array.isArray(currentManifest.merged) && currentManifest.merged.length > 0
   .admin-command-facts > div:nth-child(n+3) { border-top: 1px solid var(--admin-line); }
   .admin-command-actions { display: grid; grid-template-columns: 1fr; }
   .admin-command-actions .admin-btn { width: 100%; min-height: 2.75rem; }
+  .admin-rollout-guide > header { align-items: start; flex-direction: column; }
+  .admin-rollout-steps { grid-template-columns: 1fr; }
+  .admin-rollout-steps > li { grid-template-columns: 1.55rem minmax(0, 1fr); }
+  .admin-rollout-steps .admin-btn { grid-column: 1 / -1; width: 100%; min-height: 2.75rem; }
   .admin-decision-item { grid-template-columns: 0.75rem minmax(0, 1fr); }
   .admin-decision-item .admin-btn { grid-column: 2; width: 100%; min-height: 2.75rem; }
   .admin-projects-toolbar { align-items: stretch; flex-direction: column; }

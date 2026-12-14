@@ -66,8 +66,7 @@ test("hidden qualifications and shared blockers have explicit human states", () 
 });
 
 test("control room makes live work, unresolved failures, and pending decisions explicit", () => {
-  assert.match(source, /Start or update a project/);
-  assert.match(source, /Choose a project and start work/);
+  assert.match(source, /Add a language edition/);
   assert.match(source, /Idle is normal/);
   assert.match(source, /deriveOperatorSituation/);
   assert.match(source, /Do this next/);
@@ -76,6 +75,24 @@ test("control room makes live work, unresolved failures, and pending decisions e
   assert.match(source, /Review exact qualification/);
   assert.match(source, /Inspect evidence/);
   assert.match(source, /The request is durable and resumable/);
+});
+
+test("language onboarding, qualification review, and publication are directly linked from the control room", () => {
+  const rolloutIndex = source.indexOf("id=\"admin-language-rollout\"")
+  const workIndex = source.indexOf("## Work and decisions")
+  assert.ok(rolloutIndex >= 0 && rolloutIndex < workIndex, "rollout guide appears before secondary work panels")
+  assert.match(source, /Add and publish a language edition/);
+  assert.match(source, /Choose language/);
+  assert.match(source, /Review qualifications/);
+  assert.match(source, /Open publish controls/);
+  assert.match(source, /showAdminArea\("overview", "admin-publication-workbench"\)/);
+  assert.match(consoleSource, /label: "Languages"/);
+});
+
+test("sign-in is linked from the initial admin view", () => {
+  assert.match(source, /auth\?\.enabled && auth\?\.authenticated === false/);
+  assert.match(source, /href=\$\{auth\.loginUrl \|\| "\/admin\/login"\}/);
+  assert.match(source, /Sign in to add a language/);
 });
 
 test("admin run details expose timelines, resource evidence, and specific next actions", () => {
