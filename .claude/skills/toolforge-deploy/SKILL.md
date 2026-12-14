@@ -109,6 +109,28 @@ only the `ingest` stage's `governed_snapshot_with_sizes` path persists it. If
 markers/source data are already on disk this is cheap (no re-download):
 running `wiki-econ-ingest` alone backfills the profile.
 
+## Monthly discovery and new-edition qualification
+
+Treat the fleet controller's daily checks as polling cadence, not as evidence
+that a new source snapshot is published daily. Confirm availability from the
+resolved snapshot and publication records, and cross-check the freshness
+endpoint and controller log; a pending-looking scheduler listing alone does
+not establish that processing is stuck.
+
+Before qualifying a new edition, confirm that it is registered in the
+persisted production wiki lifecycle. A workload profile does not register a
+wiki. Use the authenticated admin onboarding operation, then rerun the
+qualification; do not edit the runtime lifecycle file or durable queue by
+hand. Follow only source-specific, reviewed empty-history policies: a
+header-only archive or missing year is acceptable only for the wiki and years
+explicitly covered by that policy.
+
+A successful qualification is not publication approval. Keep the edition
+hidden and publication-ineligible while reviewing its measured row counts.
+Preserve existing publication floors unless an authenticated admin review
+explicitly approves per-edition minima, then promote through the lifecycle
+workflow.
+
 ## Checking job state and logs
 
 - `become wiki-economics toolforge jobs list` — state (`Running for Ns`,
