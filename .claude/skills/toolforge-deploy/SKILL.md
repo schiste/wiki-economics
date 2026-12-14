@@ -47,6 +47,10 @@ the same `current` release symlink, the same built image, and the same
    ```
    The tarball lands nested: `<dir>/wiki-economics/wiki-economics/target/release/wiki-econ-release-<sha>.tar.gz`
    — `find`/`ls` for it rather than assuming it's directly under `<dir>`.
+   If `gh run download` or `download-site-source.sh` cannot connect to
+   `api.github.com`, retry that official command with network access enabled
+   for the shell. Keep the checksum and attestation verification in the
+   deploy script; do not substitute a direct artifact URL or skip verification.
 3. Deploy it:
    ```sh
    TOOLFORGE_SSH_TARGET=<target> deploy/toolforge/deploy-binary.sh <bundle.tar.gz> <full-40-char-sha> <bundle.tar.gz.sha256>
