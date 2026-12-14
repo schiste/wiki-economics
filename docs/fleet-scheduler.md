@@ -1,10 +1,11 @@
 # Fleet scheduler and qualification
 
-The production scheduler checks the lifecycle registry every six hours. One
-Rust controller discovers work independently for each scheduled language; two
-small workers, two medium/large workers, and one isolated monthly worker claim
-tasks from shared NFS. The existing publisher remains the only process allowed
-to switch public data.
+The Rust controller checks the lifecycle registry at midnight UTC daily on
+days 1–15, then every third day on days 18, 21, 24, 27, and 30. It discovers
+work independently for each scheduled language. Two small workers, two
+medium/large workers, and one isolated monthly worker claim tasks from shared
+NFS. The existing publisher remains the only process allowed to switch public
+data.
 
 ## Control plane
 
@@ -84,16 +85,16 @@ cannot change the live publication.
 
 ## Operations
 
-The controller runs every six hours and resolves every scheduled wiki
-separately. If one wiki cannot be resolved, it records that failure and
-continues checking the rest; the controller job reports the partial failure
-after preserving successful queue writes. Workers retry at their fixed cadence,
-and the publisher checks for ready candidates every two hours. Operators can
-inspect `pending`, `leases`, `failures`, `quarantine`, `completed`, and
-`notifications/ready` without scanning candidate trees. `wiki-econ fleet-recover`
-is an explicit, idempotent stale-lease pass. The old monolithic refresh and
-stage jobs remain on-demand recovery tools.
+The controller runs on the monthly release-window schedule above and resolves
+every scheduled wiki separately. If one wiki cannot be resolved, it records
+that failure and continues checking the rest; the controller job reports the
+partial failure after preserving successful queue writes. Workers retry at
+their fixed cadence, and the publisher checks for ready candidates every two
+hours. Operators can inspect `pending`, `leases`, `failures`, `quarantine`,
+`completed`, and `notifications/ready` without scanning candidate trees.
+`wiki-econ fleet-recover` is an explicit, idempotent stale-lease pass. The old
+monolithic refresh and stage jobs remain on-demand recovery tools.
 
-`load-scheduled-jobs.sh` loads the six-hour discovery controller, fixed workers,
-and publisher from the explicit schedule allowlist. It removes legacy per-wiki
-jobs and leaves one-off pipeline definitions on-demand.
+`load-scheduled-jobs.sh` loads the monthly-window discovery controller, fixed
+workers, and publisher from the explicit schedule allowlist. It removes legacy
+per-wiki jobs and leaves one-off pipeline definitions on-demand.
