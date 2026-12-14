@@ -101,22 +101,45 @@ published every day.
 
 On 2026-12-14 the controller selected snapshot `2026-11` (one month behind),
 then reported 0 newly scheduled wikis, 18 unchanged, 0 leased, 0 replaced,
-0 recovered, 0 quarantined, and no failures. The next scheduled check is
-2026-12-15 00:00 UTC. Keep monitoring the controller's file log and the per-wiki
-`capacity/qualifications/_status/<wiki>.json` records for new snapshots,
-completed runs, and failed stages.
+0 recovered, 0 quarantined, and no snapshot-resolution failures. The next
+scheduled check is 2026-12-15 00:00 UTC.
+
+At 2026-12-14 11:57 UTC, the public `/health/freshness.json` endpoint reported
+`healthy` with no alerts. All 18 scheduled editions were published on
+`2026-11`; its latest successful run was
+`publish-20261213T195823Z-134`, and its last publication was
+`publish-20261213T134127Z-7`.
+
+The durable fleet queue held 81 completed task records, 34 failed-attempt
+records, 10 quarantined tasks, no pending tasks, and no active leases. The
+failed-attempt total includes retries: the `2026-11` tasks for `enwiki`,
+`arwiki`, and `dewiki` later completed on 2026-12-13, 2026-12-12, and
+2026-12-12 respectively. All 10 remaining quarantines are older snapshots
+from `2026-08` through `2026-10`, each marked `retry_limit_exhausted`; none is
+for the selected `2026-11` snapshot. No active refresh or prepare lock was
+present. `toolforge jobs list` displayed scheduled jobs as pending at the time
+of inspection, while the controller log showed its 2026-12-14 run completed.
+Keep monitoring the controller log, the per-wiki
+`capacity/qualifications/_status/<wiki>.json` records, and the quarantine
+directory for new snapshots, completed runs, and failed stages.
 
 ## Deployed runtime identity
 
-The Rust binary, site source, admin bundle, and Toolforge image were deployed
-from main commit `fe79405d784b7adf0959b96716a40b03a6c80fe9`. The binary checksum
-is `f30fc7d3aad6a00aa0bffedbd007d36ec153aea0819adea91d0b93ce3c82ff9a`; the
-site-source content checksum is
-`4fad4268379b5532743da0ddba90ca55625fa30ea59c935a4d23d035aefba7b4`. The
-Toolforge image digest is
-`tools-harbor.wmcloud.org/tool-wiki-economics/tool-wiki-economics:latest@sha256:7c33ba2c9dac64dfe94f89a801472ef6893e22a578ef4b96d79eac8ea1ba3969`.
+The capacity-policy update was merged as PR #117 at main commit
+`c703f8c905e1fe98259c2a51e92e96a4cf08546c`; main CI run `49277122812` passed
+and produced the attested release. The deployed binary checksum is
+`42d72e88533b347433796328b7ce886d87c460909fd0df0d76c0c0cb0b71eebd`. The
+Toolforge Build Service run
+`wiki-economics-buildpacks-pipelinerun-qvsnj` used the matching immutable tag
+and produced image
+`tools-harbor.wmcloud.org/tool-wiki-economics/tool-wiki-economics:latest@sha256:61e232a91ffc9462dfbd7511ee445c7f46e7b69e87b8467b4cc5cb68da85af08`.
 
-The isolated admin build `admin-site-20261214T105329Z-7` recorded site source
-commit `fe79405d784b7adf0959b96716a40b03a6c80fe9`; the authenticated admin
-webservice restarted on the rebuilt image. The public `/admin` route returned
-HTTP 200 after deployment.
+No browser source changed in this follow-up, so the existing site-source
+release and admin static bundle remain from `fe79405d784b7adf0959b96716a40b03a6c80fe9`.
+The site-source content checksum is
+`4fad4268379b5532743da0ddba90ca55625fa30ea59c935a4d23d035aefba7b4`; the
+isolated admin build `admin-site-20261214T105329Z-7` recorded that same source
+commit. The admin webservice now runs the rebuilt `c703f8c` image. An
+unauthenticated request to `/admin` redirects to `/admin/login` (HTTP 302),
+and the login page responds with HTTP 200. The public freshness endpoint is
+healthy, and the deployed binary resolves to the `c703f8c` release directory.
