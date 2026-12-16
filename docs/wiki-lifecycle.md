@@ -125,6 +125,32 @@ the immutable qualification and artifact receipts remain the authority. A
 qualification is never selected directly, and any receipt or artifact change
 blocks promotion.
 
+### Onboard the top 50 editions
+
+The authenticated admin page shows a ranked 50-edition processing table and a
+single top-50 campaign action. It registers every missing edition as
+`publication=hidden`, `refresh=qualification`, then queues the highest-ranked
+edition that still needs processing. Each successful qualification queues only
+the next edition. The admin queue checks for other work before advancing, so
+another queued operation pauses the campaign until an operator resumes it. A
+failed or invalid qualification stops the sequence at that edition. Cancelling
+its active request also stops automatic advance.
+
+Each qualification uses the latest completed dump available for that wiki and
+a source window of one. Work goes through the existing 6 GiB, one-CPU
+medium-worker pool. The resulting artifacts remain publication-ineligible and
+hidden. The admin table reports the current operation, completed snapshot,
+capacity-review count, and any failure for all 50 editions.
+
+Qualification alone does not publish an edition. A missing or explicitly
+ineligible capacity profile remains in capacity review until the operator
+records the evidence required by [the capacity qualification procedure](benchmarking.md#toolforge-capacity-qualification)
+and the publication gate passes. Promote only the reviewed edition. Choose
+`scheduled` at promotion to include it in the recurring monthly fleet refresh;
+the existing controller discovers scheduled editions during each dump release
+window. The top-50 campaign never changes lifecycle state to published or
+scheduled and never invokes the publisher.
+
 `publication_contract.datasets` defines which published wikis each metric must
 contain and its conservative `minimum_rows_per_wiki`. A dataset may add a
 `minimum_rows_by_wiki` object for evidence-based scale exceptions; unspecified

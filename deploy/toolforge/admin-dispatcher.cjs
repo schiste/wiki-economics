@@ -9,11 +9,16 @@ const {compareOperations, operationPriority, resourceClassFor} = require("./admi
 const {
   applyLifecycleMutation,
   immutableAuditEvent,
+  qualificationCandidates,
   registryRevision,
   readLifecycle,
 } = require("../../site/admin-lifecycle.cjs");
+const {top50OnboardingStatus} = require("../../site/admin-top50.cjs");
+const {createTop50CampaignQueue} = require("./admin-top50-campaign.cjs");
+const TOP50_RANKING = require("../../site/src/top-wikipedias.json");
 
 const ROOT = path.resolve(__dirname, "../..");
+const CAPACITY_POLICY = JSON.parse(fs.readFileSync(path.join(ROOT, "config", "capacity-qualification.json"), "utf8"));
 const DATA_DIR = path.resolve(process.env.WIKI_ECON_DATA_DIR || path.join(ROOT, "data"));
 const OUTPUT_DIR = path.resolve(process.env.WIKI_ECON_OUTPUT_DIR || path.join(ROOT, "output"));
 const QUALIFICATION_ROOT = path.resolve(
@@ -22,6 +27,19 @@ const QUALIFICATION_ROOT = path.resolve(
 const LIFECYCLE_PATH = path.resolve(
   process.env.WIKI_ECON_WIKI_LIFECYCLE_FILE || path.join(ROOT, "config", "wiki-lifecycle.json"),
 );
+const TOP50_CAMPAIGN = createTop50CampaignQueue({
+  top50Ranking: TOP50_RANKING,
+  capacityPolicy: CAPACITY_POLICY,
+  lifecyclePath: LIFECYCLE_PATH,
+  outputDir: OUTPUT_DIR,
+  qualificationRoot: QUALIFICATION_ROOT,
+  registryRevision,
+  readLifecycle,
+  qualificationCandidates,
+  top50OnboardingStatus,
+  atomicWriteJson,
+  sortedRequests,
+});
 const QUEUE_DIR = path.resolve(process.env.WIKI_ECON_FLEET_QUEUE_DIR || path.join(OUTPUT_DIR, "_fleet"));
 const OPERATION_DIR = path.resolve(
   process.env.WIKI_ECON_ADMIN_OPERATION_DIR || path.join(OUTPUT_DIR, "_admin", "operations"),
@@ -98,7 +116,10 @@ function commandFor(request) {
     case "run":
       return {program: BIN, args: [...common, "prepare-wiki", wiki, ...version, "--lifecycle", LIFECYCLE_PATH]};
     case "qualify":
-      return {program: BIN, args: [...common, "qualify-wiki", wiki, ...version, "--lifecycle", LIFECYCLE_PATH]};
+      if (request.top50Campaign === true) {
+        return {program: "bash", args: [path.join(ROOT, "deploy", "toolforge", "run-qualify-wiki.sh"), wiki]};
+      }
+      return {program: BIN, args: [...common, "qualify-wiki", wiki, ...version, "--source-window-size", "1", "--lifecycle", LIFECYCLE_PATH]};
     case "promote-qualification":
       const promotionArgs = [
         ...common,
@@ -191,6 +212,12 @@ function validateRequest(request) {
   }
   if (request.version != null && !/^\d{4}-\d{2}$/.test(request.version)) {
     throw new Error(`Admin operation has an invalid snapshot ${request.version}`);
+  }
+  if (request.top50Campaign != null && typeof request.top50Campaign !== "boolean") {
+    throw new Error("Admin operation has an invalid top-50 campaign marker");
+  }
+  if (request.top50Campaign === true && request.action !== "qualify") {
+    throw new Error("Top-50 campaign operations must qualify one wiki");
   }
   if (request.action === "quarantine-retry" && !/^[a-f0-9]{64}$/.test(request.taskId || "")) {
     throw new Error("Quarantine retry requires an exact fleet task identity");
@@ -414,21 +441,27 @@ async function executeClaim(claim) {
   atomicWriteJson(runningPath, state);
   fs.appendFileSync(logPath, `$ ${state.command}\nStarted: ${startedAt}\n`, "utf8");
 
+  const childEnvironment = {
+    ...process.env,
+    CARGO_TERM_COLOR: "never",
+    NO_COLOR: "1",
+    OBSERVABLE_TELEMETRY_DISABLE: "true",
+    RUST_LOG: process.env.WIKI_ECON_RUST_LOG || process.env.RUST_LOG || "debug",
+    WIKI_ECON_LOG_ANSI: "0",
+    WIKI_ECON_DATA_DIR: DATA_DIR,
+    WIKI_ECON_OUTPUT_DIR: OUTPUT_DIR,
+    WIKI_ECON_WIKI_LIFECYCLE_FILE: LIFECYCLE_PATH,
+    WIKI_ECON_RUN_ID: request.runId,
+  };
+  if (request.top50Campaign === true) {
+    childEnvironment.WIKI_ECON_SOURCE_WINDOW_SIZE = "1";
+    if (request.version) childEnvironment.WIKI_ECON_PREPARE_SNAPSHOT = request.version;
+    else delete childEnvironment.WIKI_ECON_PREPARE_SNAPSHOT;
+  }
   const child = spawn(command.program, command.args, {
     cwd: ROOT,
     detached: process.platform !== "win32",
-    env: {
-      ...process.env,
-      CARGO_TERM_COLOR: "never",
-      NO_COLOR: "1",
-      OBSERVABLE_TELEMETRY_DISABLE: "true",
-      RUST_LOG: process.env.WIKI_ECON_RUST_LOG || process.env.RUST_LOG || "debug",
-      WIKI_ECON_LOG_ANSI: "0",
-      WIKI_ECON_DATA_DIR: DATA_DIR,
-      WIKI_ECON_OUTPUT_DIR: OUTPUT_DIR,
-      WIKI_ECON_WIKI_LIFECYCLE_FILE: LIFECYCLE_PATH,
-      WIKI_ECON_RUN_ID: request.runId,
-    },
+    env: childEnvironment,
   });
   const append = (chunk) => fs.appendFileSync(logPath, chunk);
   child.stdout.on("data", append);
@@ -526,6 +559,14 @@ async function executeClaim(claim) {
   };
   fs.appendFileSync(logPath, `\n[finished state=${completed.state} exit=${completed.exitCode}]\n`, "utf8");
   atomicWriteJson(path.join(dirs.history, `${Date.now()}-${request.requestId}.json`), completed);
+  if (completed.state === "succeeded" && request.top50Campaign === true) {
+    try {
+      const next = TOP50_CAMPAIGN.queueNextTop50Qualification(request, dirs, runningPath);
+      if (next) fs.appendFileSync(logPath, `\n[top-50 campaign queued ${next.wiki}]\n`, "utf8");
+    } catch (error) {
+      fs.appendFileSync(logPath, `\n[top-50 campaign paused: ${error.message}]\n`, "utf8");
+    }
+  }
   fs.unlinkSync(runningPath);
   if (completed.state === "waiting_upstream") {
     const notBefore = new Date(Date.now() + UPSTREAM_RETRY_MS).toISOString();
@@ -587,6 +628,7 @@ module.exports = {
   dispatchQueuedOperations,
   executeClaim,
   recoverStaleOperations,
+  queueNextTop50Qualification: TOP50_CAMPAIGN.queueNextTop50Qualification,
   terminalOperationSummary,
   run,
   runWorker,

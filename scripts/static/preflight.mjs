@@ -1,6 +1,13 @@
 // Cheap, conservative checks before Knip and Clippy resolve full graphs.
 import {sources} from "./boundaries.mjs";
 import {globSync, readFileSync} from "node:fs";
+import {homepageJavaScriptSyntaxErrors} from "./homepage-js.mjs";
+import {
+  invalidEditionRanking,
+  missingRankedRoster,
+  missingTop50CampaignProtocol,
+  unsupportedEditionDatabases,
+} from "./top50.mjs";
 
 function fail(path, message) {
   console.error(`${path}: ${message}`);
@@ -168,11 +175,73 @@ if (process.argv.includes("--probe") && monthlySchedule(jobs.replace("wiki-econ-
   throw new Error("Missed unconditional scheduled publication");
 }
 
-const missingEditionName = (markdown, wikis) => wikis.some(wiki =>
-  !markdown.includes(wiki + ': "'));
+const rankingPath = "site/src/top-wikipedias.json";
+const invalidRankingProbe = {source: "https://meta.wikimedia.org/wiki/List_of_Wikipedias", rankedOn: "2026-12-16", editions: [{rank: 1, code: "en", name: "English"}]};
+if (process.argv.includes("--probe") && !invalidEditionRanking(invalidRankingProbe)) {
+  throw new Error("Missed incomplete Wikipedia edition ranking");
+}
+const ranking = JSON.parse(readFileSync(rankingPath, "utf8"));
+if (invalidEditionRanking(ranking)) fail(rankingPath, "Require 50 ordered, uniquely coded Wikipedia editions with names");
+
+const databaseSource = readFileSync("src/fetch.rs", "utf8");
+if (process.argv.includes("--probe") && unsupportedEditionDatabases({editions: [{code: "codexprobeunknown"}]}, databaseSource).length !== 1) {
+  throw new Error("Missed Wikipedia edition missing from the importer inventory");
+}
+const unsupportedDatabases = unsupportedEditionDatabases(ranking, databaseSource);
+if (unsupportedDatabases.length) fail(rankingPath, "Editions missing from the importer inventory: " + unsupportedDatabases.join(", "));
+
+const rankedWikiNames = new Set((Array.isArray(ranking.editions) ? ranking.editions : [])
+  .map(edition => typeof edition?.code === "string" ? `${edition.code.replaceAll("-", "_")}wiki` : null)
+  .filter(Boolean));
+if (process.argv.includes("--probe") && homepageJavaScriptSyntaxErrors("```js\nconst =\n```").length === 0) {
+  throw new Error("Missed invalid homepage JavaScript cell syntax");
+}
+if (process.argv.includes("--probe") && !missingRankedRoster("const portfolio = {}")) {
+  throw new Error("Missed missing top-50 homepage roster");
+}
+const homepageSource = readFileSync(homepage, "utf8");
+if (missingRankedRoster(homepageSource)) {
+  fail(homepage, "Render the ranked roster and derive availability from published data");
+}
+for (const error of homepageJavaScriptSyntaxErrors(homepageSource)) {
+  fail(homepage, `Parse homepage JavaScript before the site build: ${error}`);
+}
+const missingEditionName = (markdown, wikis, ranked = new Set()) => wikis.some(wiki =>
+  !ranked.has(wiki) && !markdown.includes(wiki + ': "'));
 if (process.argv.includes("--probe") && !missingEditionName("{}", ["cebwiki"])) {
   throw new Error("Missed absent portfolio language");
 }
-if (missingEditionName(readFileSync(homepage, "utf8"), Object.keys(registry.wikis))) {
+if (missingEditionName(readFileSync(homepage, "utf8"), Object.keys(registry.wikis), rankedWikiNames)) {
   fail(homepage, "Name each registered Wikipedia edition");
+}
+
+const adminServerPath = "site/admin-server.cjs";
+const adminDispatcherPath = "deploy/toolforge/admin-dispatcher.cjs";
+const qualificationWrapperPath = "deploy/toolforge/run-qualify-wiki.sh";
+const adminPagePath = "site/src/admin.md";
+const campaignSources = {
+  server: readFileSync(adminServerPath, "utf8"),
+  dispatcher: readFileSync(adminDispatcherPath, "utf8"),
+  qualificationWrapper: readFileSync(qualificationWrapperPath, "utf8"),
+  admin: readFileSync(adminPagePath, "utf8"),
+  homepage: readFileSync(homepage, "utf8"),
+};
+if (process.argv.includes("--probe")) {
+  const broken = missingTop50CampaignProtocol({
+    ...campaignSources,
+    dispatcher: campaignSources.dispatcher.replace('childEnvironment.WIKI_ECON_SOURCE_WINDOW_SIZE = "1"', 'childEnvironment.WIKI_ECON_SOURCE_WINDOW_SIZE = "2"'),
+  });
+  if (!broken.includes("resource-governed qualification wrapper")) {
+    throw new Error("Missed a synthetic top-50 qualification resource-window regression");
+  }
+  const homepageBroken = missingTop50CampaignProtocol({
+    ...campaignSources,
+    homepage: campaignSources.homepage.replace("```js\n", '```js\nimport * as Plot from "npm:@observablehq/plot"\n'),
+  });
+  if (!homepageBroken.includes("homepage roster renders independently of chart modules")) {
+    throw new Error("Missed a synthetic top-50 homepage chart-coupling regression");
+  }
+}
+for (const missing of missingTop50CampaignProtocol(campaignSources)) {
+  fail(adminServerPath, `Top-50 onboarding safety invariant missing: ${missing}`);
 }

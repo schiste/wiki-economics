@@ -42,6 +42,7 @@ function prepareSiteSource({sourceDir, destinationDir, dataDir, vendorCacheDir, 
   fs.cpSync(sourceDir, destinationDir, {
     recursive: true,
     dereference: false,
+    preserveTimestamps: true,
     verbatimSymlinks: true,
     filter(source) {
       const relative = path.relative(sourceDir, source);

@@ -4,25 +4,28 @@ toc: false
 ---
 
 ```js
-import * as Plot from "npm:@observablehq/plot"
 import {html} from "npm:htl@1.0.0"
 import {fmtBytes, fmtNum} from "./components/filters.js"
 
 const portfolio = await FileAttachment("portfolio.json").json()
+const ranking = await FileAttachment("top-wikipedias.json").json()
 const {coverageStart, latestOutput, latestWorkforce, latestChurn, latestInequality, latestPatrol, topVariation} = portfolio
 
+const top50Wikis = ranking.editions.map(({rank, code, name}) => ({
+  rank,
+  code,
+  wiki: `${code.replaceAll("-", "_")}wiki`,
+  name,
+}))
+const top50WikiIds = new Set(top50Wikis.map(({wiki}) => wiki))
+const publishedWikiIds = new Set((portfolio.wikis ?? []).map(({wiki}) => wiki))
 const wikiNames = {
-  afwiki: "Afrikaans", arwiki: "Arabic", arzwiki: "Egyptian Arabic",
-  cawiki: "Catalan", cebwiki: "Cebuano", cewiki: "Chechen",
-  dewiki: "German", enwiki: "English", fawiki: "Persian",
-  elwiki: "Greek", eswiki: "Spanish", frwiki: "French", hawiki: "Hausa",
-  idwiki: "Indonesian", itwiki: "Italian", jawiki: "Japanese", kowiki: "Korean",
-  nlwiki: "Dutch", plwiki: "Polish", ptwiki: "Portuguese", ruwiki: "Russian",
-  svwiki: "Swedish", swwiki: "Swahili", ukwiki: "Ukrainian", viwiki: "Vietnamese",
-  warwiki: "Waray", yowiki: "Yoruba",
-  zhwiki: "Chinese",
+  ...Object.fromEntries(top50Wikis.map(({wiki, name}) => [wiki, name])),
+  afwiki: "Afrikaans", hawiki: "Hausa", swwiki: "Swahili", yowiki: "Yoruba",
 }
 const wikis = (portfolio.wikis ?? []).map(({wiki}) => ({wiki, name: wikiNames[wiki] ?? wiki}))
+const outsideTop50 = wikis.filter(({wiki}) => !top50WikiIds.has(wiki))
+const publishedTop50Count = top50Wikis.filter(({wiki}) => publishedWikiIds.has(wiki)).length
 const productiveShare = latestOutput.total_edits > 0
   ? latestOutput.productive_edits / latestOutput.total_edits * 100
   : null
@@ -107,6 +110,8 @@ function displayTitle(title) {
   </div>
 
 ```js
+import * as Plot from "npm:@observablehq/plot"
+
 Plot.plot({
   width,
   height: 330,
@@ -181,17 +186,24 @@ Plot.plot({
   <div class="portfolio-section-heading">
     <span>06</span>
     <div>
-      <h2>Choose a Wikipedia</h2>
-      <p>Start with its production record, then move between dimensions using the same wiki filter.</p>
+      <h2>Top 50 Wikipedia editions</h2>
+      <p>${publishedTop50Count} of these 50 editions have public project dashboards. Editions without one link to Wikipedia until their project data is ingested, reviewed, and published.</p>
     </div>
   </div>
   <div class="portfolio-wiki-grid">
-    ${wikis.map(({wiki, name}) => html`<a href=${`/gdp?wiki=${wiki}`}>
-      <span>${wiki.replace(/wiki$/, "")}</span>
+    ${top50Wikis.map(({rank, code, wiki, name}) => {
+      const isPublished = publishedWikiIds.has(wiki)
+      return html`<a class=${isPublished ? "is-published" : "is-unpublished"}
+        href=${isPublished ? `/gdp?wiki=${wiki}` : `https://${code}.wikipedia.org`}>
+      <span class="portfolio-wiki-rank">${rank}</span>
       <strong>${name}</strong>
-      <small>Open profile →</small>
-    </a>`)}
+      <small>${code} · ${isPublished ? "Dashboard available →" : "No dashboard yet · Visit Wikipedia →"}</small>
+    </a>`
+    })}
   </div>
+  ${outsideTop50.length ? html`<p class="portfolio-extra-wikis"><strong>Also published outside the top 50:</strong>
+    ${outsideTop50.map(({wiki, name}) => html`<a href=${`/gdp?wiki=${wiki}`}>${name}</a>`)}</p>` : ""}
+  <p class="portfolio-ranking-note">Ranking by article count from <a href="https://meta.wikimedia.org/wiki/List_of_Wikipedias">Wikimedia Meta-Wiki</a>, checked ${ranking.rankedOn}; ranks may change. Published editions refresh from monthly dumps after validation. New editions require ingestion and publication review first.</p>
 </section>
 
 <div class="portfolio-method-note">

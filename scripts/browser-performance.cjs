@@ -230,13 +230,44 @@ async function runBrowserPerformance({distDir, budgets}) {
     cdp = new Cdp(target.webSocketDebuggerUrl);
     await cdp.open();
     const requests = [];
-    cdp.on("Network.requestWillBeSent", event => requests.push(event.request.url));
+    const requestUrls = new Map();
+    const failedRequests = [];
+    const browserErrors = [];
+    cdp.on("Network.requestWillBeSent", event => {
+      requests.push(event.request.url);
+      requestUrls.set(event.requestId, event.request.url);
+    });
+    cdp.on("Network.responseReceived", event => {
+      if (event.response.status >= 400) failedRequests.push(`HTTP ${event.response.status} ${event.response.url}`);
+    });
+    cdp.on("Network.loadingFailed", event => {
+      failedRequests.push(`${event.errorText || "request failed"} ${requestUrls.get(event.requestId) || "unknown URL"}`);
+    });
+    cdp.on("Runtime.exceptionThrown", event => {
+      const details = event.exceptionDetails || {};
+      browserErrors.push(details.exception?.description || details.text || "uncaught browser exception");
+    });
+    cdp.on("Runtime.consoleAPICalled", event => {
+      if (event.type === "error") {
+        browserErrors.push(event.args.map(argument => argument.value || argument.description || "").join(" ").trim());
+      }
+    });
     await Promise.all([cdp.send("Page.enable"), cdp.send("Runtime.enable"), cdp.send("Network.enable"), cdp.send("Performance.enable")]);
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {source: `window.__wikiEconLoads=[];document.addEventListener("wiki-econ:data-load",event=>window.__wikiEconLoads.push(event.detail));`});
 
     let requestStart = requests.length;
     await navigate(cdp, `${origin}/`, {waitForDataStage: false});
-    await waitFor(cdp, "document.querySelectorAll('.portfolio-wiki-grid a').length > 0");
+    try {
+      await waitFor(cdp, "document.querySelectorAll('.portfolio-wiki-grid a').length > 0");
+    } catch (error) {
+      const page = await evaluate(cdp, `({title:document.title,text:document.body?.innerText?.slice(0,1200) || ""})`).catch(() => null);
+      const diagnostics = {
+        failedRequests: failedRequests.slice(-12),
+        browserErrors: browserErrors.slice(-12),
+        page,
+      };
+      throw new Error(`${error.message}; browser diagnostics: ${JSON.stringify(diagnostics)}`);
+    }
     const portfolio = await evaluate(cdp, `({
       hero: Boolean(document.querySelector(".portfolio-hero")),
       wikiCount: document.querySelectorAll(".portfolio-wiki-grid a").length,

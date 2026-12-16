@@ -31,6 +31,7 @@ const {evaluateFreshness} = require("./freshness.cjs");
 const {createMachineApi} = require("./machine-api.cjs");
 const {stripAnsi, summarizeOperationLog} = require("./admin-operation-status.cjs");
 const {buildOperationalTruth, latestPublicationPreflight} = require("./admin-operational-truth.cjs");
+const {top50OnboardingStatus, wikiForEdition} = require("./admin-top50.cjs");
 const {
   applyLifecycleMutation,
   immutableAuditEvent,
@@ -41,6 +42,8 @@ const {
 } = require("./admin-lifecycle.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
+const TOP50_RANKING = require("./src/top-wikipedias.json");
+const CAPACITY_POLICY = JSON.parse(fs.readFileSync(path.join(ROOT, "config", "capacity-qualification.json"), "utf8"));
 const RUNTIME_ENV = process.env.WIKI_ECON_ENV || "local";
 const {
   ADMIN_ENABLED, ADMIN_SECURE_COOKIES, PORT, SITE_PORT,
@@ -1014,6 +1017,7 @@ function queueAdminOperation({
   requestedBy,
   acknowledgeBlockedRetry = false,
   compatibilityCohort = null,
+  top50Campaign = false,
 }) {
   const directories = operationDirectories();
   const active = [
@@ -1077,6 +1081,7 @@ function queueAdminOperation({
     blockedRetryAcknowledged: Boolean(blockedFailure && acknowledgeBlockedRetry),
     supersedesFailedRequestId: blockedFailure?.requestId || null,
     compatibilityCohort,
+    top50Campaign,
     logPath: path.join(directories.logs, `${requestId}.log`),
   };
   atomicWriteJson(path.join(directories.queued, `${requestId}.json`), request);
@@ -1884,6 +1889,14 @@ function buildStatusPayload(req, session) {
     : lastJob;
   const manifest = refreshManifestSafely() || { error: "Manifest unavailable" };
   const qualifications = qualificationCandidates(OUTPUT_DIR, 10, QUALIFICATION_ROOT);
+  const top50Onboarding = top50OnboardingStatus({
+    editions: TOP50_RANKING.editions,
+    lifecycle: WIKI_LIFECYCLE,
+    qualifications,
+    operations: adminOperations,
+    capacityPolicy: CAPACITY_POLICY,
+    executionMode: ADMIN_EXECUTION_MODE,
+  });
   const operationalTruth = buildOperationalTruth({
     root: ROOT,
     dataDir: DATA_DIR,
@@ -1925,6 +1938,7 @@ function buildStatusPayload(req, session) {
     lifecycleRevision,
     lifecycleAudit,
     qualifications,
+    top50Onboarding,
     wikiStates: wikiLifecycleStatus(),
     runner: runnerInfo(),
     scheduledRefresh,
@@ -2097,6 +2111,99 @@ async function handleRequest(req, res) {
         return;
       }
       const operator = session?.username || "local-operator";
+
+      if (action === "onboard-top50") {
+        if (ADMIN_EXECUTION_MODE !== "queue") {
+          writeJson(res, 409, {error: "Top-50 onboarding requires the durable single-flight admin queue"});
+          return;
+        }
+        reloadWikiLifecycle();
+        const expectedRevision = String(params.lifecycleRevision || "");
+        if (!expectedRevision || expectedRevision !== registryRevision(WIKI_LIFECYCLE)) {
+          writeJson(res, 409, {error: "Lifecycle registry changed since this page was loaded; refresh before starting top-50 onboarding"});
+          return;
+        }
+        const operations = readAdminOperations();
+        if (currentJob || operations.running.length > 0 || operations.queued.length > 0) {
+          writeJson(res, 409, {error: "Top-50 onboarding processes one edition at a time; wait for current admin work to finish"});
+          return;
+        }
+
+        const supported = new Set(loadSupportedWikipedias());
+        const top50 = TOP50_RANKING.editions.map((edition) => ({edition, wiki: wikiForEdition(edition?.code)}));
+        const unsupported = top50.filter(({wiki}) => !wiki || !supported.has(wiki));
+        if (unsupported.length > 0) {
+          writeJson(res, 409, {
+            error: `Top-50 editions are missing from the importer: ${unsupported.map(({edition}) => edition?.code || "unknown").join(", ")}`,
+          });
+          return;
+        }
+
+        const registered = [];
+        try {
+          for (const {wiki: candidateWiki} of top50) {
+            if (WIKI_LIFECYCLE.wikis[candidateWiki]) continue;
+            registerWikiLifecycle({
+              wiki: candidateWiki,
+              mode: "qualification",
+              resourceClass: "medium_large",
+              operator,
+              expectedRevision: registryRevision(WIKI_LIFECYCLE),
+              requestId: adminRunId("onboard-top50", candidateWiki),
+            });
+            registered.push(candidateWiki);
+          }
+
+          const currentQualifications = qualificationCandidates(OUTPUT_DIR, 10, QUALIFICATION_ROOT);
+          const campaign = top50OnboardingStatus({
+            editions: TOP50_RANKING.editions,
+            lifecycle: WIKI_LIFECYCLE,
+            qualifications: currentQualifications,
+            operations: readAdminOperations(),
+            capacityPolicy: CAPACITY_POLICY,
+            executionMode: ADMIN_EXECUTION_MODE,
+          });
+          if (!campaign.next || campaign.next.kind !== "qualify") {
+            const blocked = campaign.entries.filter((entry) =>
+              ["failed", "invalid-qualification", "unsupported", "inactive"].includes(entry.state));
+            if (blocked.length > 0) {
+              writeJson(res, 409, {
+                error: `Top-50 onboarding is blocked at ${blocked[0].wiki}; review its failed operation before continuing`,
+                registered,
+                blocked,
+              });
+              return;
+            }
+            writeJson(res, 200, {
+              registered,
+              queued: false,
+              complete: true,
+              message: "No unqualified top-50 candidate remains. Review qualification and capacity evidence before promotion.",
+              top50Onboarding: campaign,
+            });
+            return;
+          }
+
+          const nextWiki = campaign.next.wiki;
+          const operation = queueAdminOperation({
+            action: "qualify",
+            wiki: nextWiki,
+            requestedBy: operator,
+            lifecycleRevision: registryRevision(WIKI_LIFECYCLE),
+            top50Campaign: true,
+          });
+          writeJson(res, 202, {
+            registered,
+            queued: true,
+            next: {wiki: nextWiki, rank: campaign.next.rank},
+            requestId: operation.requestId,
+            operation,
+          });
+        } catch (error) {
+          writeJson(res, 409, {error: error.message, registered});
+        }
+        return;
+      }
 
       if (action === "update-lifecycle") {
         const operations = readAdminOperations();
@@ -2518,9 +2625,10 @@ async function handleRequest(req, res) {
                   "--run-id", runId,
                   "qualify-wiki", wiki,
                   ...(version ? ["--version", version] : []),
+                  "--source-window-size", "1",
                   "--lifecycle", WIKI_LIFECYCLE_PATH,
                 ],
-                label: `${resolveRunner().label} --data-dir ${DATA_DIR} --output-dir ${OUTPUT_DIR} --run-id ${runId} qualify-wiki ${wiki}${version ? ` --version ${version}` : ""} --lifecycle ${WIKI_LIFECYCLE_PATH}`,
+                label: `${resolveRunner().label} --data-dir ${DATA_DIR} --output-dir ${OUTPUT_DIR} --run-id ${runId} qualify-wiki ${wiki}${version ? ` --version ${version}` : ""} --source-window-size 1 --lifecycle ${WIKI_LIFECYCLE_PATH}`,
               }
             : null;
           break;
