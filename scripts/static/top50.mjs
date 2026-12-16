@@ -27,7 +27,7 @@ export function unsupportedEditionDatabases(ranking, source) {
 }
 
 export function missingRankedRoster(markdown) {
-  return !markdown.includes('import ranking from "./top-wikipedias.json"') ||
+  return !markdown.includes('const ranking = await FileAttachment("top-wikipedias.json").json()') ||
     !markdown.includes("ranking.editions.map") || !markdown.includes("top50Wikis.map") ||
     !markdown.includes("publishedWikiIds.has(wiki)");
 }

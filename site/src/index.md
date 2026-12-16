@@ -6,9 +6,9 @@ toc: false
 ```js
 import {html} from "npm:htl@1.0.0"
 import {fmtBytes, fmtNum} from "./components/filters.js"
-import ranking from "./top-wikipedias.json" with {type: "json"}
 
 const portfolio = await FileAttachment("portfolio.json").json()
+const ranking = await FileAttachment("top-wikipedias.json").json()
 const {coverageStart, latestOutput, latestWorkforce, latestChurn, latestInequality, latestPatrol, topVariation} = portfolio
 
 const top50Wikis = ranking.editions.map(({rank, code, name}) => ({

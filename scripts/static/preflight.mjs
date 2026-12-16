@@ -1,6 +1,7 @@
 // Cheap, conservative checks before Knip and Clippy resolve full graphs.
 import {sources} from "./boundaries.mjs";
 import {globSync, readFileSync} from "node:fs";
+import {homepageJavaScriptSyntaxErrors} from "./homepage-js.mjs";
 import {
   invalidEditionRanking,
   missingRankedRoster,
@@ -192,11 +193,18 @@ if (unsupportedDatabases.length) fail(rankingPath, "Editions missing from the im
 const rankedWikiNames = new Set((Array.isArray(ranking.editions) ? ranking.editions : [])
   .map(edition => typeof edition?.code === "string" ? `${edition.code.replaceAll("-", "_")}wiki` : null)
   .filter(Boolean));
+if (process.argv.includes("--probe") && homepageJavaScriptSyntaxErrors("```js\nconst =\n```").length === 0) {
+  throw new Error("Missed invalid homepage JavaScript cell syntax");
+}
 if (process.argv.includes("--probe") && !missingRankedRoster("const portfolio = {}")) {
   throw new Error("Missed missing top-50 homepage roster");
 }
-if (missingRankedRoster(readFileSync(homepage, "utf8"))) {
+const homepageSource = readFileSync(homepage, "utf8");
+if (missingRankedRoster(homepageSource)) {
   fail(homepage, "Render the ranked roster and derive availability from published data");
+}
+for (const error of homepageJavaScriptSyntaxErrors(homepageSource)) {
+  fail(homepage, `Parse homepage JavaScript before the site build: ${error}`);
 }
 const missingEditionName = (markdown, wikis, ranked = new Set()) => wikis.some(wiki =>
   !ranked.has(wiki) && !markdown.includes(wiki + ': "'));
