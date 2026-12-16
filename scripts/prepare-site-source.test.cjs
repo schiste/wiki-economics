@@ -23,6 +23,10 @@ test("clean site sources exclude stale state and contain only the reviewed cache
   fs.writeFileSync(path.join(sourceDir, "index.md"), "page");
   fs.writeFileSync(path.join(sourceDir, ".observablehq", "cache", "stale"), "stale");
   fs.writeFileSync(path.join(sourceDir, "data", "stale"), "stale");
+  const rankingPath = path.join(sourceDir, "top-wikipedias.json");
+  fs.writeFileSync(rankingPath, "{}\n");
+  const rankingMtime = new Date("2026-01-02T03:04:05.000Z");
+  fs.utimesSync(rankingPath, rankingMtime, rankingMtime);
   fs.writeFileSync(path.join(dataDir, "defaults.json"), "defaults");
   fs.writeFileSync(path.join(dataDir, "manifest.json"), "stale manifest");
   fs.writeFileSync(manifestPath, "current manifest");
@@ -30,6 +34,7 @@ test("clean site sources exclude stale state and contain only the reviewed cache
 
   prepareSiteSource({sourceDir, destinationDir, dataDir, vendorCacheDir, manifestPath});
   assert.equal(fs.readFileSync(path.join(destinationDir, "index.md"), "utf8"), "page");
+  assert.equal(fs.statSync(path.join(destinationDir, "top-wikipedias.json")).mtimeMs, rankingMtime.getTime());
   assert.equal(fs.existsSync(path.join(destinationDir, ".observablehq", "cache", "stale")), false);
   assert.equal(fs.readFileSync(path.join(destinationDir, ".observablehq", "cache", "reviewed"), "utf8"), "reviewed");
   assert.equal(fs.readFileSync(path.join(destinationDir, "data", "defaults.json"), "utf8"), "defaults");
