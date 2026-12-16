@@ -3,7 +3,6 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const {spawn} = require("node:child_process");
 const {summarizeOperationLog} = require("../../site/admin-operation-status.cjs");
 const {compareOperations, operationPriority, resourceClassFor} = require("./admin-operation-policy.cjs");
@@ -15,6 +14,7 @@ const {
   readLifecycle,
 } = require("../../site/admin-lifecycle.cjs");
 const {top50OnboardingStatus} = require("../../site/admin-top50.cjs");
+const {createTop50CampaignQueue} = require("./admin-top50-campaign.cjs");
 const TOP50_RANKING = require("../../site/src/top-wikipedias.json");
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -27,6 +27,19 @@ const QUALIFICATION_ROOT = path.resolve(
 const LIFECYCLE_PATH = path.resolve(
   process.env.WIKI_ECON_WIKI_LIFECYCLE_FILE || path.join(ROOT, "config", "wiki-lifecycle.json"),
 );
+const TOP50_CAMPAIGN = createTop50CampaignQueue({
+  top50Ranking: TOP50_RANKING,
+  capacityPolicy: CAPACITY_POLICY,
+  lifecyclePath: LIFECYCLE_PATH,
+  outputDir: OUTPUT_DIR,
+  qualificationRoot: QUALIFICATION_ROOT,
+  registryRevision,
+  readLifecycle,
+  qualificationCandidates,
+  top50OnboardingStatus,
+  atomicWriteJson,
+  sortedRequests,
+});
 const QUEUE_DIR = path.resolve(process.env.WIKI_ECON_FLEET_QUEUE_DIR || path.join(OUTPUT_DIR, "_fleet"));
 const OPERATION_DIR = path.resolve(
   process.env.WIKI_ECON_ADMIN_OPERATION_DIR || path.join(OUTPUT_DIR, "_admin", "operations"),
@@ -331,65 +344,6 @@ function dispatchQueuedOperations(limit = 100) {
   return dispatched;
 }
 
-function jsonFiles(directory) {
-  try {
-    return fs.readdirSync(directory).filter((name) => name.endsWith(".json"));
-  } catch (error) {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  }
-}
-
-function queueNextTop50Qualification(request, dirs, currentRunningPath) {
-  if (request?.top50Campaign !== true || request.action !== "qualify") return null;
-  const otherRunning = jsonFiles(dirs.running).some((name) => path.join(dirs.running, name) !== currentRunningPath);
-  const queued = jsonFiles(dirs.queued).length > 0;
-  const dispatched = ["small", "medium_large"]
-    .some((resourceClass) => jsonFiles(path.join(dirs.dispatched, resourceClass)).length > 0);
-  if (otherRunning || queued || dispatched) return null;
-
-  const lifecycle = readLifecycle(LIFECYCLE_PATH);
-  const recent = sortedRequests(dirs.history).map(({request: entry}) => entry);
-  const status = top50OnboardingStatus({
-    editions: TOP50_RANKING.editions,
-    lifecycle,
-    qualifications: qualificationCandidates(OUTPUT_DIR, 10, QUALIFICATION_ROOT),
-    operations: {queued: [], running: [], recent},
-    capacityPolicy: CAPACITY_POLICY,
-    executionMode: "queue",
-  });
-  if (status.next?.kind !== "qualify") return null;
-
-  const wiki = status.next.wiki;
-  const requestId = `top50-${wiki}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
-  const now = new Date().toISOString();
-  const next = {
-    schemaVersion: 1,
-    requestId,
-    runId: requestId,
-    action: "qualify",
-    wiki,
-    version: null,
-    taskId: null,
-    qualificationRunId: null,
-    qualificationSource: null,
-    qualificationReceiptSha256: null,
-    candidateRunId: null,
-    lifecycleMutation: null,
-    lifecycleRevision: registryRevision(lifecycle),
-    lifecyclePath: LIFECYCLE_PATH,
-    requestedBy: request.requestedBy || "local-operator",
-    requestedAt: now,
-    updatedAt: now,
-    state: "queued",
-    cancelRequested: false,
-    top50Campaign: true,
-    logPath: path.join(dirs.logs, `${requestId}.log`),
-  };
-  atomicWriteJson(path.join(dirs.queued, `${requestId}.json`), next);
-  return next;
-}
-
 function recoverStaleOperations() {
   const dirs = directories();
   const recovered = [];
@@ -607,7 +561,7 @@ async function executeClaim(claim) {
   atomicWriteJson(path.join(dirs.history, `${Date.now()}-${request.requestId}.json`), completed);
   if (completed.state === "succeeded" && request.top50Campaign === true) {
     try {
-      const next = queueNextTop50Qualification(request, dirs, runningPath);
+      const next = TOP50_CAMPAIGN.queueNextTop50Qualification(request, dirs, runningPath);
       if (next) fs.appendFileSync(logPath, `\n[top-50 campaign queued ${next.wiki}]\n`, "utf8");
     } catch (error) {
       fs.appendFileSync(logPath, `\n[top-50 campaign paused: ${error.message}]\n`, "utf8");
@@ -674,7 +628,7 @@ module.exports = {
   dispatchQueuedOperations,
   executeClaim,
   recoverStaleOperations,
-  queueNextTop50Qualification,
+  queueNextTop50Qualification: TOP50_CAMPAIGN.queueNextTop50Qualification,
   terminalOperationSummary,
   run,
   runWorker,
