@@ -4,7 +4,6 @@ toc: false
 ---
 
 ```js
-import * as Plot from "npm:@observablehq/plot"
 import {html} from "npm:htl@1.0.0"
 import {fmtBytes, fmtNum} from "./components/filters.js"
 import ranking from "./top-wikipedias.json" with {type: "json"}
@@ -111,6 +110,8 @@ function displayTitle(title) {
   </div>
 
 ```js
+import * as Plot from "npm:@observablehq/plot"
+
 Plot.plot({
   width,
   height: 330,

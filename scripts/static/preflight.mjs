@@ -216,6 +216,7 @@ const campaignSources = {
   dispatcher: readFileSync(adminDispatcherPath, "utf8"),
   qualificationWrapper: readFileSync(qualificationWrapperPath, "utf8"),
   admin: readFileSync(adminPagePath, "utf8"),
+  homepage: readFileSync(homepage, "utf8"),
 };
 if (process.argv.includes("--probe")) {
   const broken = missingTop50CampaignProtocol({
@@ -224,6 +225,13 @@ if (process.argv.includes("--probe")) {
   });
   if (!broken.includes("resource-governed qualification wrapper")) {
     throw new Error("Missed a synthetic top-50 qualification resource-window regression");
+  }
+  const homepageBroken = missingTop50CampaignProtocol({
+    ...campaignSources,
+    homepage: campaignSources.homepage.replace("```js\n", '```js\nimport * as Plot from "npm:@observablehq/plot"\n'),
+  });
+  if (!homepageBroken.includes("homepage roster renders independently of chart modules")) {
+    throw new Error("Missed a synthetic top-50 homepage chart-coupling regression");
   }
 }
 for (const missing of missingTop50CampaignProtocol(campaignSources)) {

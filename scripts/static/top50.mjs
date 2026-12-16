@@ -32,7 +32,7 @@ export function missingRankedRoster(markdown) {
     !markdown.includes("publishedWikiIds.has(wiki)");
 }
 
-export function missingTop50CampaignProtocol({server, dispatcher, qualificationWrapper, admin}) {
+export function missingTop50CampaignProtocol({server, dispatcher, qualificationWrapper, admin, homepage}) {
   const routeStart = server.indexOf('if (action === "onboard-top50")');
   const routeEnd = server.indexOf('if (action === "update-lifecycle")', routeStart);
   const route = routeStart >= 0 && routeEnd > routeStart ? server.slice(routeStart, routeEnd) : "";
@@ -42,6 +42,8 @@ export function missingTop50CampaignProtocol({server, dispatcher, qualificationW
     const block = start >= 0 && end > start ? source.slice(start, end) : "";
     return block.includes("qualify-wiki") && /--source-window-size[\s\S]{0,32}[\"']1[\"']/.test(block);
   };
+  const homepageCells = [...String(homepage || "").matchAll(/```js\s*([\s\S]*?)```/g)].map(([, cell]) => cell);
+  const plotCell = homepageCells.find((cell) => cell.includes("Plot.plot(")) || "";
   const checks = [
     ["authenticated queue route", route.includes('ADMIN_EXECUTION_MODE !== "queue"')],
     ["single-flight queue guard", /operations\.running\.length > 0 \|\| operations\.queued\.length > 0/.test(route)],
@@ -59,6 +61,9 @@ export function missingTop50CampaignProtocol({server, dispatcher, qualificationW
       && /queueNextTop50Qualification\(request, dirs, runningPath\)/.test(dispatcher)],
     ["admin progress and monthly promotion notice", /runCommand\("onboard-top50"/.test(admin)
       && /Monthly refresh begins only after it is explicitly promoted as published and scheduled/.test(admin)],
+    ["homepage roster renders independently of chart modules", homepageCells.length > 1
+      && !homepageCells[0].includes('import * as Plot from "npm:@observablehq/plot"')
+      && plotCell.includes('import * as Plot from "npm:@observablehq/plot"')],
   ];
   return checks.filter(([, passed]) => !passed).map(([name]) => name);
 }
