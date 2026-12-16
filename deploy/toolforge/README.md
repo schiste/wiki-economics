@@ -454,6 +454,34 @@ that registry are used. The legacy `WIKI_ECON_ENABLED_WIKIS` name remains a
 backward-compatible alias. Paused imported wikis remain published and are not
 cleanup candidates; see [wiki lifecycle management](../../docs/wiki-lifecycle.md).
 
+### Monitor admin operations
+
+Admin operation records are nested under `output/_admin/operations/queued`,
+`running`, `dispatched/<resource-class>`, and `history`; a listing of only the
+operations directory itself will miss them. From the Toolforge bastion, list
+recent records and the worker schedule with:
+
+```sh
+ops=/data/project/wiki-economics/output/_admin/operations
+find "$ops" -mindepth 1 -maxdepth 3 -type f -name '*.json' \
+  -printf '%TY-%Tm-%TdT%TH:%TM %p\n' | sort -r | head -20
+toolforge jobs list
+```
+
+Inspect the matching request in its current state directory and follow its
+`logPath` (normally under `operations/logs/`) for per-operation progress. For
+the command below, set `request_id` to that request filename without `.json`.
+Worker `.out` and `.err` file logs can contain older runs; check their
+modification times and match the request or run ID before treating an old tail
+error as a current failure:
+
+```sh
+stat -c '%y %s %n' "$ops/logs/$request_id.log" \
+  /data/project/wiki-economics/wiki-econ-fleet-medium.out \
+  /data/project/wiki-economics/wiki-econ-fleet-medium.err
+tail -n 40 "$ops/logs/$request_id.log"
+```
+
 Published redownloadable wikis use per-project retention from
 `config/wiki-lifecycle.json`. Audit before applying it manually:
 
