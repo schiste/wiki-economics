@@ -633,13 +633,37 @@ verifies the completed build's source URL, ref, and immutable image digest
 before restarting anything:
 
 ```sh
+printf 'Aethyme session ID: '
+read -r session_id
 image_ref="toolforge-image-$release_sha"
-git tag "$image_ref" "$release_sha"
-git push origin "refs/tags/$image_ref"
+aethyme broker advanced git --session "$session_id" \
+  --repo schiste/wiki-economics \
+  --scope refs/heads/main \
+  --effect write \
+  --reason "Fetch merged Toolforge image source into this session worktree" \
+  -- git fetch origin main
+git cat-file -e "$release_sha^{commit}"
+aethyme broker advanced git --session "$session_id" \
+  --repo schiste/wiki-economics \
+  --scope "refs/tags/$image_ref" \
+  --effect write \
+  --reason "Create the immutable Toolforge image source tag for $release_sha" \
+  -- git tag "$image_ref" "$release_sha"
+aethyme broker advanced git --session "$session_id" \
+  --repo schiste/wiki-economics \
+  --scope "refs/tags/$image_ref" \
+  --effect write \
+  --reason "Publish the immutable Toolforge image source tag for $release_sha" \
+  -- git push origin "refs/tags/$image_ref"
 ssh login.toolforge.org \
   "become wiki-economics bash -s -- 'https://github.com/schiste/wiki-economics.git' '$image_ref' '$release_sha'" \
   < deploy/toolforge/rebuild-image.sh
 ```
+
+Fetching `main` is necessary in a fresh broker worktree: CI may verify a merge
+commit that is not yet present in the session's object database. If the broker
+reports an unknown push outcome, inspect the exact remote tag and reconcile
+the operation before retrying; do not blindly repeat the push.
 
 Run `deploy/toolforge/load-scheduled-jobs.sh deploy/toolforge/jobs.yaml` when
 the job definitions change. Do not bulk-load the YAML directly: Toolforge CLI
