@@ -121,6 +121,18 @@ resolved snapshot and publication records, and cross-check the freshness
 endpoint and controller log; a pending-looking scheduler listing alone does
 not establish that processing is stuck.
 
+For a read-only public check, inspect `https://wiki-economics.toolforge.org/health/freshness.json`:
+
+- `summary.scheduledWikis` means an edition is eligible for recurring work; it
+does not prove that a dataset is present.
+- `summary.publishedSnapshots[wiki]` identifies the latest published snapshot
+for that edition. Compare it with `lastPublicationAt`, and confirm `status` is
+`healthy` with no relevant `alerts`.
+- Cross-check `toolforge jobs list` for the controller and worker schedules.
+The controller polls through the monthly dump-release window; publication
+follows when upstream data arrives and passes the publication gate, so no
+manual admin publish is needed each month.
+
 Before qualifying a new edition, confirm that it is registered in the
 persisted production wiki lifecycle. A workload profile does not register a
 wiki. Use the authenticated admin onboarding operation, then rerun the
