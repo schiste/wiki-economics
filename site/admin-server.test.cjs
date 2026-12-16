@@ -837,6 +837,58 @@ test("one generic onboarding transaction registers and queues any supported proj
   assert.equal(fs.readdirSync(path.join(outputDir, "_admin", "operations", "queued")).length, 3);
 });
 
+test("top-50 onboarding registers hidden candidates and starts one bounded qualification campaign", async (t) => {
+  const lifecycle = JSON.parse(fs.readFileSync(path.join(__dirname, "../config/wiki-lifecycle.json"), "utf8"));
+  const ranking = JSON.parse(fs.readFileSync(path.join(__dirname, "src/top-wikipedias.json"), "utf8"));
+  const {module, host, tempRoot, outputDir} = await startServer(t, {
+    ...LOCAL_ENV,
+    WIKI_ECON_ADMIN_EXECUTION_MODE: "queue",
+  }, lifecycle);
+  const before = JSON.parse((await invoke(module, {url: "/api/status", headers: {host}})).text());
+
+  assert.equal(before.top50Onboarding.total, 50);
+  assert.equal(before.top50Onboarding.unregistered, 36);
+  assert.equal(before.top50Onboarding.published, 14);
+
+  const started = await invoke(module, {
+    method: "POST",
+    url: "/api/onboard-top50",
+    headers: {host, "content-type": "application/json"},
+    body: JSON.stringify({lifecycleRevision: before.lifecycleRevision}),
+  });
+  assert.equal(started.statusCode, 202);
+  const body = JSON.parse(started.text());
+  assert.equal(body.registered.length, 36);
+  assert.deepEqual(body.next, {wiki: "cebwiki", rank: 2});
+  assert.equal(body.operation.action, "qualify");
+  assert.equal(body.operation.top50Campaign, true);
+  assert.equal(body.operation.version, null, "the worker resolves its latest completed snapshot");
+
+  const persisted = JSON.parse(fs.readFileSync(path.join(tempRoot, "wiki-lifecycle.json"), "utf8"));
+  for (const edition of ranking.editions) {
+    const wiki = `${edition.code.replaceAll("-", "_")}wiki`;
+    assert.ok(persisted.wikis[wiki], `${wiki} is registered`);
+    if (!lifecycle.wikis[wiki]) {
+      assert.deepEqual(
+        {publication: persisted.wikis[wiki].publication, refresh: persisted.wikis[wiki].refresh},
+        {publication: "hidden", refresh: "qualification"},
+      );
+    }
+  }
+  assert.equal(fs.readdirSync(path.join(outputDir, "_admin", "operations", "queued")).length, 1);
+
+  const after = JSON.parse((await invoke(module, {url: "/api/status", headers: {host}})).text());
+  const blocked = await invoke(module, {
+    method: "POST",
+    url: "/api/onboard-top50",
+    headers: {host, "content-type": "application/json"},
+    body: JSON.stringify({lifecycleRevision: after.lifecycleRevision}),
+  });
+  assert.equal(blocked.statusCode, 409);
+  assert.match(JSON.parse(blocked.text()).error, /one edition at a time/);
+  assert.equal(fs.readdirSync(path.join(outputDir, "_admin", "operations", "queued")).length, 1);
+});
+
 test("operators can pause, resume, and configure lifecycle with revision protection", async (t) => {
   const lifecycle = {
     schema_version: 1,

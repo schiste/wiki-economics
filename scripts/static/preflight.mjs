@@ -1,7 +1,12 @@
 // Cheap, conservative checks before Knip and Clippy resolve full graphs.
 import {sources} from "./boundaries.mjs";
 import {globSync, readFileSync} from "node:fs";
-import {invalidEditionRanking, missingRankedRoster, unsupportedEditionDatabases} from "./top50.mjs";
+import {
+  invalidEditionRanking,
+  missingRankedRoster,
+  missingTop50CampaignProtocol,
+  unsupportedEditionDatabases,
+} from "./top50.mjs";
 
 function fail(path, message) {
   console.error(`${path}: ${message}`);
@@ -200,4 +205,27 @@ if (process.argv.includes("--probe") && !missingEditionName("{}", ["cebwiki"])) 
 }
 if (missingEditionName(readFileSync(homepage, "utf8"), Object.keys(registry.wikis), rankedWikiNames)) {
   fail(homepage, "Name each registered Wikipedia edition");
+}
+
+const adminServerPath = "site/admin-server.cjs";
+const adminDispatcherPath = "deploy/toolforge/admin-dispatcher.cjs";
+const qualificationWrapperPath = "deploy/toolforge/run-qualify-wiki.sh";
+const adminPagePath = "site/src/admin.md";
+const campaignSources = {
+  server: readFileSync(adminServerPath, "utf8"),
+  dispatcher: readFileSync(adminDispatcherPath, "utf8"),
+  qualificationWrapper: readFileSync(qualificationWrapperPath, "utf8"),
+  admin: readFileSync(adminPagePath, "utf8"),
+};
+if (process.argv.includes("--probe")) {
+  const broken = missingTop50CampaignProtocol({
+    ...campaignSources,
+    dispatcher: campaignSources.dispatcher.replace('childEnvironment.WIKI_ECON_SOURCE_WINDOW_SIZE = "1"', 'childEnvironment.WIKI_ECON_SOURCE_WINDOW_SIZE = "2"'),
+  });
+  if (!broken.includes("resource-governed qualification wrapper")) {
+    throw new Error("Missed a synthetic top-50 qualification resource-window regression");
+  }
+}
+for (const missing of missingTop50CampaignProtocol(campaignSources)) {
+  fail(adminServerPath, `Top-50 onboarding safety invariant missing: ${missing}`);
 }

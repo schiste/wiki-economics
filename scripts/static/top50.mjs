@@ -31,3 +31,34 @@ export function missingRankedRoster(markdown) {
     !markdown.includes("ranking.editions.map") || !markdown.includes("top50Wikis.map") ||
     !markdown.includes("publishedWikiIds.has(wiki)");
 }
+
+export function missingTop50CampaignProtocol({server, dispatcher, qualificationWrapper, admin}) {
+  const routeStart = server.indexOf('if (action === "onboard-top50")');
+  const routeEnd = server.indexOf('if (action === "update-lifecycle")', routeStart);
+  const route = routeStart >= 0 && routeEnd > routeStart ? server.slice(routeStart, routeEnd) : "";
+  const qualifyWindow = source => {
+    const start = source.indexOf('case "qualify"');
+    const end = source.indexOf('case "promote-qualification"', start);
+    const block = start >= 0 && end > start ? source.slice(start, end) : "";
+    return block.includes("qualify-wiki") && /--source-window-size[\s\S]{0,32}[\"']1[\"']/.test(block);
+  };
+  const checks = [
+    ["authenticated queue route", route.includes('ADMIN_EXECUTION_MODE !== "queue"')],
+    ["single-flight queue guard", /operations\.running\.length > 0 \|\| operations\.queued\.length > 0/.test(route)],
+    ["hidden qualification registration", /registerWikiLifecycle\(\{\s*wiki: candidateWiki,\s*mode: "qualification"/s.test(route)],
+    ["bounded medium worker qualification", /resourceClass: "medium_large"/.test(route)
+      && /top50Campaign: true/.test(route) && /action: "qualify"/.test(route)
+      && !route.includes("promote-qualification")],
+    ["one-at-a-time source window", qualifyWindow(server) && qualifyWindow(dispatcher)],
+    ["resource-governed qualification wrapper", /request\.top50Campaign === true[\s\S]{0,180}run-qualify-wiki\.sh/.test(dispatcher)
+      && /childEnvironment\.WIKI_ECON_SOURCE_WINDOW_SIZE = "1"/.test(dispatcher)
+      && /WIKI_ECON_PREPARE_COMMAND=qualify-wiki/.test(qualificationWrapper)
+      && /WIKI_ECON_PERSISTENT_STORAGE_RESERVE_BYTES/.test(qualificationWrapper)
+      && /WIKI_ECON_MEMORY_CEILING_BYTES/.test(qualificationWrapper)],
+    ["success-only sequential continuation", /completed\.state === "succeeded" && request\.top50Campaign === true/.test(dispatcher)
+      && /queueNextTop50Qualification\(request, dirs, runningPath\)/.test(dispatcher)],
+    ["admin progress and monthly promotion notice", /runCommand\("onboard-top50"/.test(admin)
+      && /Monthly refresh begins only after it is explicitly promoted as published and scheduled/.test(admin)],
+  ];
+  return checks.filter(([, passed]) => !passed).map(([name]) => name);
+}

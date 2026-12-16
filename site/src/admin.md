@@ -423,6 +423,7 @@ function actionLabel(action) {
     case "artifact-scrub": return "scrub published artifacts"
     case "recover-admin": return "recover operator queue"
     case "qualify": return "qualify project"
+    case "onboard-top50": return "start top-50 onboarding"
     case "register-wiki": return "add project"
     case "onboard-wiki": return "add and start project"
     case "update-lifecycle": return "update lifecycle policy"
@@ -522,6 +523,7 @@ const lifecycleDatasetContracts = job?.wikiLifecycle?.publication_contract?.data
 const lifecycleRevision = job?.lifecycleRevision || null
 const lifecycleAudit = job?.lifecycleAudit || {events: [], invalid: []}
 const qualifications = job?.qualifications || {}
+const top50Onboarding = job?.top50Onboarding || null
 const refreshWikis = job?.refreshWikis || Object.entries(lifecycleStates).filter(([, state]) => state.refresh === "scheduled").map(([wiki]) => wiki)
 const publishedWikis = job?.publishedWikis || Object.entries(lifecycleStates).filter(([, state]) => state.publication === "published").map(([wiki]) => wiki)
 const wikiJobMap = job?.wikiJobs || {}
@@ -2579,6 +2581,82 @@ const snapshotVersion = view(snapshotVersionInput)
 <div class="admin-field-help">Leave this blank to resolve and pin the latest completed Wikimedia dump. Enter <code>YYYY-MM</code> only when intentionally reproducing an exact snapshot; unavailable or incomplete pins fail before download.</div>
 
 ```js
+function top50StateLabel(state) {
+  return ({
+    unregistered: "Needs onboarding",
+    ready: "Ready to process",
+    queued: "Queued",
+    dispatched: "Dispatched",
+    running: "Processing",
+    stalled: "Stalled",
+    cancelling: "Cancelling",
+    "capacity-review": "Processed · capacity review",
+    "qualification-review": "Processed · publication review",
+    failed: "Failed · operator review",
+    "invalid-qualification": "Invalid receipt · operator review",
+    "published-scheduled": "Published · monthly refresh",
+    "published-manual": "Published · manual refresh",
+    retired: "Retired",
+    inactive: "Inactive lifecycle",
+    unsupported: "Importer missing",
+  })[state] || state
+}
+
+const top50Next = top50Onboarding?.next || null
+const top50Blocked = top50Onboarding?.entries?.find((entry) => ["failed", "invalid-qualification", "unsupported", "inactive"].includes(entry.state)) || null
+const top50ActionLabel = top50Onboarding?.campaignActive
+  ? `Processing ${top50Onboarding.entries.find((entry) => ["queued", "dispatched", "running", "stalled", "cancelling"].includes(entry.state))?.wiki || "next edition"}…`
+  : top50Next?.kind === "register"
+    ? `Onboard 50 editions and start ${top50Next.wiki}`
+    : top50Next?.kind === "qualify"
+      ? `Continue with ${top50Next.wiki}`
+      : top50Blocked
+        ? `Paused at ${top50Blocked.wiki}`
+        : "No qualification work remains"
+```
+
+```js
+html`<section class="admin-top50-campaign">
+  <div class="admin-top50-campaign-heading">
+    <div>
+      <h3>Top 50 editions · onboarding and monthly data</h3>
+      <p>Start one bounded campaign. Missing editions are registered as hidden candidates, then processed one at a time from the latest completed dump. Successful editions automatically advance to the next.</p>
+    </div>
+    <button class="admin-btn primary" ?disabled=${!apiStatus || !top50Onboarding?.canAdvance} title=${top50Blocked ? `Resolve ${top50Blocked.wiki} before continuing.` : "Qualify one edition at a time; the campaign stops on a failure."} onclick=${() => {
+      const revision = job?.lifecycleRevision
+      if (!revision || !top50Onboarding?.canAdvance) return
+      const next = top50Onboarding.next
+      const prompt = next?.kind === "register"
+        ? `Register the unregistered top-50 editions as hidden candidates and start qualifying ${next.wiki}? The campaign will process one edition at a time and stop if a qualification fails.`
+        : `Start or continue the top-50 qualification campaign with ${next?.wiki}? It will process one edition at a time and stop if a qualification fails.`
+      if (confirm(prompt)) runCommand("onboard-top50", {lifecycleRevision: revision})
+    }}>${top50ActionLabel}</button>
+  </div>
+  ${top50Onboarding ? html`<dl class="admin-top50-counts">
+    <div><dt>In public list</dt><dd>${top50Onboarding.published} / ${top50Onboarding.total}</dd></div>
+    <div><dt>Processing</dt><dd>${top50Onboarding.active}</dd></div>
+    <div><dt>Ready to process</dt><dd>${top50Onboarding.ready + top50Onboarding.unregistered}</dd></div>
+    <div><dt>Needs review</dt><dd>${top50Onboarding.awaitingReview}</dd></div>
+    <div><dt>Capacity evidence pending</dt><dd>${top50Onboarding.awaitingCapacity}</dd></div>
+  </dl>` : html`<p class="admin-top50-message">Top-50 processing status is unavailable until the admin API connects.</p>`}
+  <p class="admin-top50-message">Processed editions remain hidden. Capacity, semantic, and publication evidence must pass before you promote an edition. Monthly refresh begins only after it is explicitly promoted as published and scheduled.</p>
+  ${top50Blocked ? html`<p class="admin-top50-blocked"><strong>Campaign paused at ${top50Blocked.wiki}.</strong> ${top50Blocked.latestOperation?.errorSummary || top50Blocked.qualification?.error || "Review its operation log and qualification evidence before continuing."}</p>` : ""}
+  ${top50Onboarding?.awaitingReview > 0 ? html`<p class="admin-top50-review">${top50Onboarding.awaitingReview} processed edition(s) are waiting for review. These candidates are not public yet.</p>` : ""}
+  <details class="admin-top50-details">
+    <summary>View processing status for all ${top50Onboarding?.total || 50} editions</summary>
+    <div class="admin-top50-table-wrap"><table class="admin-top50-table">
+      <thead><tr><th>Rank</th><th>Language</th><th>Wiki</th><th>State</th><th>Snapshot</th></tr></thead>
+      <tbody>${(top50Onboarding?.entries || []).map((entry) => html`<tr>
+        <td>${entry.rank}</td><td>${entry.name}</td><td><code>${entry.wiki || entry.code}</code></td>
+        <td>${top50StateLabel(entry.state)}${entry.latestOperation?.stage ? html`<small> · ${entry.latestOperation.stage.replaceAll("_", " ")}</small>` : ""}${entry.latestOperation?.progress?.completedSources != null ? html`<small> · ${entry.latestOperation.progress.completedSources}/${entry.latestOperation.progress.totalSources || "?"} sources</small>` : ""}</td>
+        <td>${entry.qualification?.snapshot || entry.latestOperation?.snapshot || "—"}</td>
+      </tr>`)}</tbody>
+    </table></div>
+  </details>
+</section>`
+```
+
+```js
 html`<div class="admin-onboarding-console">
   ${!apiStatus ? adminConnectionWarning() : ""}
   ${onboardingWikiOptions.length === 0 ? html`<div class="warning">No supported onboarding projects were reported by the admin API yet.</div>` : ""}
@@ -4240,6 +4318,26 @@ Array.isArray(currentManifest.merged) && currentManifest.merged.length > 0
 .admin-dossier-log { border-top: 1px solid var(--theme-foreground-faintest); }
 .admin-dossier-log summary { padding: 0.6rem 1rem; color: var(--theme-foreground-muted); font-size: 0.72rem; font-weight: 700; cursor: pointer; }
 .admin-onboarding-console { display: grid; gap: 0.75rem; }
+.admin-top50-campaign { display: grid; gap: 0.8rem; margin: 1.15rem 0; padding: 1rem; border: 1px solid color-mix(in srgb, #315b8a 32%, var(--theme-foreground-faintest)); border-left: 4px solid #315b8a; background: color-mix(in srgb, var(--theme-background) 96%, #dfe9f3 4%); }
+.admin-top50-campaign-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+.admin-top50-campaign-heading h3 { margin: 0 0 0.3rem; font-size: 1rem; }
+.admin-top50-campaign-heading p, .admin-top50-message, .admin-top50-review, .admin-top50-blocked { max-width: 76ch; margin: 0; color: var(--theme-foreground-muted); font-size: 0.76rem; line-height: 1.5; }
+.admin-top50-campaign-heading .admin-btn { flex: 0 0 auto; }
+.admin-top50-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 0.55rem; margin: 0; }
+.admin-top50-counts > div { padding: 0.55rem 0.65rem; border: 1px solid var(--theme-foreground-faintest); background: color-mix(in srgb, var(--theme-background) 92%, transparent); }
+.admin-top50-counts dt { color: var(--theme-foreground-muted); font-size: 0.64rem; }
+.admin-top50-counts dd { margin: 0.15rem 0 0; font-size: 0.9rem; font-weight: 700; }
+.admin-top50-blocked { padding: 0.65rem 0.75rem; border-left: 3px solid #c13c32; background: color-mix(in srgb, #c13c32 7%, transparent); }
+.admin-top50-blocked strong { color: var(--theme-foreground); }
+.admin-top50-details { border-top: 1px solid var(--theme-foreground-faintest); padding-top: 0.55rem; }
+.admin-top50-details summary { cursor: pointer; color: var(--theme-foreground-muted); font-size: 0.74rem; }
+.admin-top50-table-wrap { max-height: 24rem; overflow: auto; margin-top: 0.5rem; }
+.admin-top50-table { width: 100%; border-collapse: collapse; font-size: 0.7rem; }
+.admin-top50-table th, .admin-top50-table td { padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--theme-foreground-faintest); text-align: left; }
+.admin-top50-table th { position: sticky; top: 0; background: var(--theme-background); }
+.admin-top50-table td:first-child { width: 3rem; color: var(--theme-foreground-muted); }
+.admin-top50-table td:last-child { white-space: nowrap; }
+.admin-top50-table small { display: block; color: var(--theme-foreground-muted); font-size: 0.62rem; white-space: normal; }
 .admin-registration-callout { display: grid; gap: 0.2rem; padding: 0.75rem 0.9rem; border-left: 3px solid #d98c2f; background: color-mix(in srgb, #d98c2f 7%, transparent); }
 .admin-registration-callout.registered { border-left-color: #3d8a53; background: color-mix(in srgb, #3d8a53 7%, transparent); }
 .admin-registration-callout span { color: var(--theme-foreground-muted); font-size: 0.76rem; }
@@ -4522,6 +4620,8 @@ Array.isArray(currentManifest.merged) && currentManifest.merged.length > 0
   .admin-dossier-facts > div:nth-child(3n + 1) { border-left: 1px solid var(--theme-foreground-faintest); }
   .admin-dossier-facts > div:nth-child(odd) { border-left: 0; }
   .admin-registration-policy { grid-template-columns: 1fr; }
+  .admin-top50-campaign-heading { flex-direction: column; }
+  .admin-top50-campaign-heading .admin-btn { width: 100%; }
   .admin-wiki-focus { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-wiki-focus > div:nth-child(3) { border-left: 0; }
   .admin-wiki-focus > div:nth-child(n+3) { border-top: 1px solid var(--theme-foreground-faintest); }
