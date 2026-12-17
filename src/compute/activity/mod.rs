@@ -2,9 +2,9 @@
 
 /// Semantic version for month-, quarter-, and year-scaled activity tiers.
 pub(crate) const ALGORITHM_VERSION: &str =
-    "activity-tiers-v6-streamed-period-aggregation-exclusive-user-type";
+    "activity-tiers-v7-streamed-period-aggregation-reverted-edit-count";
 pub(crate) const EDITOR_MONTH_ALGORITHM_VERSION: &str =
-    "activity-tiers-v5-exclusive-period-user-type";
+    "activity-tiers-v6-exclusive-period-user-type-reverts";
 
 use super::{
     add_wiki_column, concat_frames, editor_identity_available_expr, editor_identity_expr,
@@ -31,6 +31,10 @@ pub(super) fn gdp_editor_month_frame_lazy(base: LazyFrame) -> Result<DataFrame> 
         .agg([
             user_type_rank_expr().max().alias("user_type_rank"),
             col("revision_id").count().alias("edits"),
+            col("is_reverted")
+                .cast(DataType::UInt32)
+                .sum()
+                .alias("reverted_edits"),
             col("revision_text_bytes_diff").sum().alias("net_bytes"),
             col("revision_text_bytes_diff")
                 .filter(col("revision_text_bytes_diff").gt(lit(0i64)))
@@ -119,6 +123,7 @@ struct ActivityTierColumns {
     period: ActivityPeriod,
     user_type_rank: &'static str,
     edits: &'static str,
+    reverted_edits: &'static str,
     net_bytes: &'static str,
     gross_bytes: &'static str,
 }
@@ -127,6 +132,7 @@ const QUARTER_ACTIVITY_TIER_COLUMNS: ActivityTierColumns = ActivityTierColumns {
     period: ActivityPeriod::Quarter,
     user_type_rank: "quarter_user_type_rank",
     edits: "quarter_edits",
+    reverted_edits: "quarter_reverted_edits",
     net_bytes: "quarter_net_bytes",
     gross_bytes: "quarter_gross_bytes",
 };
@@ -135,6 +141,7 @@ const YEAR_ACTIVITY_TIER_COLUMNS: ActivityTierColumns = ActivityTierColumns {
     period: ActivityPeriod::Year,
     user_type_rank: "year_user_type_rank",
     edits: "year_edits",
+    reverted_edits: "year_reverted_edits",
     net_bytes: "year_net_bytes",
     gross_bytes: "year_gross_bytes",
 };
@@ -154,7 +161,7 @@ pub(super) fn activity_tier_labels(months: u32) -> [String; 5] {
     ]
 }
 
-pub(super) const ACTIVITY_TIER_OUTPUT_COLUMNS: [&str; 13] = [
+pub(super) const ACTIVITY_TIER_OUTPUT_COLUMNS: [&str; 14] = [
     "year_month",
     "period",
     "period_start",
@@ -166,6 +173,7 @@ pub(super) const ACTIVITY_TIER_OUTPUT_COLUMNS: [&str; 13] = [
     "tier_rank",
     "editors",
     "total_edits",
+    "reverted_edits",
     "net_bytes",
     "gross_bytes",
 ];
@@ -186,6 +194,7 @@ pub(super) fn gdp_activity_tiers_for_period(
             period,
             user_type_rank: "user_type_rank",
             edits: "edits",
+            reverted_edits: "reverted_edits",
             net_bytes: "net_bytes",
             gross_bytes: "gross_bytes",
         },
@@ -207,6 +216,7 @@ fn gdp_activity_tiers_for_period_columns(
         period,
         user_type_rank,
         edits,
+        reverted_edits,
         net_bytes,
         gross_bytes,
     } = columns;
@@ -227,6 +237,7 @@ fn gdp_activity_tiers_for_period_columns(
         .agg([
             col(user_type_rank).max().alias("user_type_rank"),
             col(edits).sum().alias("edits"),
+            col(reverted_edits).sum().alias("reverted_edits"),
             col(net_bytes).sum().alias("net_bytes"),
             col(gross_bytes).sum().alias("gross_bytes"),
         ])
@@ -263,6 +274,7 @@ fn gdp_activity_tiers_for_period_columns(
         .agg([
             col("editor_identity").n_unique().alias("editors"),
             col("edits").sum().alias("total_edits"),
+            col("reverted_edits").sum().alias("reverted_edits"),
             col("net_bytes").sum().alias("net_bytes"),
             col("gross_bytes").sum().alias("gross_bytes"),
         ])
@@ -476,6 +488,9 @@ impl ActivityTierStream {
         let q_rank = Column::new("quarter_user_type_rank".into(), quarter_user_type_rank);
         accumulator.with_column(q_rank)?;
         accumulator.with_column(Column::new("quarter_edits".into(), vec![0_u32; height]))?;
+        let quarter_reverted_edits = vec![0_u32; height];
+        let q_reverted_edits = Column::new("quarter_reverted_edits".into(), quarter_reverted_edits);
+        accumulator.with_column(q_reverted_edits)?;
         let quarter_net_bytes = vec![0_i64; height];
         let q_net_bytes = Column::new("quarter_net_bytes".into(), quarter_net_bytes);
         accumulator.with_column(q_net_bytes)?;
@@ -507,10 +522,12 @@ fn merge_activity_accumulator(
             col("editor_identity"),
             col("user_type_rank").alias("quarter_user_type_rank"),
             col("edits").alias("quarter_edits"),
+            col("reverted_edits").alias("quarter_reverted_edits"),
             col("net_bytes").alias("quarter_net_bytes"),
             col("gross_bytes").alias("quarter_gross_bytes"),
             col("user_type_rank").alias("year_user_type_rank"),
             col("edits").alias("year_edits"),
+            col("reverted_edits").alias("year_reverted_edits"),
             col("net_bytes").alias("year_net_bytes"),
             col("gross_bytes").alias("year_gross_bytes"),
         ])
@@ -529,6 +546,9 @@ fn merge_activity_accumulator(
                 .max()
                 .alias("quarter_user_type_rank"),
             col("quarter_edits").sum().alias("quarter_edits"),
+            col("quarter_reverted_edits")
+                .sum()
+                .alias("quarter_reverted_edits"),
             col("quarter_net_bytes").sum().alias("quarter_net_bytes"),
             col("quarter_gross_bytes")
                 .sum()
@@ -537,6 +557,9 @@ fn merge_activity_accumulator(
                 .max()
                 .alias("year_user_type_rank"),
             col("year_edits").sum().alias("year_edits"),
+            col("year_reverted_edits")
+                .sum()
+                .alias("year_reverted_edits"),
             col("year_net_bytes").sum().alias("year_net_bytes"),
             col("year_gross_bytes").sum().alias("year_gross_bytes"),
         ])
@@ -546,10 +569,12 @@ fn merge_activity_accumulator(
             col("editor_identity"),
             col("quarter_user_type_rank"),
             col("quarter_edits"),
+            col("quarter_reverted_edits"),
             col("quarter_net_bytes"),
             col("quarter_gross_bytes"),
             col("year_user_type_rank"),
             col("year_edits"),
+            col("year_reverted_edits"),
             col("year_net_bytes"),
             col("year_gross_bytes"),
         ])

@@ -45,6 +45,20 @@ class CheckLcovTests(unittest.TestCase):
             self.assertEqual(exit_code, 1)
             self.assertIn("src/a.rs:7", stderr.getvalue())
 
+    def test_ignores_rust_delimiter_lines_but_still_fails_on_uncovered_code(self) -> None:
+        with TemporaryDirectory() as raw_tmp:
+            tmp = Path(raw_tmp)
+            source = tmp / "src" / "a.rs"
+            source.parent.mkdir()
+            source.write_text("fn covered() {\n}\nfn uncovered() { let value = 1; }\n")
+            lcov = _write_lcov(
+                tmp,
+                f"SF:{source}\nDA:1,1\nDA:2,0\nDA:3,0\nend_of_record\n",
+            )
+            report = parse_lcov(lcov)
+            self.assertEqual(report.total_lines, 2)
+            self.assertEqual(report.uncovered_lines, [(str(source), 3)])
+
     def test_branch_summary_warns_when_branches_present_but_not_required(self) -> None:
         with TemporaryDirectory() as raw_tmp:
             tmp = Path(raw_tmp)

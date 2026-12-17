@@ -294,6 +294,7 @@ const GDP_TIERS_SCHEMA: &[FieldDefinition] = &[
     field("tier_rank", FieldKind::U32),
     field("editors", FieldKind::U32),
     field("total_edits", FieldKind::U32),
+    field("reverted_edits", FieldKind::U32),
     field("net_bytes", FieldKind::I64),
     field("gross_bytes", FieldKind::I64),
     field("wiki", FieldKind::String),
@@ -434,7 +435,7 @@ const GDP_AGGREGATION: &[AggregationRule] = &[
 ];
 const ACTIVITY_AGGREGATION: &[AggregationRule] = &[
     AggregationRule {
-        columns: &["total_edits", "net_bytes", "gross_bytes"],
+        columns: &["total_edits", "reverted_edits", "net_bytes", "gross_bytes"],
         semantics: AggregationSemantics::Additive,
     },
     AggregationRule {

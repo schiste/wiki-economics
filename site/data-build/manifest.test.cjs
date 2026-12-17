@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {after, test} = require("node:test");
-const {buildManifest, determinismContract, generationSummary, metricCatalog, parquetRowCounter, publicationLicensing, releaseProvenance, repositoryRootFromEnvironment, safeReceiptOutput} = require("./manifest.json.cjs");
+const {browserDataSummary, buildManifest, determinismContract, generationSummary, metricCatalog, parquetRowCounter, publicationLicensing, releaseProvenance, repositoryRootFromEnvironment, safeReceiptOutput} = require("./manifest.json.cjs");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-manifest-"));
 const repositoryRoot = path.resolve(__dirname, "../..");
@@ -27,6 +27,41 @@ test("generated metric catalog validation is strict", () => {
   const duplicate = structuredClone(generatedMetricCatalog);
   duplicate.metrics.push(structuredClone(duplicate.metrics[0]));
   assert.throws(() => metricCatalog(duplicate), /invalid generated metric definition/);
+});
+
+test("global browser data manifests accept only the current aggregation contract", () => {
+  const outputDir = path.join(root, "global-browser-manifest");
+  const source = path.join(outputDir, "_browser-global", "gdp", "2026.parquet");
+  fs.mkdirSync(path.dirname(source), {recursive: true});
+  const bytes = Buffer.from("synthetic parquet payload");
+  fs.writeFileSync(source, bytes);
+  const entry = {
+    metric: "gdp",
+    wiki: "all",
+    minimum_date: "2026-01",
+    maximum_date: "2026-12",
+    file: "browser-data/gdp/all-2026.parquet",
+    rows: 1,
+    bytes: bytes.length,
+    sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex"),
+    artifact_receipt_sha256: "b".repeat(64),
+    scope: "global",
+    shard: "2026",
+    aggregation_version: "global-browser-aggregate-v4-null-unknown-tier-reverts",
+  };
+  const indexPath = path.join(outputDir, "browser-data-index.json");
+  const writeIndex = (aggregationVersion) => fs.writeFileSync(indexPath, JSON.stringify({
+    schema_version: 3,
+    cache_schema_version: 3,
+    generation: "a".repeat(64),
+    license_spdx: "MIT",
+    entries: [{...entry, aggregation_version: aggregationVersion}],
+  }));
+
+  writeIndex(entry.aggregation_version);
+  assert.equal(browserDataSummary(outputDir).artifacts.length, 2);
+  writeIndex("global-browser-aggregate-v3-null-zero-denominator-ratios");
+  assert.throws(() => browserDataSummary(outputDir), /invalid browser data entry/);
 });
 
 test("manifest generation rejects lifecycle metrics outside the canonical catalog", async () => {

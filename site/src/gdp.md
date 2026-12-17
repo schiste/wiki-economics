@@ -11,7 +11,7 @@ In national economics, **[GDP](https://en.wikipedia.org/wiki/Gross_domestic_prod
 </div>
 
 ```js
-import {aggregateGdpByPeriod, filterRows, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, nsLabel, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
+import {aggregateGdpByPeriod, filterRows, filterActivityTiers, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, nsLabel, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
 const meta = await FileAttachment("data/meta_gdp.json").json()
@@ -24,12 +24,13 @@ const loadDefaults = makeJsonLoader(FileAttachment("data/defaults_gdp.json"))
 ```js
 const filters = view(createFilterBar({
   wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth,
+  showActivityTiers: true,
   extraInputs: [{key: "breakdown", input: Inputs.toggle({label: "Break down by user type", value: false})}]
 }))
 ```
 
 ```js
-const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, breakdown} = filters
+const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, breakdown, activityTiers} = filters
 ```
 
 <!-- ── Data processing ────────────────────────────────────────── -->
@@ -253,7 +254,7 @@ withExport(breakdown
 
 ## Activity Tiers
 
-<div class="note">Editors are bucketed by their edit count in the selected calendar period, using monthly-rate-equivalent thresholds: 100+ per month, 300+ per quarter, or 1200+ per year. Filtered by selected user types and time range (namespace filter does not apply -- tiers are computed across all namespaces).</div>
+<div class="note">Editors are bucketed by their edit count in the selected calendar period, using monthly-rate-equivalent thresholds: 100+ per month, 300+ per quarter, or 1200+ per year. The edit count bucket selection filters this section; user types and time range also apply. Namespace selection does not apply because tiers are computed across all namespaces. The overall content production charts above remain unfiltered by edit-count bucket.</div>
 
 ```js
 const tierOrder = activityTierLabels(granularity)
@@ -264,12 +265,12 @@ let tiersAgg
 try {
 if (useDefaults) {
   const defaults = await loadDefaults()
-  tiersAgg = defaults.tiers.map(d => ({...d, activity_tier: d.activity_tier, editors: d.editors, total_edits: d.total_edits, gross_bytes: d.gross_bytes, net_bytes: d.net_bytes}))
+  tiersAgg = filterActivityTiers(defaults.tiers.map(d => ({...d, activity_tier: d.activity_tier, editors: d.editors, total_edits: d.total_edits, gross_bytes: d.gross_bytes, net_bytes: d.net_bytes})), activityTiers)
 } else {
   const {tiers: tiersRaw} = await loadGdpRows(wiki, {startPeriod, endPeriod})
-  const tiersFiltered = tiersRaw
+  const tiersFiltered = filterActivityTiers(tiersRaw
     .filter(d => wikiMatches(d, wiki) && userTypes.includes(d.user_type)
-      && d.period_type === granularity && d.period_end >= startPeriod && d.period_start <= endPeriod)
+      && d.period_type === granularity && d.period_end >= startPeriod && d.period_start <= endPeriod), activityTiers)
   tiersAgg = d3.rollups(tiersFiltered, v => ({
       editors: d3.sum(v, d => d.editors),
       total_edits: d3.sum(v, d => d.total_edits),

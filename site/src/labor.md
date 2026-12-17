@@ -14,7 +14,7 @@ whose size and composition shift over time. This page tracks active editor ident
 </div>
 
 ```js
-import {makeRowsLoader, makeJsonLoader, toPeriod, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateActivityByPeriod, aggregateChurn, aggregateCohorts, wikiMatches} from "./components/filters.js"
+import {makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, filterActivityTiers, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateActivityByPeriod, aggregateChurn, aggregateCohorts, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {identityTransition} from "./components/editor-identities.js"
 
@@ -25,11 +25,11 @@ const identityTransitions = await FileAttachment("data/editor_identity_transitio
 ```
 
 ```js
-const filters = view(createFilterBar({wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth}))
+const filters = view(createFilterBar({wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth, showActivityTiers: true}))
 ```
 
 ```js
-const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces} = filters
+const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, activityTiers} = filters
 ```
 
 ```js
@@ -41,21 +41,31 @@ const loadLaborRows = makeRowsLoader({
 })
 
 const useDefaults = isDefaultView(filters, meta)
+const useTierDefaults = activityTiers.length === activityTierLabels(granularity).length
 const startP = toPeriod(startPeriod, granularity)
 const endP = toPeriod(endPeriod, granularity)
 
-startLoading(useDefaults)
+startLoading(useDefaults && useTierDefaults)
 let workforce, churnData
 try {
 if (useDefaults) {
   const defaults = await loadDefaults()
-  workforce = defaults.workforce
+  if (useTierDefaults) {
+    workforce = defaults.workforce
+  } else {
+    const {tiers: tierRaw} = await loadLaborRows(wiki, {startPeriod, endPeriod})
+    const selected = filterActivityTiers(tierRaw.filter(d => wikiMatches(d, wiki)
+      && userTypes.includes(d.user_type) && d.period_type === granularity
+      && d.period >= startP && d.period <= endP), activityTiers)
+    workforce = aggregateActivityByPeriod(selected)
+  }
   churnData = defaults.churn
 } else {
   const {tiers: tierRaw, churn: churnRaw} = await loadLaborRows(wiki, {startPeriod, endPeriod})
-  workforce = aggregateActivityByPeriod(tierRaw.filter(d => wikiMatches(d, wiki)
+  const selected = filterActivityTiers(tierRaw.filter(d => wikiMatches(d, wiki)
     && userTypes.includes(d.user_type) && d.period_type === granularity
-    && d.period >= startP && d.period <= endP))
+    && d.period >= startP && d.period <= endP), activityTiers)
+  workforce = aggregateActivityByPeriod(selected)
   churnData = aggregateChurn(churnRaw.filter(d => wikiMatches(d, wiki) && d.period_type === granularity && d.period >= startP && d.period <= endP))
 }
 } finally {
@@ -106,7 +116,7 @@ pageExportBar([
 
 <div class="note">
 
-**Active editor identities** per period. This is an exact wiki-wide distinct count for the selected month, quarter, or year; it is not a sum of namespace or monthly counts. The namespace filter therefore does not apply to this chart.
+**Active editor identities** per period. This is an exact wiki-wide distinct count for the selected month, quarter, or year; it is not a sum of namespace or monthly counts. The namespace filter therefore does not apply to this chart. The edit count bucket selection filters this chart and the user-type breakdown below; churn and cohort charts are not bucket-filtered because their published metrics do not retain activity buckets.
 
 ${editorIdentityTransition ? html`<strong>Measurement boundary:</strong> temporary accounts were enabled on ${editorIdentityTransition.effective_date}. The dashed line marks the first full affected period; compare identity classes across it with care.` : ""}
 
@@ -155,11 +165,20 @@ let typeAgg
 try {
 if (useDefaults) {
   const defaults = await loadDefaults()
-  typeAgg = defaults.byType
+  if (useTierDefaults) {
+    typeAgg = defaults.byType
+  } else {
+    const {tiers: tierRaw} = await loadLaborRows(wiki, {startPeriod, endPeriod})
+    const selected = filterActivityTiers(tierRaw.filter(d => wikiMatches(d, wiki)
+      && d.period_type === granularity && d.period >= startP && d.period <= endP), activityTiers)
+    typeAgg = d3.rollups(selected, v => d3.sum(v, d => d.editors), d => d.period, d => d.user_type)
+      .flatMap(([period, types]) => types.map(([user_type, editors]) => ({period, user_type, editors})))
+      .sort((a, b) => d3.ascending(a.period, b.period))
+  }
 } else {
   const {tiers: tierRaw} = await loadLaborRows(wiki, {startPeriod, endPeriod})
-  const byType = tierRaw.filter(d => wikiMatches(d, wiki) && d.period_type === granularity
-    && d.period >= startP && d.period <= endP)
+  const byType = filterActivityTiers(tierRaw.filter(d => wikiMatches(d, wiki) && d.period_type === granularity
+    && d.period >= startP && d.period <= endP), activityTiers)
   typeAgg = d3.rollups(byType, v => d3.sum(v, d => d.editors), d => d.period, d => d.user_type)
     .flatMap(([period, types]) => types.map(([user_type, editors]) => ({period, user_type, editors})))
     .sort((a, b) => d3.ascending(a.period, b.period))
