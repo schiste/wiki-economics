@@ -59,6 +59,24 @@ case "$prepare_command" in
   prepare-wiki|qualify-wiki) ;;
   *) echo "Unsupported preparation command: $prepare_command" >&2; exit 2 ;;
 esac
-wiki_econ_run_cli "$prepare_command" "$wiki" --version "$selected_snapshot" \
-  --source-window-size "$WIKI_ECON_SOURCE_WINDOW_SIZE" \
-  --lifecycle "$WIKI_ECON_WIKI_LIFECYCLE_FILE"
+prepare_rebuild=0
+case "${WIKI_ECON_PREPARE_REBUILD:-0}" in
+  ""|0) ;;
+  1)
+    if [ "$prepare_command" != "prepare-wiki" ]; then
+      echo "Candidate rebuild is supported only for prepare-wiki" >&2
+      exit 2
+    fi
+    prepare_rebuild=1
+    ;;
+  *) echo "Invalid candidate rebuild marker: $WIKI_ECON_PREPARE_REBUILD" >&2; exit 2 ;;
+esac
+if [ "$prepare_rebuild" -eq 1 ]; then
+  wiki_econ_run_cli "$prepare_command" "$wiki" --version "$selected_snapshot" --rebuild \
+    --source-window-size "$WIKI_ECON_SOURCE_WINDOW_SIZE" \
+    --lifecycle "$WIKI_ECON_WIKI_LIFECYCLE_FILE"
+else
+  wiki_econ_run_cli "$prepare_command" "$wiki" --version "$selected_snapshot" \
+    --source-window-size "$WIKI_ECON_SOURCE_WINDOW_SIZE" \
+    --lifecycle "$WIKI_ECON_WIKI_LIFECYCLE_FILE"
+fi

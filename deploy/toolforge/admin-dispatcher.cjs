@@ -68,6 +68,7 @@ function directories() {
   for (const directory of Object.values(result)) fs.mkdirSync(directory, {recursive: true});
   fs.mkdirSync(path.join(result.dispatched, "small"), {recursive: true});
   fs.mkdirSync(path.join(result.dispatched, "medium_large"), {recursive: true});
+  fs.mkdirSync(path.join(result.dispatched, "isolated"), {recursive: true});
   return result;
 }
 
@@ -145,6 +146,15 @@ function commandFor(request) {
         "--operator", request.requestedBy,
       ]};
     case "rebuild-candidate":
+      if (request.workerResourceClass === "isolated") {
+        return {program: "bash", args: [
+          path.join(ROOT, "deploy", "toolforge", "run-fleet-isolated-prepare.sh"),
+          wiki,
+          "--snapshot",
+          request.version,
+          "--rebuild",
+        ]};
+      }
       return {program: BIN, args: [
         ...common,
         "prepare-wiki", wiki,
@@ -597,7 +607,9 @@ async function run() {
 }
 
 async function runWorker(resourceClass) {
-  if (!["small", "medium_large"].includes(resourceClass)) throw new Error(`Unsupported admin worker class ${resourceClass}`);
+  if (!["small", "medium_large", "isolated"].includes(resourceClass)) {
+    throw new Error(`Unsupported admin worker class ${resourceClass}`);
+  }
   recoverStaleOperations();
   const dirs = directories();
   const claim = claimNextOperation(path.join(dirs.dispatched, resourceClass));

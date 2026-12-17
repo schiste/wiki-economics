@@ -16,35 +16,55 @@ function fixture(t) {
   fs.copyFileSync(path.join(__dirname, path.basename(script)), script);
   fs.writeFileSync(path.join(wrappers, "run-prepare-wiki.sh"), `#!/bin/bash
 set -eu
-echo "$1 $WIKI_ECON_PREPARE_SNAPSHOT $WIKI_ECON_RUN_ID $WIKI_ECON_PERSISTENT_STORAGE_RESERVE_BYTES $WIKI_ECON_MAX_ACTIVE_PARQUET_WRITERS $WIKI_ECON_FETCH_MAX_PARALLELISM"
+echo "$1 $WIKI_ECON_PREPARE_SNAPSHOT $WIKI_ECON_RUN_ID $WIKI_ECON_PERSISTENT_STORAGE_RESERVE_BYTES $WIKI_ECON_MAX_ACTIVE_PARQUET_WRITERS $WIKI_ECON_FETCH_MAX_PARALLELISM \${WIKI_ECON_PREPARE_REBUILD:-0}"
 exit "$RESULT"
 `, {mode: 0o755});
-  return (wiki, overrides = {}) => spawnSync("bash", [script, wiki], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      WIKI_ECON_CAPACITY_ADMITTED: "1",
-      WIKI_ECON_PREPARE_SNAPSHOT: "2026-11",
-      WIKI_ECON_RUN_ID: "isolated-run",
-      RESULT: "0",
-      ...overrides,
-    },
-  });
+  return (wiki, overrides = {}) => {
+    const args = overrides.args || [];
+    const envOverrides = {...overrides};
+    delete envOverrides.args;
+    return spawnSync("bash", [script, wiki, ...args], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        WIKI_ECON_CAPACITY_ADMITTED: "1",
+        WIKI_ECON_PREPARE_SNAPSHOT: "2026-11",
+        WIKI_ECON_RUN_ID: "isolated-run",
+        RESULT: "0",
+        ...envOverrides,
+      },
+    });
+  };
 }
 
 test("isolated worker prepares one pinned candidate and forwards deferrals", t => {
   const run = fixture(t);
   const result = run("enwiki");
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), "enwiki 2026-11 isolated-run 268435456000 8 2");
+  assert.equal(result.stdout.trim(), "enwiki 2026-11 isolated-run 268435456000 8 2 0");
+  const rebuilt = run("enwiki", {args: ["--rebuild"]});
+  assert.equal(rebuilt.status, 0, rebuilt.stderr);
+  assert.equal(rebuilt.stdout.trim(), "enwiki 2026-11 isolated-run 268435456000 8 2 1");
   assert.equal(run("enwiki", {RESULT: "75"}).status, 75);
   assert.equal(run("enwiki", {RESULT: "1"}).status, 1);
+});
+
+test("isolated admin rebuild passes its exact snapshot to the profile wrapper", t => {
+  const run = fixture(t);
+  const result = run("enwiki", {
+    WIKI_ECON_PREPARE_SNAPSHOT: "",
+    args: ["--snapshot", "2026-11", "--rebuild"],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "enwiki 2026-11 isolated-run 268435456000 8 2 1");
 });
 
 test("isolated worker rejects wrong wikis, missing snapshots and missing admission", t => {
   const run = fixture(t);
   assert.equal(run("dewiki").status, 2);
+  assert.equal(run("enwiki", {args: ["--invalid"]}).status, 2);
   assert.equal(run("enwiki", {WIKI_ECON_PREPARE_SNAPSHOT: ""}).status, 2);
+  assert.equal(run("enwiki", {WIKI_ECON_PREPARE_SNAPSHOT: "", args: ["--snapshot", "bad"]}).status, 2);
   const blocked = run("enwiki", {WIKI_ECON_CAPACITY_ADMITTED: "0"});
   assert.equal(blocked.status, 75);
   assert.equal(blocked.stdout, "");
