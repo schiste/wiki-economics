@@ -142,7 +142,15 @@ workflow.
 - Logs are `filelog: true`, i.e. plain files at
   `/data/project/wiki-economics/<job-name>.out` / `.err` — **not**
   retrievable via `toolforge jobs logs <name>` for this job type.
-- Always read the actual `.out`/`.err` tail before declaring success or
+- These log files persist across runs, so a `.err` tail may be historical.
+  Check each file's modification time, then match the newest
+  `wiki_econ_run_summary.runId` in `.out` to the current job start. Confirm
+  that summary's `state`, `failingStage`, and (for site jobs)
+  `publishedSiteGeneration` before declaring the run's result. Treat `.err`
+  lines older than the current job as historical; if the current run has no
+  matching summary, correlate the job status and report the outcome as unknown
+  rather than inferring it from a stale tail.
+- Always inspect the current `.out`/`.err` evidence before declaring success or
   failure. A Monitor/poll loop reporting "SUCCESS" from a piped command
   without `set -o pipefail` is checking `tee`'s exit code, not the real one —
   seen once in practice, silently wrong.
