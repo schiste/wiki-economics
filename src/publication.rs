@@ -30,10 +30,13 @@ const PUBLICATION_CONTRACT_VERSION: &str =
 pub const RECEIPT_FILE: &str = "publication-gate.json";
 const RETAINED_LIFECYCLE_MIGRATION_ID: &str = "retained-lifecycle-v3-to-v4-period-months-v1";
 const RETAINED_LIFECYCLE_AND_ACTIVITY_MIGRATION_ID: &str =
+    "retained-lifecycle-v3-to-v4-period-months-and-activity-tiers-v6-to-v7-null-revert-backfill-v1";
+const RETAINED_LIFECYCLE_AND_ACTIVITY_V5_TO_V6_MIGRATION_ID: &str =
     "retained-lifecycle-v3-to-v4-period-months-and-activity-tiers-v5-to-v6-receipt-v1";
 const RETAINED_LIFECYCLE_AND_PATROL_MIGRATION_ID: &str =
     "retained-lifecycle-v3-to-v4-period-months-and-patrol-v5-to-v6-coverage-rounding-v1";
-const RETAINED_LIFECYCLE_ACTIVITY_AND_PATROL_MIGRATION_ID: &str = "retained-lifecycle-v3-to-v4-period-months-and-activity-tiers-v5-to-v6-receipt-and-patrol-v5-to-v6-coverage-rounding-v1";
+const RETAINED_LIFECYCLE_ACTIVITY_AND_PATROL_MIGRATION_ID: &str = "retained-lifecycle-v3-to-v4-period-months-and-activity-tiers-v6-to-v7-null-revert-backfill-and-patrol-v5-to-v6-coverage-rounding-v1";
+const RETAINED_LIFECYCLE_ACTIVITY_V5_TO_V6_AND_PATROL_MIGRATION_ID: &str = "retained-lifecycle-v3-to-v4-period-months-and-activity-tiers-v5-to-v6-receipt-and-patrol-v5-to-v6-coverage-rounding-v1";
 const RETAINED_FAMILY_COMPOSITION_MIGRATION_ID: &str = "retained-candidate-family-composition-v1";
 
 fn retained_migration_id(activity_tier: bool, patrol: bool) -> &'static str {
@@ -48,8 +51,10 @@ fn retained_migration_id(activity_tier: bool, patrol: bool) -> &'static str {
 fn supported_retained_migration_id(migration: &str) -> bool {
     migration == RETAINED_LIFECYCLE_MIGRATION_ID
         || migration == RETAINED_LIFECYCLE_AND_ACTIVITY_MIGRATION_ID
+        || migration == RETAINED_LIFECYCLE_AND_ACTIVITY_V5_TO_V6_MIGRATION_ID
         || migration == RETAINED_LIFECYCLE_AND_PATROL_MIGRATION_ID
         || migration == RETAINED_LIFECYCLE_ACTIVITY_AND_PATROL_MIGRATION_ID
+        || migration == RETAINED_LIFECYCLE_ACTIVITY_V5_TO_V6_AND_PATROL_MIGRATION_ID
         || migration == crate::retained_monthly_migration::MIGRATION_ID
         || migration == RETAINED_FAMILY_COMPOSITION_MIGRATION_ID
 }
@@ -57,7 +62,8 @@ fn supported_retained_migration_id(migration: &str) -> bool {
 fn retained_migration_families(migration: &RetainedCandidateMigration) -> Result<BTreeSet<String>> {
     let families = match migration.migration.as_str() {
         RETAINED_LIFECYCLE_MIGRATION_ID => ["lifecycle".to_string()].into_iter().collect(),
-        RETAINED_LIFECYCLE_AND_ACTIVITY_MIGRATION_ID => {
+        RETAINED_LIFECYCLE_AND_ACTIVITY_MIGRATION_ID
+        | RETAINED_LIFECYCLE_AND_ACTIVITY_V5_TO_V6_MIGRATION_ID => {
             ["activity_tiers".to_string(), "lifecycle".to_string()]
                 .into_iter()
                 .collect()
@@ -67,7 +73,8 @@ fn retained_migration_families(migration: &RetainedCandidateMigration) -> Result
                 .into_iter()
                 .collect()
         }
-        RETAINED_LIFECYCLE_ACTIVITY_AND_PATROL_MIGRATION_ID => [
+        RETAINED_LIFECYCLE_ACTIVITY_AND_PATROL_MIGRATION_ID
+        | RETAINED_LIFECYCLE_ACTIVITY_V5_TO_V6_AND_PATROL_MIGRATION_ID => [
             "activity_tiers".to_string(),
             "lifecycle".to_string(),
             "patrol".to_string(),
@@ -1915,6 +1922,7 @@ fn validate_retained_lifecycle_projection(
     if migrated_families.contains("activity_tiers") {
         #[rustfmt::skip]
         crate::retained_activity_migration::validate_activity_tier_migration(&ready.wiki, &ready.snapshot, &migration.source_run_id, &source_dir, candidate_dir)?;
+        changed_artifacts.insert(format!("{}/gdp_activity_tiers.parquet", ready.wiki));
     }
     #[rustfmt::skip]
     crate::retained_patrol_migration::validate_migration(&ready.wiki, &ready.snapshot, &migration.source_run_id, &source_dir, candidate_dir, migrated_families.contains("patrol"))?;
@@ -7937,6 +7945,19 @@ mod tests {
         fn rewrite_candidate_activity_tiers_to_v5(&self, run_id: &str) -> Result<PathBuf> {
             let candidate = wiki_candidate_dir(self.output.path(), "nlwiki", "2026-03", run_id)?;
             const LEGACY_ALGORITHM: &str = "activity-tiers-v5-exclusive-period-user-type";
+            let metric_path = candidate.join("nlwiki/gdp_activity_tiers.parquet");
+            let artifact_identity = artifact_receipt::read(&metric_path)?.receipt.identity;
+            let mut metric = ParquetReader::new(File::open(&metric_path)?).finish()?;
+            if metric.column("reverted_edits").is_ok() {
+                metric.drop_in_place("reverted_edits")?;
+                ParquetWriter::new(File::create(&metric_path)?).finish(&mut metric)?;
+            }
+            artifact_receipt::scan_and_write(
+                &metric_path,
+                &artifact_identity,
+                LEGACY_ALGORITHM,
+                "retained-activity-tier-migration-fixture",
+            )?;
             let family = crate::metric_registry::MetricFamily::ActivityTiers;
             let inputs =
                 crate::compute::compute_stage_inputs("nlwiki", self.data.path(), Some("2026-03"))?;

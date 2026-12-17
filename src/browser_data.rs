@@ -17,7 +17,7 @@ pub const INDEX_SCHEMA_VERSION: u32 = 3;
 pub const CACHE_SCHEMA_VERSION: u32 = 3;
 const GLOBAL_WIKI: &str = "all";
 const GLOBAL_ROOT: &str = "_browser-global";
-const GLOBAL_AGGREGATION_VERSION: &str = "global-browser-aggregate-v3-null-zero-denominator-ratios";
+const GLOBAL_AGGREGATION_VERSION: &str = "global-browser-aggregate-v4-null-unknown-tier-reverts";
 
 pub(crate) fn browser_metrics() -> impl Iterator<Item = &'static MetricDefinition> {
     metric_registry::definitions().filter(|definition| {
@@ -392,7 +392,13 @@ fn aggregate_global_metric(metric: &str, frame: DataFrame) -> Result<DataFrame> 
         "activity_tier",
         "tier_rank",
     ];
-    const ACTIVITY_SUMS: &[&str] = &["editors", "total_edits", "net_bytes", "gross_bytes"];
+    const ACTIVITY_SUMS: &[&str] = &[
+        "editors",
+        "total_edits",
+        "reverted_edits",
+        "net_bytes",
+        "gross_bytes",
+    ];
     const SHARE_KEYS: &[&str] = &["year_month", "user_type"];
     const SHARE_SUMS: &[&str] = &["edits", "net_bytes", "editors"];
     const CHURN_KEYS: &[&str] = &["period", "period_type", "period_months"];
@@ -416,7 +422,7 @@ fn aggregate_global_metric(metric: &str, frame: DataFrame) -> Result<DataFrame> 
                 safe_ratio("reverted_edits", "total_edits", "revert_rate"),
             ])
             .collect()?,
-        MetricId::GdpActivityTiers => aggregate_sums(frame, ACTIVITY_KEYS, ACTIVITY_SUMS)?,
+        MetricId::GdpActivityTiers => aggregate_activity_sums(frame, ACTIVITY_KEYS, ACTIVITY_SUMS)?,
         MetricId::GdpUserTypeShare => aggregate_sums(frame, SHARE_KEYS, SHARE_SUMS)?,
         MetricId::LaborChurn => {
             // Older published lifecycle frames predate the explicit
@@ -477,6 +483,42 @@ fn aggregate_sums(frame: DataFrame, keys: &[&str], sums: &[&str]) -> Result<Data
                 .map(|name| col(*name).cast(DataType::Int64).sum().alias(*name))
                 .collect::<Vec<_>>(),
         )
+        .with_columns([lit(GLOBAL_WIKI).alias("wiki")])
+        .collect()
+        .map_err(anyhow::Error::from)
+}
+
+fn aggregate_activity_sums(frame: DataFrame, keys: &[&str], sums: &[&str]) -> Result<DataFrame> {
+    let mut frame = frame;
+    if frame.column("reverted_edits").is_err() {
+        let height = frame.height();
+        frame.with_column(Column::new(
+            "reverted_edits".into(),
+            vec![None::<u32>; height],
+        ))?;
+    }
+    let mut aggregates = sums
+        .iter()
+        .map(|name| col(*name).cast(DataType::Int64).sum().alias(*name))
+        .collect::<Vec<_>>();
+    aggregates.push(
+        col("reverted_edits")
+            .is_null()
+            .cast(DataType::UInt32)
+            .sum()
+            .alias("_unknown_reverted_edits"),
+    );
+    frame
+        .lazy()
+        .group_by(keys.iter().map(|name| col(*name)).collect::<Vec<_>>())
+        .agg(aggregates)
+        .with_column(
+            when(col("_unknown_reverted_edits").gt(lit(0_u32)))
+                .then(lit(NULL).cast(DataType::Int64))
+                .otherwise(col("reverted_edits"))
+                .alias("reverted_edits"),
+        )
+        .drop(cols(["_unknown_reverted_edits"]))
         .with_columns([lit(GLOBAL_WIKI).alias("wiki")])
         .collect()
         .map_err(anyhow::Error::from)
@@ -800,6 +842,7 @@ mod tests {
                 "tier_rank" => &[1_i64, 2],
                 "editors" => &[5_i64, 6],
                 "total_edits" => &[20_i64, 30],
+                "reverted_edits" => &[2_i64, 3],
                 "net_bytes" => &[40_i64, 50],
                 "gross_bytes" => &[60_i64, 70],
             ),
@@ -1257,6 +1300,31 @@ mod tests {
         )
         .expect("undated fixture is valid");
         assert!(write_year_shards(root.path(), "undated", "year_month", &undated).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn global_activity_aggregation_keeps_reverts_unknown_when_any_source_is_legacy() -> Result<()> {
+        let frame = df!(
+            "wiki" => &["nlwiki", "ptwiki"],
+            "year_month" => &["2026-01", "2026-01"],
+            "period" => &["2026", "2026"],
+            "period_start" => &["2026-01", "2026-01"],
+            "period_end" => &["2026-12", "2026-12"],
+            "period_type" => &["year", "year"],
+            "period_months" => &[12_i64, 12],
+            "user_type" => &["registered", "registered"],
+            "activity_tier" => &["1-12 edits", "1-12 edits"],
+            "tier_rank" => &[0_i64, 0],
+            "editors" => &[5_i64, 7],
+            "total_edits" => &[10_i64, 20],
+            "reverted_edits" => &[Some(2_u32), None],
+            "net_bytes" => &[40_i64, 50],
+            "gross_bytes" => &[60_i64, 70],
+        )?;
+        let global = aggregate_global_metric("gdp_activity_tiers", frame)?;
+        assert_eq!(global.column("total_edits")?.i64()?.get(0), Some(30));
+        assert_eq!(global.column("reverted_edits")?.i64()?.get(0), None);
         Ok(())
     }
 }

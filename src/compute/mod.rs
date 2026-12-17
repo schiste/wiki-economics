@@ -2330,6 +2330,7 @@ mod tests {
             Column::new("user_type_rank".into(), vec![0_i32; edits.len()]),
             Column::new("event_user_id".into(), user_ids.to_vec()),
             Column::new("edits".into(), edits.to_vec()),
+            Column::new("reverted_edits".into(), vec![0_u32; edits.len()]),
             Column::new(
                 "net_bytes".into(),
                 edits
@@ -2434,6 +2435,7 @@ mod tests {
             "user_type" => &["registered", "bot", "registered"],
             "event_user_id" => &[1_i64, 1, 2],
             "revision_id" => &[10_i64, 11, 12],
+            "is_reverted" => &[true, true, false],
             "revision_text_bytes_diff" => &[1_i64, 1, 1],
         )
         .expect("activity identity fixture should be valid");
@@ -2446,6 +2448,7 @@ mod tests {
             .collect()?;
         assert_eq!(bot.column("editors")?.u32()?.sum(), Some(1));
         assert_eq!(bot.column("total_edits")?.u32()?.sum(), Some(2));
+        assert_eq!(bot.column("reverted_edits")?.u32()?.sum(), Some(2));
         Ok(())
     }
 
@@ -2525,6 +2528,7 @@ mod tests {
             Column::new("event_user_id".into(), vec![1_i64, 1, 1, 2]),
             Column::new("page_namespace".into(), vec![0_i32, 1, 0, 0]),
             Column::new("revision_id".into(), vec![1_i64, 2, 3, 4]),
+            Column::new("is_reverted".into(), vec![false, true, false, true]),
             Column::new("revision_text_bytes_diff".into(), vec![1_i64; 4]),
         ];
         let base = DataFrame::new_infer_height(columns)?;
@@ -2553,6 +2557,7 @@ mod tests {
             ],
             "event_user_id" => &[1_i64, 1, 2, 1, 3, 1, 1],
             "revision_id" => &[10_i64, 11, 12, 13, 14, 15, 16],
+            "is_reverted" => &[true, false, false, true, false, false, true],
             "revision_text_bytes_diff" => &[5_i64, -2, 8, 3, -4, 10, 6],
         )
         .expect("activity streaming fixture should be valid");

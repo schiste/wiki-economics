@@ -212,10 +212,10 @@ const METRIC_SEMANTICS = {
     caveats: ["Net bytes can be negative.", "Unique editors are only additive at the published grain."],
   },
   gdp_activity_tiers: {
-    definition: "Monthly editor activity tiers and output by user type.",
-    methodology: "Editors are assigned to mutually exclusive activity tiers for each governed observation period.",
-    units: {editors: "editors", total_edits: "edits", net_bytes: "bytes", gross_bytes: "bytes"},
-    caveats: ["Tier counts should not be summed across overlapping periods."],
+    definition: "Month, quarter, and year editor activity tiers and output by user type.",
+    methodology: "Editors are assigned to mutually exclusive activity tiers for each governed observation period. Reverted-edit counts are null for retained historical rows that predate tier-level revert processing.",
+    units: {editors: "editors", total_edits: "edits", reverted_edits: "edits", net_bytes: "bytes", gross_bytes: "bytes"},
+    caveats: ["Tier counts should not be summed across overlapping periods.", "A null reverted_edits value means the historical bucket-level count is unavailable."],
   },
   gdp_user_type_share: {
     definition: "Monthly editing output and editor counts by user type.",

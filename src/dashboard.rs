@@ -660,7 +660,8 @@ fn gdp_artifacts_with_meta(frames: &Frames, meta: CommonMeta) -> Result<(Value, 
         }
     }
 
-    let mut tiers: BTreeMap<(String, i64, String), [f64; 4]> = BTreeMap::new();
+    let has_tier_reverts = frames.tiers.column("reverted_edits").is_ok();
+    let mut tiers: BTreeMap<(String, i64, String), ([f64; 4], Option<f64>)> = BTreeMap::new();
     for row in 0..frames.tiers.height() {
         if !selected_activity_tier_row(
             &frames.tiers,
@@ -677,12 +678,23 @@ fn gdp_artifacts_with_meta(frames: &Frames, meta: CommonMeta) -> Result<(Value, 
             integer(&frames.tiers, "tier_rank", row)?.context("tier rank is null")?,
             string(&frames.tiers, "activity_tier", row)?.context("activity tier is null")?,
         );
-        let entry = tiers.entry(key).or_default();
+        let entry = tiers
+            .entry(key)
+            .or_insert(([0.0; 4], has_tier_reverts.then_some(0.0)));
         for (index, column) in ["editors", "total_edits", "gross_bytes", "net_bytes"]
             .iter()
             .enumerate()
         {
-            entry[index] += float(&frames.tiers, column, row)?.unwrap_or_default();
+            entry.0[index] += float(&frames.tiers, column, row)?.unwrap_or_default();
+        }
+        if has_tier_reverts {
+            if let Some(value) = float(&frames.tiers, "reverted_edits", row)? {
+                if let Some(total) = entry.1.as_mut() {
+                    *total += value;
+                }
+            } else {
+                entry.1 = None;
+            }
         }
     }
 
@@ -728,7 +740,7 @@ fn gdp_artifacts_with_meta(frames: &Frames, meta: CommonMeta) -> Result<(Value, 
             "gross_bytes": number(values[1]),
             "net_bytes": number(values[2]),
         })).collect::<Vec<_>>(),
-        "tiers": tiers.into_iter().map(|((period, tier_rank, activity_tier), values)| json!({
+        "tiers": tiers.into_iter().map(|((period, tier_rank, activity_tier), (values, reverted_edits))| json!({
             "period": period,
             "activity_tier": activity_tier,
             "tier_rank": tier_rank,
@@ -738,6 +750,7 @@ fn gdp_artifacts_with_meta(frames: &Frames, meta: CommonMeta) -> Result<(Value, 
             "total_edits": number(values[1]),
             "gross_bytes": number(values[2]),
             "net_bytes": number(values[3]),
+            "reverted_edits": reverted_edits.map(number),
         })).collect::<Vec<_>>(),
         "typeShare": type_share.into_iter().map(|((period, user_type), edits)| json!({
             "period": period,

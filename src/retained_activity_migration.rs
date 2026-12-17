@@ -1,14 +1,36 @@
-//! Receipt-only compatibility steps for retention-authorized candidates.
+//! Receipt-backed activity-tier migration for retention-authorized candidates.
 
 use anyhow::{Context, Result, ensure};
+use polars::prelude::*;
 use sha2::{Digest, Sha256};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use crate::{artifact_receipt, fingerprint, metric_registry::MetricFamily, storage};
 
-const LEGACY_ACTIVITY_TIER_ALGORITHM: &str = "activity-tiers-v5-exclusive-period-user-type";
+const LEGACY_ACTIVITY_TIER_ALGORITHMS: [&str; 2] = [
+    "activity-tiers-v6-streamed-period-aggregation-exclusive-user-type",
+    "activity-tiers-v5-exclusive-period-user-type",
+];
 const ACTIVITY_TIER_MIGRATION_ID: &str =
-    "retained-activity-tiers-v5-to-v6-equivalent-output-receipt-v1";
+    "retained-activity-tiers-v6-to-v7-null-unknown-reverted-edits-v1";
+const ACTIVITY_TIER_OUTPUT_COLUMNS: [&str; 15] = [
+    "year_month",
+    "period",
+    "period_start",
+    "period_end",
+    "period_type",
+    "period_months",
+    "user_type",
+    "activity_tier",
+    "tier_rank",
+    "editors",
+    "total_edits",
+    "reverted_edits",
+    "net_bytes",
+    "gross_bytes",
+    "wiki",
+];
 const LEGACY_LIFECYCLE_ALGORITHM: &str =
     "editor-lifecycle-v3-explicit-identified-registered-editors";
 const LIFECYCLE_MIGRATION_ID: &str = "retained-lifecycle-v3-to-v4-period-months-v1";
@@ -148,13 +170,14 @@ pub(crate) fn activity_tier_migration_required(
     if current {
         return Ok(false);
     }
-    #[rustfmt::skip]
-    let legacy = fingerprint::retained_outputs_reusable(&source_receipt_path, family_spec(wiki, snapshot, MetricFamily::ActivityTiers, LEGACY_ACTIVITY_TIER_ALGORITHM), &outputs)?;
-    ensure!(
-        legacy,
-        "retained candidate {wiki} has an outdated or invalid activity_tiers family"
-    );
-    Ok(true)
+    for algorithm in LEGACY_ACTIVITY_TIER_ALGORITHMS {
+        #[rustfmt::skip]
+        let legacy = fingerprint::retained_outputs_reusable(&source_receipt_path, family_spec(wiki, snapshot, MetricFamily::ActivityTiers, algorithm), &outputs)?;
+        if legacy {
+            return Ok(true);
+        }
+    }
+    anyhow::bail!("retained candidate {wiki} has an outdated or invalid activity_tiers family")
 }
 
 pub(crate) fn stage_activity_tier_receipts(
@@ -164,8 +187,18 @@ pub(crate) fn stage_activity_tier_receipts(
     source_candidate_dir: &Path,
     staged_candidate_dir: &Path,
 ) -> Result<()> {
+    let first_source = source_candidate_dir
+        .join(wiki)
+        .join("gdp_activity_tiers.parquet");
+    let source_algorithm = artifact_receipt::read(&first_source)?
+        .receipt
+        .algorithm_version;
+    ensure!(
+        LEGACY_ACTIVITY_TIER_ALGORITHMS.contains(&source_algorithm.as_str()),
+        "retained candidate {wiki} activity-tier source has an unsupported algorithm"
+    );
     #[rustfmt::skip]
-    let (inputs, migration_fingerprint) = migration_inputs(wiki, snapshot, source_run_id, source_candidate_dir, MetricFamily::ActivityTiers, LEGACY_ACTIVITY_TIER_ALGORITHM, ACTIVITY_TIER_MIGRATION_ID)?;
+    let (inputs, migration_fingerprint) = migration_inputs(wiki, snapshot, source_run_id, source_candidate_dir, MetricFamily::ActivityTiers, &source_algorithm, ACTIVITY_TIER_MIGRATION_ID)?;
     for metric in MetricFamily::ActivityTiers.metrics() {
         let source_path = source_candidate_dir
             .join(wiki)
@@ -180,6 +213,21 @@ pub(crate) fn stage_activity_tier_receipts(
                 && staged_sha256 == source_document.receipt.artifact_sha256,
             "retained candidate {wiki} {metric} staging copy differs from its authenticated source"
         );
+        let mut frame = ParquetReader::new(File::open(&staged_path)?).finish()?;
+        if frame.column("reverted_edits").is_err() {
+            let height = frame.height();
+            frame.with_column(Column::new(
+                "reverted_edits".into(),
+                vec![None::<u32>; height],
+            ))?;
+        } else {
+            ensure!(
+                frame.column("reverted_edits")?.u32()?.null_count() == frame.height(),
+                "retained candidate {wiki} {metric} has unexpected precomputed reverted edits"
+            );
+        }
+        frame = frame.select(ACTIVITY_TIER_OUTPUT_COLUMNS)?;
+        crate::compute::write_output(&mut frame, wiki, metric, staged_candidate_dir)?;
         #[rustfmt::skip]
         artifact_receipt::scan_and_write(&staged_path, &source_document.receipt.identity, crate::compute::activity::ALGORITHM_VERSION, &migration_fingerprint)?;
     }
@@ -188,7 +236,7 @@ pub(crate) fn stage_activity_tier_receipts(
     #[rustfmt::skip]
     let current = fingerprint::retained_outputs_reusable(&family_receipt_path(staged_candidate_dir, wiki, MetricFamily::ActivityTiers), family_spec(wiki, snapshot, MetricFamily::ActivityTiers, crate::compute::activity::ALGORITHM_VERSION), &family_outputs(staged_candidate_dir, wiki, MetricFamily::ActivityTiers))?;
     #[rustfmt::skip]
-    ensure!(current, "retained activity-tier migration for {wiki} did not produce a current v6 receipt");
+    ensure!(current, "retained activity-tier migration for {wiki} did not produce a current v7 receipt");
     Ok(())
 }
 
@@ -231,14 +279,24 @@ pub(crate) fn validate_activity_tier_migration(
     source_candidate_dir: &Path,
     target_candidate_dir: &Path,
 ) -> Result<()> {
+    let first_source = source_candidate_dir
+        .join(wiki)
+        .join("gdp_activity_tiers.parquet");
+    let source_algorithm = artifact_receipt::read(&first_source)?
+        .receipt
+        .algorithm_version;
+    ensure!(
+        LEGACY_ACTIVITY_TIER_ALGORITHMS.contains(&source_algorithm.as_str()),
+        "retained candidate {wiki} activity-tier source has an unsupported algorithm"
+    );
     #[rustfmt::skip]
-    let (expected_inputs, _) = migration_inputs(wiki, snapshot, source_run_id, source_candidate_dir, MetricFamily::ActivityTiers, LEGACY_ACTIVITY_TIER_ALGORITHM, ACTIVITY_TIER_MIGRATION_ID)?;
+    let (expected_inputs, _) = migration_inputs(wiki, snapshot, source_run_id, source_candidate_dir, MetricFamily::ActivityTiers, &source_algorithm, ACTIVITY_TIER_MIGRATION_ID)?;
     let target_receipt_path =
         family_receipt_path(target_candidate_dir, wiki, MetricFamily::ActivityTiers);
     #[rustfmt::skip]
     let target_reusable = fingerprint::retained_outputs_reusable(&target_receipt_path, family_spec(wiki, snapshot, MetricFamily::ActivityTiers, crate::compute::activity::ALGORITHM_VERSION), &family_outputs(target_candidate_dir, wiki, MetricFamily::ActivityTiers))?;
     #[rustfmt::skip]
-    ensure!(target_reusable, "retained candidate {wiki} activity-tier v6 receipt is invalid");
+    ensure!(target_reusable, "retained candidate {wiki} activity-tier v7 receipt is invalid");
     let target_stage_receipt = fingerprint::read_receipt(&target_receipt_path)?;
     ensure!(
         target_stage_receipt.inputs.len() == expected_inputs.len(),
@@ -267,12 +325,9 @@ pub(crate) fn validate_activity_tier_migration(
         let source = source_document.receipt;
         let target = target_document.receipt;
         ensure!(
-            source.algorithm_version == LEGACY_ACTIVITY_TIER_ALGORITHM
+            LEGACY_ACTIVITY_TIER_ALGORITHMS.contains(&source.algorithm_version.as_str())
                 && target.algorithm_version == crate::compute::activity::ALGORITHM_VERSION
                 && source.identity == target.identity
-                && source.artifact_sha256 == target.artifact_sha256
-                && source.bytes == target.bytes
-                && source.parquet_schema == target.parquet_schema
                 && source.rows == target.rows
                 && source.minimum_date == target.minimum_date
                 && source.maximum_date == target.maximum_date
@@ -281,6 +336,42 @@ pub(crate) fn validate_activity_tier_migration(
                 && source.maximum_wiki == target.maximum_wiki
                 && source.ordering_contract == target.ordering_contract,
             "retained candidate {wiki} {metric} changed during activity-tier receipt migration"
+        );
+        let source_frame = ParquetReader::new(File::open(&source_path)?).finish()?;
+        let target_frame = ParquetReader::new(File::open(&target_path)?).finish()?;
+        ensure!(
+            target_frame.height() == source_frame.height()
+                && target_frame.column("reverted_edits")?.u32()?.null_count()
+                    == target_frame.height(),
+            "retained candidate {wiki} {metric} migration must mark historical reverted edits unknown"
+        );
+        let source_names = source_frame
+            .get_column_names()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        let target_names = target_frame
+            .get_column_names()
+            .iter()
+            .filter(|name| name.as_str() != "reverted_edits")
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        ensure!(
+            source_names == target_names
+                && target_frame.column("reverted_edits")?.dtype() == &DataType::UInt32,
+            "retained candidate {wiki} {metric} migration changed the activity-tier schema unexpectedly"
+        );
+        let source_columns = source_frame.columns().to_vec();
+        let target_columns = target_frame
+            .columns()
+            .iter()
+            .filter(|column| column.name().as_str() != "reverted_edits")
+            .cloned()
+            .collect::<Vec<_>>();
+        ensure!(
+            DataFrame::new_infer_height(source_columns)?
+                .equals_missing(&DataFrame::new_infer_height(target_columns)?),
+            "retained candidate {wiki} {metric} migration changed existing activity-tier values"
         );
     }
     Ok(())
@@ -324,8 +415,83 @@ impl Drop for TemporaryCandidateDirectory {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::test_support::TestDir;
+
+    #[test]
+    fn retained_v6_activity_tiers_migrate_with_unknown_revert_counts() -> Result<()> {
+        let root = TestDir::new()?;
+        let source = root.path().join("source");
+        let staged = root.path().join("staged");
+        for candidate in [&source, &staged] {
+            std::fs::create_dir_all(candidate.join("nlwiki"))?;
+            std::fs::create_dir_all(
+                candidate
+                    .join("_stages")
+                    .join("compute")
+                    .join("activity_tiers"),
+            )?;
+        }
+
+        let source_path = source.join("nlwiki/gdp_activity_tiers.parquet");
+        let mut frame = df!(
+            "year_month" => &["2025-01"],
+            "period" => &["2025"],
+            "period_start" => &["2025-01"],
+            "period_end" => &["2025-12"],
+            "period_type" => &["year"],
+            "period_months" => &[12_u32],
+            "user_type" => &["registered"],
+            "activity_tier" => &["1-12 edits"],
+            "tier_rank" => &[0_u32],
+            "editors" => &[1_u32],
+            "total_edits" => &[5_u32],
+            "net_bytes" => &[12_i64],
+            "gross_bytes" => &[14_i64],
+            "wiki" => &["nlwiki"],
+        )?;
+        ParquetWriter::new(File::create(&source_path)?).finish(&mut frame)?;
+        artifact_receipt::scan_and_write(
+            &source_path,
+            "output/nlwiki/gdp_activity_tiers.parquet",
+            LEGACY_ACTIVITY_TIER_ALGORITHMS[0],
+            "retained-activity-tier-source",
+        )?;
+        fingerprint::record(
+            &family_receipt_path(&source, "nlwiki", MetricFamily::ActivityTiers),
+            family_spec(
+                "nlwiki",
+                "2025-12",
+                MetricFamily::ActivityTiers,
+                LEGACY_ACTIVITY_TIER_ALGORITHMS[0],
+            ),
+            &[],
+            &family_outputs(&source, "nlwiki", MetricFamily::ActivityTiers),
+        )?;
+        let staged_path = staged.join("nlwiki/gdp_activity_tiers.parquet");
+        std::fs::copy(&source_path, &staged_path)?;
+        std::fs::copy(
+            artifact_receipt::sidecar_path(&source_path)?,
+            artifact_receipt::sidecar_path(&staged_path)?,
+        )?;
+
+        assert!(activity_tier_migration_required(
+            "nlwiki", "2025-12", &source
+        )?);
+        stage_activity_tier_receipts("nlwiki", "2025-12", "source-run", &source, &staged)?;
+        validate_activity_tier_migration("nlwiki", "2025-12", "source-run", &source, &staged)?;
+
+        let migrated = ParquetReader::new(File::open(staged_path)?).finish()?;
+        assert_eq!(migrated.column("total_edits")?.u32()?.get(0), Some(5));
+        assert_eq!(migrated.column("reverted_edits")?.u32()?.get(0), None);
+        Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod temporary_candidate_directory_tests {
     use super::*;
     use crate::test_support::TestDir;
     use std::fs;

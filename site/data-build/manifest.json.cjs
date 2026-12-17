@@ -231,7 +231,7 @@ function browserDataSummary(outputDir) {
     const globalSource = entry?.scope === "global"
       && entry?.wiki === "all"
       && /^\d{4}$/.test(entry?.shard || "")
-      && entry?.aggregation_version === "global-browser-aggregate-v3-null-zero-denominator-ratios"
+      && entry?.aggregation_version === "global-browser-aggregate-v4-null-unknown-tier-reverts"
       && entry.file === `browser-data/${entry.metric}/all-${entry.shard}.parquet`;
     if (!/^[a-z0-9_]+$/.test(entry?.metric || "")
         || (!wikiSource && !globalSource)
