@@ -964,6 +964,39 @@ fn validate_metric_invariants(frame: &DataFrame, metric: MetricId, row_offset: u
                     }
                 }
             }
+            MetricId::LaborCohortActivity => {
+                if has("activity_tier") && has("tier_rank") && has("editors") {
+                    let tier = frame
+                        .column("activity_tier")?
+                        .str()?
+                        .get(row)
+                        .context("activity_tier is null")?;
+                    let rank = require("tier_rank", row)?.context("tier_rank is null")?;
+                    let editors = require("editors", row)?.context("editors is null")?;
+                    if editors <= 0.0 {
+                        fail("editors must be positive".to_string())?;
+                    }
+                    if rank.fract() != 0.0 {
+                        return fail(format!("tier_rank={rank} is outside 0..=5"));
+                    }
+                    let expected_tier = match rank as i64 {
+                        0 => "0 edits",
+                        1 => "1-12 edits",
+                        2 => "13-59 edits",
+                        3 => "60-299 edits",
+                        4 => "300-1199 edits",
+                        5 => "1200+ edits",
+                        _ => {
+                            return fail(format!("tier_rank={rank} is outside 0..=5"));
+                        }
+                    };
+                    if tier != expected_tier {
+                        fail(format!(
+                            "tier_rank={rank} disagrees with activity_tier={tier:?}"
+                        ))?;
+                    }
+                }
+            }
             MetricId::PageWeeklyEdits => {
                 if has("edits") && has("previous_week_edits") && has("wow_change") {
                     let edits = require("edits", row)?.context("edits is null")?;
@@ -988,7 +1021,9 @@ fn validate_metric_invariants(frame: &DataFrame, metric: MetricId, row_offset: u
                                 "wow_rate must be null when previous_week_edits is zero"
                                     .to_string(),
                             )?; } } } }
-            MetricId::GdpActivityTiers | MetricId::GdpUserTypeShare | MetricId::LaborMonthly => {}
+            MetricId::GdpActivityTiers
+            | MetricId::GdpUserTypeShare
+            | MetricId::LaborMonthly => {}
         }
     }
     Ok(())
@@ -2047,6 +2082,17 @@ mod tests {
         validate_metric_invariants(&funnel, MetricId::BusinessFunnel, 0)?;
         let cohorts = df!("survived_editors" => &[5_i64], "initial_editors" => &[10_i64])?;
         validate_metric_invariants(&cohorts, MetricId::LaborCohorts, 0)?;
+        for (tier, rank) in [
+            ("0 edits", 0_u32),
+            ("1-12 edits", 1),
+            ("13-59 edits", 2),
+            ("60-299 edits", 3),
+            ("300-1199 edits", 4),
+            ("1200+ edits", 5),
+        ] {
+            let frame = df!("activity_tier" => &[tier], "tier_rank" => &[rank], "editors" => &[1_u32])?;
+            validate_metric_invariants(&frame, MetricId::LaborCohortActivity, 0)?;
+        }
         let weekly = df!("edits" => &[10_i64], "previous_week_edits" => &[5_i64], "wow_change" => &[5_i64], "wow_rate" => &[1.0_f64])?;
         validate_metric_invariants(&weekly, MetricId::PageWeeklyEdits, 0)?;
         let noop = df!("label" => &["one"])?;
@@ -2180,6 +2226,26 @@ mod tests {
             df!("survived_editors" => &[11_i64], "initial_editors" => &[10_i64])?,
             MetricId::LaborCohorts,
             "exceeds initial_editors",
+        );
+        invariant_error(
+            df!("activity_tier" => &["1200+ edits"], "tier_rank" => &[4_u32], "editors" => &[1_u32])?,
+            MetricId::LaborCohortActivity,
+            "disagrees with activity_tier",
+        );
+        invariant_error(
+            df!("activity_tier" => &["0 edits"], "tier_rank" => &[0_u32], "editors" => &[0_u32])?,
+            MetricId::LaborCohortActivity,
+            "editors must be positive",
+        );
+        invariant_error(
+            df!("activity_tier" => &["1200+ edits"], "tier_rank" => &[6_u32], "editors" => &[1_u32])?,
+            MetricId::LaborCohortActivity,
+            "outside 0..=5",
+        );
+        invariant_error(
+            df!("activity_tier" => &["60-299 edits"], "tier_rank" => &[3.5_f64], "editors" => &[1_u32])?,
+            MetricId::LaborCohortActivity,
+            "outside 0..=5",
         );
         invariant_error(
             df!("edits" => &[10_i64], "previous_week_edits" => &[5_i64], "wow_change" => &[4_i64])?,

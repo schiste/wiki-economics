@@ -1009,7 +1009,7 @@ if pipeline_stage_enabled; then
       done
       ;;
     lifecycle)
-      required_metrics=(business_funnel.parquet labor_churn.parquet labor_cohorts.parquet)
+      required_metrics=(business_funnel.parquet labor_churn.parquet labor_cohorts.parquet labor_cohort_activity.parquet)
       for wiki in "${wikis[@]}"; do
         for required in "${required_metrics[@]}"; do
           if [ ! -f "$WIKI_ECON_OUTPUT_DIR/$wiki/$required" ]; then
@@ -1053,7 +1053,7 @@ if pipeline_stage_enabled; then
       done
       ;;
     publish)
-      required_metrics=(manifest.json defaults_business.json defaults_gdp.json defaults_inequality.json defaults_labor.json defaults_patrol.json defaults_edit_variation.json business_funnel.parquet gdp.parquet gdp_activity_tiers.parquet gdp_user_type_share.parquet inequality.parquet labor_churn.parquet labor_cohorts.parquet labor_monthly.parquet patrol.parquet)
+      required_metrics=(manifest.json defaults_business.json defaults_gdp.json defaults_inequality.json defaults_labor.json defaults_patrol.json defaults_edit_variation.json business_funnel.parquet gdp.parquet gdp_activity_tiers.parquet gdp_user_type_share.parquet inequality.parquet labor_churn.parquet labor_cohorts.parquet labor_cohort_activity.parquet labor_monthly.parquet patrol.parquet)
       for required in "${required_metrics[@]}"; do
         if [ ! -f "$WIKI_ECON_OUTPUT_DIR/$required" ]; then
           REFRESH_FAILURE_STAGE=artifact_check
@@ -1065,7 +1065,7 @@ if pipeline_stage_enabled; then
           exit 1
         fi
       done
-      for page in business.html gdp.html inequality.html labor.html patrol.html edit-variation.html; do
+      for page in business.html gdp.html inequality.html labor.html cohorts.html patrol.html edit-variation.html; do
         if [ ! -f "$WIKI_ECON_SITE_DIST_DIR/$page" ]; then
           REFRESH_FAILURE_STAGE=artifact_check
           REFRESH_FAILURE_ERROR="published site page is missing: $page"
@@ -1094,6 +1094,7 @@ else
     inequality.parquet \
     labor_churn.parquet \
     labor_cohorts.parquet \
+    labor_cohort_activity.parquet \
     labor_monthly.parquet \
     patrol.parquet
   do
@@ -1108,7 +1109,7 @@ else
     fi
   done
 
-  for page in business.html gdp.html inequality.html labor.html patrol.html edit-variation.html; do
+  for page in business.html gdp.html inequality.html labor.html cohorts.html patrol.html edit-variation.html; do
     if [ ! -f "$WIKI_ECON_SITE_DIST_DIR/$page" ]; then
       REFRESH_FAILURE_STAGE=artifact_check
       REFRESH_FAILURE_ERROR="published site page is missing: $page"

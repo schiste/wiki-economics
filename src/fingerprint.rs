@@ -1156,6 +1156,7 @@ mod tests {
             let date = match date_column {
                 "week_start" => "2026-01-05",
                 "cohort_year" | "year" => "2026",
+                "activity_year" => "2026",
                 _ => "2026-01",
             };
             let mut frame = DataFrame::new_infer_height(vec![

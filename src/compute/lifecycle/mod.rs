@@ -1,8 +1,7 @@
 //! Stateful editor lifecycle accumulators, checkpoints, and output assembly.
 
 /// Semantic version for stateful editor lifecycle metrics.
-pub(crate) const ALGORITHM_VERSION: &str =
-    "editor-lifecycle-v4-explicit-identified-registered-editors-external-merge";
+pub(crate) const ALGORITHM_VERSION: &str = "editor-lifecycle-v5-current-year-cohort-activity";
 
 use super::{add_wiki_column, collect_streaming, concat_frames, write_output};
 use crate::{metric_registry::MetricFamily, storage};
@@ -54,6 +53,34 @@ pub(crate) fn period_months_for_type(period_type: &str) -> u32 {
         "year" => 12,
         _ => 0,
     }
+}
+
+fn observe_cohort_span(
+    spans: &mut HashMap<i64, (i32, i32, u32)>,
+    user_id: i64,
+    year: i32,
+    edits: u32,
+) -> Result<()> {
+    use std::collections::hash_map::Entry;
+
+    match spans.entry(user_id) {
+        Entry::Occupied(mut entry) => {
+            let (first_year, last_year, last_year_edits) = entry.get_mut();
+            *first_year = (*first_year).min(year);
+            if year > *last_year {
+                *last_year = year;
+                *last_year_edits = edits;
+            } else if year == *last_year {
+                *last_year_edits = last_year_edits
+                    .checked_add(edits)
+                    .ok_or_else(|| anyhow::anyhow!("lifecycle annual edit count overflow"))?;
+            }
+        }
+        Entry::Vacant(entry) => {
+            entry.insert((year, year, edits));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -152,7 +179,8 @@ impl ChurnAccumulator {
 #[derive(Clone)]
 pub(super) struct RegisteredState {
     pub(super) funnel_stats: HashMap<i64, (i32, u32)>,
-    pub(super) cohort_spans: HashMap<i64, (i32, i32)>,
+    pub(super) cohort_spans: HashMap<i64, (i32, i32, u32)>,
+    latest_observed_year: Option<i32>,
     pub(super) churn_month: ChurnAccumulator,
     pub(super) churn_quarter: ChurnAccumulator,
     pub(super) churn_year: ChurnAccumulator,
@@ -163,6 +191,7 @@ impl RegisteredState {
         Self {
             funnel_stats: HashMap::new(),
             cohort_spans: HashMap::new(),
+            latest_observed_year: None,
             churn_month: ChurnAccumulator::new("month"),
             churn_quarter: ChurnAccumulator::new("quarter"),
             churn_year: ChurnAccumulator::new("year"),
@@ -185,6 +214,10 @@ impl RegisteredState {
         year: i32,
         year_month_key: i32,
     ) -> Result<()> {
+        self.latest_observed_year = Some(
+            self.latest_observed_year
+                .map_or(year, |latest| latest.max(year)),
+        );
         let partial = registered_editor_totals_lazy(base)?;
         let user_ids = partial.column("event_user_id")?.i64()?;
         let total_edits = partial.column("total_edits")?.u32()?;
@@ -207,17 +240,7 @@ impl RegisteredState {
                 })
                 .or_insert((cohort_year, user_total_edits));
 
-            self.cohort_spans
-                .entry(user_id)
-                .and_modify(|(first_year, last_year)| {
-                    if year < *first_year {
-                        *first_year = year;
-                    }
-                    if year > *last_year {
-                        *last_year = year;
-                    }
-                })
-                .or_insert((year, year));
+            observe_cohort_span(&mut self.cohort_spans, user_id, year, user_total_edits)?;
 
             self.churn_month.observe(user_id, year_month_key);
             self.churn_quarter
@@ -229,6 +252,12 @@ impl RegisteredState {
     }
 
     pub(super) fn observe_history(&mut self, base: &DataFrame) -> Result<()> {
+        if let Some(year) = base.column("year")?.i32()?.max() {
+            self.latest_observed_year = Some(
+                self.latest_observed_year
+                    .map_or(year, |latest| latest.max(year)),
+            );
+        }
         let registered = base
             .clone()
             .lazy()
@@ -251,13 +280,7 @@ impl RegisteredState {
                     *edits += 1;
                 })
                 .or_insert((year, 1));
-            self.cohort_spans
-                .entry(user_id)
-                .and_modify(|(first_year, last_year)| {
-                    *first_year = (*first_year).min(year);
-                    *last_year = (*last_year).max(year);
-                })
-                .or_insert((year, year));
+            observe_cohort_span(&mut self.cohort_spans, user_id, year, 1)?;
             self.churn_month.observe(user_id, year_month_key);
             self.churn_quarter
                 .observe(user_id, normalize_period_key(year_month_key, "quarter")?);
@@ -282,7 +305,8 @@ pub(super) struct LifecycleCheckpoint {
     pub(super) through_month: String,
     input_month_digest_prefix: String,
     funnel_stats: BTreeMap<i64, (i32, u32)>,
-    cohort_spans: BTreeMap<i64, (i32, i32)>,
+    cohort_spans: BTreeMap<i64, (i32, i32, u32)>,
+    latest_observed_year: Option<i32>,
     churn_month: ChurnCheckpoint,
     churn_quarter: ChurnCheckpoint,
     churn_year: ChurnCheckpoint,
@@ -299,7 +323,7 @@ impl LifecycleCheckpoint {
                 .collect(),
         };
         Self {
-            schema_version: 1,
+            schema_version: 2,
             algorithm_version: ALGORITHM_VERSION.to_string(),
             through_month: through_month.to_string(),
             input_month_digest_prefix: prefix.to_string(),
@@ -313,6 +337,7 @@ impl LifecycleCheckpoint {
                 .iter()
                 .map(|(user, span)| (*user, *span))
                 .collect(),
+            latest_observed_year: state.latest_observed_year,
             churn_month: churn(&state.churn_month),
             churn_quarter: churn(&state.churn_quarter),
             churn_year: churn(&state.churn_year),
@@ -321,7 +346,7 @@ impl LifecycleCheckpoint {
 
     pub(super) fn validate(&self, through_month: &str, prefix: &str) -> Result<()> {
         anyhow::ensure!(
-            self.schema_version == 1
+            self.schema_version == 2
                 && self.algorithm_version == ALGORITHM_VERSION
                 && self.through_month == through_month
                 && self.input_month_digest_prefix == prefix,
@@ -340,6 +365,7 @@ impl LifecycleCheckpoint {
         RegisteredState {
             funnel_stats: self.funnel_stats.into_iter().collect(),
             cohort_spans: self.cohort_spans.into_iter().collect(),
+            latest_observed_year: self.latest_observed_year,
             churn_month: churn("month", self.churn_month),
             churn_quarter: churn("quarter", self.churn_quarter),
             churn_year: churn("year", self.churn_year),
@@ -493,6 +519,73 @@ fn build_cohort_output(editor_spans: &DataFrame, all_years: &[i32]) -> Result<Da
     .map_err(Into::into)
 }
 
+pub(super) fn cohort_activity_rank(edits: u32) -> u32 {
+    if edits == 0 {
+        0
+    } else if edits <= 12 {
+        1
+    } else if edits < 60 {
+        2
+    } else if edits < 300 {
+        3
+    } else if edits < 1_200 {
+        4
+    } else {
+        5
+    }
+}
+
+fn build_cohort_activity_output(
+    spans: &HashMap<i64, (i32, i32, u32)>,
+    latest_observed_year: Option<i32>,
+) -> Result<DataFrame> {
+    let activity_year = latest_observed_year;
+    let annual_labels = super::activity::activity_tier_labels(12);
+    let mut grouped: BTreeMap<(i32, u32), u32> = BTreeMap::new();
+    for (cohort_year, last_year, last_year_edits) in spans.values() {
+        let tier_rank = if Some(*last_year) == activity_year {
+            cohort_activity_rank(*last_year_edits)
+        } else {
+            0
+        };
+        let editors = grouped.entry((*cohort_year, tier_rank)).or_insert(0);
+        *editors = editors
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("lifecycle cohort activity count overflow"))?;
+    }
+
+    let cohort_years = grouped
+        .keys()
+        .map(|(cohort_year, _)| cohort_year.to_string())
+        .collect::<Vec<_>>();
+    let activity_years = vec![
+        activity_year
+            .map(|year| year.to_string())
+            .unwrap_or_default();
+        grouped.len()
+    ];
+    let activity_tiers = grouped
+        .keys()
+        .map(|(_, rank)| {
+            if *rank == 0 {
+                "0 edits".to_string()
+            } else {
+                annual_labels[(*rank - 1) as usize].clone()
+            }
+        })
+        .collect::<Vec<_>>();
+    let tier_ranks = grouped.keys().map(|(_, rank)| *rank).collect::<Vec<_>>();
+    let editors = grouped.values().copied().collect::<Vec<_>>();
+    DataFrame::new_infer_height(vec![
+        Column::new("cohort_year".into(), cohort_years),
+        Column::new("activity_year".into(), activity_years),
+        Column::new("activity_tier".into(), activity_tiers),
+        Column::new("tier_rank".into(), tier_ranks),
+        Column::new("editors".into(), editors),
+    ])
+    .map_err(Into::into)
+}
+
 pub(super) fn finalize_funnel(
     stats: HashMap<i64, (i32, u32)>,
     wiki: &str,
@@ -544,11 +637,15 @@ pub(super) fn finalize_funnel(
 }
 
 pub(super) fn finalize_labor_cohorts(
-    spans: HashMap<i64, (i32, i32)>,
+    spans: HashMap<i64, (i32, i32, u32)>,
+    latest_observed_year: Option<i32>,
     wiki: &str,
     output_dir: &Path,
 ) -> Result<()> {
-    let mut rows: Vec<(i32, i32)> = spans.into_values().collect();
+    let mut rows: Vec<(i32, i32)> = spans
+        .values()
+        .map(|(first_year, last_year, _)| (*first_year, *last_year))
+        .collect();
     rows.sort();
     let all_years: Vec<i32> = rows
         .iter()
@@ -571,7 +668,16 @@ pub(super) fn finalize_labor_cohorts(
     let editor_spans = DataFrame::new_infer_height(editor_span_columns)?;
     let mut cohort_out = build_cohort_output(&editor_spans, &all_years)?;
     add_wiki_column(&mut cohort_out, wiki)?;
-    write_output(&mut cohort_out, wiki, "labor_cohorts", output_dir)
+    write_output(&mut cohort_out, wiki, "labor_cohorts", output_dir)?;
+
+    let mut cohort_activity = build_cohort_activity_output(&spans, latest_observed_year)?;
+    add_wiki_column(&mut cohort_activity, wiki)?;
+    write_output(
+        &mut cohort_activity,
+        wiki,
+        "labor_cohort_activity",
+        output_dir,
+    )
 }
 
 pub(super) fn write_lifecycle_outputs(
@@ -580,7 +686,12 @@ pub(super) fn write_lifecycle_outputs(
     state: RegisteredState,
 ) -> Result<()> {
     finalize_funnel(state.funnel_stats, wiki, output_dir)?;
-    finalize_labor_cohorts(state.cohort_spans, wiki, output_dir)?;
+    finalize_labor_cohorts(
+        state.cohort_spans,
+        state.latest_observed_year,
+        wiki,
+        output_dir,
+    )?;
     let churn_frames = vec![
         state.churn_month.finish()?,
         state.churn_quarter.finish()?,
@@ -669,7 +780,10 @@ mod external {
             }
         }
 
-        let mut aggregate = ExternalLifecycleAggregate::default();
+        let mut aggregate = ExternalLifecycleAggregate {
+            latest_observed_year: partitions.iter().map(|partition| partition.year).max(),
+            ..ExternalLifecycleAggregate::default()
+        };
         if !run_paths.is_empty() {
             let mut cursors = run_paths
                 .iter()
@@ -870,6 +984,8 @@ mod external {
         funnel: BTreeMap<i32, (u32, u32, u32, u32)>,
         initial_sizes: BTreeMap<i32, u32>,
         ended_by: HashMap<(i32, i32), u32>,
+        activity_by_year: BTreeMap<(i32, i32, u32), u32>,
+        latest_observed_year: Option<i32>,
         month: ExternalPeriodAggregate,
         quarter: ExternalPeriodAggregate,
         year: ExternalPeriodAggregate,
@@ -882,6 +998,7 @@ mod external {
         cohort_year: i32,
         first_year: i32,
         last_year: i32,
+        last_year_edits: u64,
         first_month: i32,
         last_month: i32,
         first_quarter: i32,
@@ -901,6 +1018,7 @@ mod external {
                 cohort_year: i32::MAX,
                 first_year: i32::MAX,
                 last_year: i32::MIN,
+                last_year_edits: 0,
                 first_month: i32::MAX,
                 last_month: i32::MIN,
                 first_quarter: i32::MAX,
@@ -935,7 +1053,16 @@ mod external {
                 .context("lifecycle edit count overflow")?;
             self.cohort_year = self.cohort_year.min(row.cohort_year);
             self.first_year = self.first_year.min(row.year);
-            self.last_year = self.last_year.max(row.year);
+            if row.year > self.last_year {
+                self.last_year = row.year;
+                self.last_year_edits = 0;
+            }
+            if row.year == self.last_year {
+                self.last_year_edits = self
+                    .last_year_edits
+                    .checked_add(u64::from(row.total_edits))
+                    .context("lifecycle annual edit count overflow")?;
+            }
             self.first_month = self.first_month.min(row.year_month_key);
             self.last_month = self.last_month.max(row.year_month_key);
             let quarter = normalize_period_key(row.year_month_key, "quarter")?;
@@ -973,6 +1100,10 @@ mod external {
             "lifecycle edit count exceeds metric schema capacity"
         );
         let total_edits = user.total_edits as u32;
+        anyhow::ensure!(
+            user.last_year_edits <= u64::from(u32::MAX),
+            "lifecycle annual edit count exceeds metric schema capacity"
+        );
         let entry = aggregate
             .funnel
             .entry(user.cohort_year)
@@ -1000,6 +1131,14 @@ mod external {
                 .context("lifecycle cohort overflow")?;
         }
         add_count(&mut aggregate.initial_sizes, user.cohort_year, 1)?;
+        let activity_rank = cohort_activity_rank(user.last_year_edits as u32);
+        let activity_count = aggregate
+            .activity_by_year
+            .entry((user.cohort_year, user.last_year, activity_rank))
+            .or_insert(0);
+        *activity_count = activity_count
+            .checked_add(1)
+            .context("lifecycle cohort activity count overflow")?;
         let ended = aggregate
             .ended_by
             .entry((user.cohort_year, user.last_year))
@@ -1090,6 +1229,56 @@ mod external {
         .map_err(Into::into)
     }
 
+    fn external_cohort_activity_frame(
+        activity_by_year: &BTreeMap<(i32, i32, u32), u32>,
+        latest_observed_year: Option<i32>,
+    ) -> Result<DataFrame> {
+        let activity_year = latest_observed_year;
+        let mut grouped: BTreeMap<(i32, u32), u32> = BTreeMap::new();
+        for (&(cohort_year, last_year, observed_rank), &editors) in activity_by_year {
+            let tier_rank = if Some(last_year) == activity_year {
+                observed_rank
+            } else {
+                0
+            };
+            let count = grouped.entry((cohort_year, tier_rank)).or_insert(0);
+            *count = count
+                .checked_add(editors)
+                .context("lifecycle cohort activity count overflow")?;
+        }
+        let annual_labels = super::super::activity::activity_tier_labels(12);
+        let cohort_years = grouped
+            .keys()
+            .map(|(cohort_year, _)| cohort_year.to_string())
+            .collect::<Vec<_>>();
+        let activity_years = vec![
+            activity_year
+                .map(|year| year.to_string())
+                .unwrap_or_default();
+            grouped.len()
+        ];
+        let activity_tiers = grouped
+            .keys()
+            .map(|(_, rank)| {
+                if *rank == 0 {
+                    "0 edits".to_string()
+                } else {
+                    annual_labels[(*rank - 1) as usize].clone()
+                }
+            })
+            .collect::<Vec<_>>();
+        let tier_ranks = grouped.keys().map(|(_, rank)| *rank).collect::<Vec<_>>();
+        let editors = grouped.values().copied().collect::<Vec<_>>();
+        DataFrame::new_infer_height(vec![
+            Column::new("cohort_year".into(), cohort_years),
+            Column::new("activity_year".into(), activity_years),
+            Column::new("activity_tier".into(), activity_tiers),
+            Column::new("tier_rank".into(), tier_ranks),
+            Column::new("editors".into(), editors),
+        ])
+        .map_err(Into::into)
+    }
+
     fn external_churn_frame(
         period_type: &'static str,
         aggregate: &ExternalPeriodAggregate,
@@ -1155,6 +1344,18 @@ mod external {
         )?;
         add_wiki_column(&mut cohorts, wiki)?;
         write_output(&mut cohorts, wiki, "labor_cohorts", output_dir)?;
+
+        let mut cohort_activity = external_cohort_activity_frame(
+            &aggregate.activity_by_year,
+            aggregate.latest_observed_year,
+        )?;
+        add_wiki_column(&mut cohort_activity, wiki)?;
+        write_output(
+            &mut cohort_activity,
+            wiki,
+            "labor_cohort_activity",
+            output_dir,
+        )?;
 
         let mut churn = concat_frames(vec![
             external_churn_frame("month", &aggregate.month)?,
@@ -1312,6 +1513,32 @@ mod tests {
             ParquetReader::new(File::open(root.join(wiki).join("labor_cohorts.parquet"))?)
                 .finish()?;
         assert!(cohorts.height() >= 3);
+        let activity = ParquetReader::new(File::open(
+            root.join(wiki).join("labor_cohort_activity.parquet"),
+        )?)
+        .finish()?;
+        assert_eq!(
+            activity.column("activity_year")?.str()?.get(0),
+            Some("2025")
+        );
+        assert_eq!(
+            activity
+                .column("editors")?
+                .u32()?
+                .into_no_null_iter()
+                .sum::<u32>(),
+            3
+        );
+        assert!((0..activity.height()).any(|row| {
+            activity
+                .column("activity_tier")
+                .unwrap()
+                .str()
+                .unwrap()
+                .get(row)
+                == Some("0 edits")
+                && activity.column("editors").unwrap().u32().unwrap().get(row) == Some(1)
+        }));
         let churn = ParquetReader::new(File::open(root.join(wiki).join("labor_churn.parquet"))?)
             .finish()?;
         assert_eq!(

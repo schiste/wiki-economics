@@ -47,7 +47,7 @@ test("stage recovery dispatches minimal replay commands and repairs a lost site 
 
   const generation = ".site-dist.build.recovered";
   fs.mkdirSync(path.join(root, generation));
-  for (const page of ["business.html", "gdp.html", "inequality.html", "labor.html", "patrol.html", "edit-variation.html"]) {
+  for (const page of ["business.html", "gdp.html", "inequality.html", "labor.html", "cohorts.html", "patrol.html", "edit-variation.html"]) {
     fs.writeFileSync(path.join(root, generation, page), page);
   }
   let result = spawnSync("bash", [recover, "site-link", generation], {encoding: "utf8", env: environment});
@@ -124,7 +124,7 @@ test("the rebuild drill starts with only restored imports and keeps live paths u
   const build = executable(path.join(root, "build-site"), `
 dist=""; while [ "$#" -gt 0 ]; do if [ "$1" = "--dist-dir" ]; then dist=$2; shift 2; else shift; fi; done
 mkdir -p "$dist"
-for page in index business gdp inequality labor patrol edit-variation; do printf ok > "$dist/$page.html"; done`);
+for page in index business gdp inequality labor cohorts patrol edit-variation; do printf ok > "$dist/$page.html"; done`);
   const result = spawnSync("bash", [rebuildDrill, backup, "nlwiki", "ptwiki"], {encoding: "utf8", env: {
     ...process.env, WIKI_ECON_BIN: binary, WIKI_ECON_DATA_DIR: path.join(root, "data"),
     WIKI_ECON_OUTPUT_DIR: liveOutput, WIKI_ECON_OPERATIONS_ROOT: operations,

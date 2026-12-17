@@ -174,11 +174,12 @@ Plot.plot({
   </div>
   <div class="portfolio-dimensions">
     <a href="/gdp"><span>01</span><strong>Content production</strong><small>Gross and net output, edit mix, activity tiers</small></a>
-    <a href="/labor"><span>02</span><strong>Community</strong><small>Workforce, arrivals, departures, and cohorts</small></a>
-    <a href="/inequality"><span>03</span><strong>Edit distribution</strong><small>Gini, Theil, Palma, and contributor fragility</small></a>
-    <a href="/patrol"><span>04</span><strong>Patrol</strong><small>Review volume, coverage, latency, and concentration</small></a>
-    <a href="/business"><span>05</span><strong>Business health</strong><small>Survival, equilibrium, funnels, and output per editor</small></a>
-    <a href="/edit-variation"><span>06</span><strong>Edit variation</strong><small>Largest week-over-week article movements</small></a>
+    <a href="/labor"><span>02</span><strong>Community</strong><small>Workforce, arrivals, and departures</small></a>
+    <a href="/cohorts"><span>03</span><strong>Editor cohorts</strong><small>First-edit distribution, activity buckets, and retention</small></a>
+    <a href="/inequality"><span>04</span><strong>Edit distribution</strong><small>Gini, Theil, Palma, and contributor fragility</small></a>
+    <a href="/patrol"><span>05</span><strong>Patrol</strong><small>Review volume, coverage, latency, and concentration</small></a>
+    <a href="/business"><span>06</span><strong>Business health</strong><small>Survival, equilibrium, funnels, and output per editor</small></a>
+    <a href="/edit-variation"><span>07</span><strong>Edit variation</strong><small>Largest week-over-week article movements</small></a>
   </div>
 </section>
 

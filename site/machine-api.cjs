@@ -241,6 +241,12 @@ const METRIC_SEMANTICS = {
     units: {survived_editors: "editors", initial_editors: "editors"},
     caveats: ["Later cohorts have shorter follow-up windows."],
   },
+  labor_cohort_activity: {
+    definition: "Editor distribution by first-edit year and activity in the latest observed calendar year.",
+    methodology: "Registered editors are grouped by their first observed editing year and edit-count bucket in the latest observed year; editors with no edits in that year use the zero-edit bucket.",
+    units: {editors: "editors"},
+    caveats: ["The latest observed calendar year may be year to date while monthly snapshots are still arriving."],
+  },
   labor_monthly: {
     definition: "Monthly editor participation and editing output by namespace and user type.",
     methodology: "Revision events are grouped by exact month, namespace, and user type; editor counts are distinct at that grain.",
@@ -425,6 +431,7 @@ function metricPopulationScope(metric) {
     inequality: "wiki_period_user_type",
     labor_churn: "wiki_observed_editor_population",
     labor_cohorts: "wiki_cohort_year_followup_year",
+    labor_cohort_activity: "wiki_cohort_year_activity_tier",
     labor_monthly: "wiki_month_namespace_user_type",
     page_weekly_edits: "wiki_page_namespace_week",
     patrol: "wiki_month_namespace_user_type",

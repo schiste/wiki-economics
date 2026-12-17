@@ -498,6 +498,24 @@
       "paths": ["src/compute/mod.rs"],
       "reason": "Route activity-tier work through its versioned streaming path; page-week computation semantics and artifact bytes are unchanged.",
       "base_commit": "c31c7bfa3f1e797cd922036f1d6c78d6a545cef8"
+    },
+    {
+      "family": "monthly",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Add current-year editor cohort output to lifecycle orchestration; monthly metric semantics, schemas, and output bytes remain unchanged.",
+      "base_commit": "3cc99000241340176cc3131d22b211c919383413"
+    },
+    {
+      "family": "activity_tiers",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Add current-year editor cohort output to lifecycle orchestration; activity-tier metric semantics, schemas, and output bytes remain unchanged.",
+      "base_commit": "3cc99000241340176cc3131d22b211c919383413"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Add current-year editor cohort output to lifecycle orchestration; page-week metric semantics, schemas, and output bytes remain unchanged.",
+      "base_commit": "3cc99000241340176cc3131d22b211c919383413"
     }
   ]
 }

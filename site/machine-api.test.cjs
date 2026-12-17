@@ -289,6 +289,23 @@ const CHURN_FIXTURE_METRIC = publishedMetric({
   receipt: {date_column: "period"},
 });
 
+const COHORT_ACTIVITY_FIXTURE_METRIC = publishedMetric({
+  id: "labor_cohort_activity",
+  family: "lifecycle",
+  schema: [
+    {name: "cohort_year", data_type: "string"},
+    {name: "activity_year", data_type: "string"},
+    {name: "activity_tier", data_type: "string"},
+    {name: "tier_rank", data_type: "u32"},
+    {name: "editors", data_type: "u32"},
+    {name: "wiki", data_type: "string"},
+  ],
+  aggregation: [
+    {kind: "distinct_at_grain", columns: ["editors"], grain: ["wiki", "cohort_year", "activity_year", "activity_tier"]},
+  ],
+  receipt: {date_column: "activity_year"},
+});
+
 const PATROL_FIXTURE_METRIC = publishedMetric({
   id: "patrol",
   schema: [
@@ -410,6 +427,27 @@ test("metrics contract returns bounded JSON, summaries, compact catalog, and ren
   assert.equal(Object.hasOwn(compact.wikis[0], "artifacts"), false);
   assert.equal((await invoke(api, {url: "/api/v1/metrics/does_not_exist"})).statusCode, 404);
   assert.equal((await invoke(api, {url: "/api/v1/metrics/page_weekly_edits"})).statusCode, 404);
+});
+
+test("cohort activity metric describes the latest-year editor population", async (t) => {
+  const rows = [
+    {cohort_year: "2010", activity_year: "2026", activity_tier: "0 edits", tier_rank: 0, editors: 5, wiki: "frwiki"},
+    {cohort_year: "2010", activity_year: "2026", activity_tier: "1200+ edits", tier_rank: 5, editors: 2, wiki: "frwiki"},
+  ];
+  const {api} = startApi(t, {
+    extraMetrics: [COHORT_ACTIVITY_FIXTURE_METRIC],
+    metricRowsLoader: async ({metric}) => metric.id === "labor_cohort_activity" ? rows : [],
+  });
+  const response = await invoke(api, {
+    url: "/api/v1/metrics/labor_cohort_activity?wiki=frwiki&granularity=year&group_by=cohort_year,activity_tier",
+  });
+  const body = responseJson(response);
+
+  assert.equal(response.statusCode, 200);
+  assert.match(body.definition, /latest observed calendar year/i);
+  assert.equal(body.population_scope, "wiki_cohort_year_activity_tier");
+  assert.equal(body.units.editors, "editors");
+  assert.equal(body.rows.length, 2);
 });
 
 test("nulls non-additive fields above publication grain and removes them from briefings", async (t) => {

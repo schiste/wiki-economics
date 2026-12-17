@@ -20,6 +20,7 @@ const REQUIRED_PAGES = [
   "index.html",
   "inequality.html",
   "labor.html",
+  "cohorts.html",
   "legal.html",
   "patrol.html",
 ];

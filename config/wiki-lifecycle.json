@@ -13,6 +13,7 @@
       "inequality": { "coverage": "all_published", "minimum_rows_per_wiki": 300 },
       "labor_churn": { "coverage": "all_published", "minimum_rows_per_wiki": 300 },
       "labor_cohorts": { "coverage": "all_published", "minimum_rows_per_wiki": 200 },
+      "labor_cohort_activity": { "coverage": "all_published", "minimum_rows_per_wiki": 1 },
       "labor_monthly": {
         "coverage": "all_published",
         "minimum_rows_per_wiki": 5000,

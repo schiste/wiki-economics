@@ -117,6 +117,7 @@ fn pipeline_ingests_computes_and_merges_a_tinywiki_fixture() -> Result<()> {
     for metric in [
         "labor_monthly",
         "labor_cohorts",
+        "labor_cohort_activity",
         "labor_churn",
         "gdp",
         "gdp_user_type_share",
@@ -359,11 +360,11 @@ fn snapshot_rollover_computes_only_the_new_generation() -> Result<()> {
         &qualification_report,
     )?;
     assert!(qualification.publication_eligible);
-    assert_eq!(qualification.artifact_count, 9);
+    assert_eq!(qualification.artifact_count, 10);
     assert_eq!(qualification.unchanged_months, ["2023-12", "2024-01"]);
     assert_eq!(qualification.changed_months, ["2024-02"]);
     assert!(qualification.removed_months.is_empty());
-    assert_eq!(qualification.semantic_summaries.len(), 9);
+    assert_eq!(qualification.semantic_summaries.len(), 10);
     assert!(qualification.baseline_cache.rebuilt_artifacts > 0);
     assert!(
         qualification.candidate_cache.reused_artifacts >= 6,
