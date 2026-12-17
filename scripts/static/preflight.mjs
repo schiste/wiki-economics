@@ -88,10 +88,14 @@ for (const [path, source] of sources) {
 // the active site or snapshot. Legacy refresh stages write into live output.
 const isolated = "deploy/toolforge/run-fleet-isolated-prepare.sh";
 function unsafeWorker(source) {
-  return /run-refresh[^\s]*\.sh/.test(source) || !source.includes("run-prepare-wiki.sh");
+  return /run-refresh[^\s]*\.sh/.test(source) ||
+    !(source.includes("run-prepare-wiki.sh") || source.includes("run-admin-prepare.sh"));
 }
 if (process.argv.includes("--probe") && !unsafeWorker("run-prepare-wiki.sh\nrun-refresh-page-week.sh")) {
   throw new Error("Missed live output write from isolated worker");
+}
+if (process.argv.includes("--probe") && unsafeWorker("run-admin-prepare.sh")) {
+  throw new Error("Rejected the lock-held admin wrapper for isolated candidate preparation");
 }
 if (unsafeWorker(readFileSync(isolated, "utf8"))) fail(isolated, "Use candidate preparation only");
 const policy = JSON.parse(readFileSync("config/capacity-qualification.json", "utf8"));

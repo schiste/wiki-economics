@@ -5019,6 +5019,194 @@ mod tests {
         Ok(())
     }
 
+    fn write_retained_test_source(data_dir: &Path, wiki: &str, snapshot: &str) -> Result<PathBuf> {
+        let (plan, _) = SnapshotPlan::load_or_resolve(data_dir, wiki, snapshot)?;
+        let source = plan
+            .sources
+            .first()
+            .context("test snapshot plan has a source")?;
+        let path = source_window_staging_dir(data_dir, wiki).join(source.filename()?);
+        fs::create_dir_all(path.parent().context("retained source has a parent")?)?;
+        fs::write(&path, b"retained source bytes")?;
+        Ok(path)
+    }
+
+    #[test]
+    fn stage_retained_snapshot_sources_skips_absent_staging_directory() -> Result<()> {
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        assert_eq!(
+            stage_retained_snapshot_sources(
+                production.path(),
+                candidate.path(),
+                "testwiki",
+                "2026-08"
+            )?,
+            0
+        );
+        assert!(!source_window_staging_dir(production.path(), "testwiki").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn stage_retained_snapshot_sources_rejects_non_file_inputs() -> Result<()> {
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        let (plan, _) = SnapshotPlan::load_or_resolve(production.path(), "testwiki", "2026-08")?;
+        let retained = source_window_staging_dir(production.path(), "testwiki")
+            .join(plan.sources[0].filename()?);
+        fs::create_dir_all(retained.parent().context("retained source has a parent")?)?;
+        fs::create_dir(&retained)?;
+        assert!(
+            stage_retained_snapshot_sources(
+                production.path(),
+                candidate.path(),
+                "testwiki",
+                "2026-08"
+            )
+            .is_err()
+        );
+
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        let retained = write_retained_test_source(production.path(), "testwiki", "2026-08")?;
+        let (plan, _) = SnapshotPlan::load_or_resolve(production.path(), "testwiki", "2026-08")?;
+        let candidate_file = source_window_staging_dir(candidate.path(), "testwiki")
+            .join(plan.sources[0].filename()?);
+        fs::create_dir_all(
+            candidate_file
+                .parent()
+                .context("candidate source has a parent")?,
+        )?;
+        fs::create_dir(&candidate_file)?;
+        assert!(
+            stage_retained_snapshot_sources(
+                production.path(),
+                candidate.path(),
+                "testwiki",
+                "2026-08"
+            )
+            .is_err()
+        );
+        assert!(retained.is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn stage_retained_snapshot_sources_reuses_existing_candidate_file() -> Result<()> {
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        let retained = write_retained_test_source(production.path(), "testwiki", "2026-08")?;
+        let (plan, _) = SnapshotPlan::load_or_resolve(production.path(), "testwiki", "2026-08")?;
+        let candidate_file = source_window_staging_dir(candidate.path(), "testwiki")
+            .join(plan.sources[0].filename()?);
+        fs::create_dir_all(
+            candidate_file
+                .parent()
+                .context("candidate source has a parent")?,
+        )?;
+        fs::write(&candidate_file, b"already staged")?;
+
+        assert_eq!(
+            stage_retained_snapshot_sources(
+                production.path(),
+                candidate.path(),
+                "testwiki",
+                "2026-08"
+            )?,
+            0
+        );
+        assert!(retained.is_file());
+        assert_eq!(fs::read(candidate_file)?, b"already staged");
+        Ok(())
+    }
+
+    #[test]
+    fn stage_retained_snapshot_sources_rejects_a_non_directory_target_component() -> Result<()> {
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        write_retained_test_source(production.path(), "testwiki", "2026-08")?;
+        fs::write(candidate.path().join("raw"), b"not a directory")?;
+
+        assert!(
+            stage_retained_snapshot_sources(
+                production.path(),
+                candidate.path(),
+                "testwiki",
+                "2026-08"
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stage_retained_snapshot_sources_propagates_staging_io_errors() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        let retained = write_retained_test_source(production.path(), "testwiki", "2026-08")?;
+        let source_dir = retained.parent().context("retained source has a parent")?;
+        let original_mode = fs::metadata(source_dir)?.permissions().mode();
+        fs::set_permissions(source_dir, fs::Permissions::from_mode(0))?;
+        let source_result = stage_retained_snapshot_sources(
+            production.path(),
+            candidate.path(),
+            "testwiki",
+            "2026-08",
+        );
+        fs::set_permissions(source_dir, fs::Permissions::from_mode(original_mode))?;
+        assert!(source_result.is_err());
+
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        write_retained_test_source(production.path(), "testwiki", "2026-08")?;
+        let candidate_dir = source_window_staging_dir(candidate.path(), "testwiki");
+        fs::create_dir_all(&candidate_dir)?;
+        fs::set_permissions(&candidate_dir, fs::Permissions::from_mode(0))?;
+        let candidate_result = stage_retained_snapshot_sources(
+            production.path(),
+            candidate.path(),
+            "testwiki",
+            "2026-08",
+        );
+        fs::set_permissions(&candidate_dir, fs::Permissions::from_mode(0o755))?;
+        assert!(candidate_result.is_err());
+
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        let retained = write_retained_test_source(production.path(), "testwiki", "2026-08")?;
+        let candidate_dir = source_window_staging_dir(candidate.path(), "testwiki");
+        fs::create_dir_all(&candidate_dir)?;
+        fs::set_permissions(&candidate_dir, fs::Permissions::from_mode(0o555))?;
+        let rename_result = stage_retained_snapshot_sources(
+            production.path(),
+            candidate.path(),
+            "testwiki",
+            "2026-08",
+        );
+        fs::set_permissions(&candidate_dir, fs::Permissions::from_mode(0o755))?;
+        assert!(rename_result.is_err());
+        assert!(retained.is_file());
+
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        write_retained_test_source(production.path(), "testwiki", "2026-08")?;
+        let raw_dir = production.path().join("raw");
+        fs::set_permissions(&raw_dir, fs::Permissions::from_mode(0))?;
+        let path_result = stage_retained_snapshot_sources(
+            production.path(),
+            candidate.path(),
+            "testwiki",
+            "2026-08",
+        );
+        fs::set_permissions(&raw_dir, fs::Permissions::from_mode(0o755))?;
+        assert!(path_result.is_err());
+        Ok(())
+    }
+
     #[test]
     fn source_window_public_wrapper_and_cleanup_fail_closed_without_network() -> Result<()> {
         let data_dir = TestDir::new()?;
