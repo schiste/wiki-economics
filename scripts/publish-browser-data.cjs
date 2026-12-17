@@ -21,7 +21,10 @@ function safeSource(dataDir, entry) {
   if (entry.scope === "global"
       && entry.wiki === "all"
       && /^\d{4}$/.test(entry.shard || "")
-      && entry.aggregation_version === "global-browser-aggregate-v3-null-zero-denominator-ratios"
+      && [
+        "global-browser-aggregate-v3-null-zero-denominator-ratios",
+        "global-browser-aggregate-v4-null-unknown-tier-reverts",
+      ].includes(entry.aggregation_version)
       && entry.file === `browser-data/${entry.metric}/all-${entry.shard}.parquet`) {
     return path.join(dataDir, "_browser-global", entry.metric, `${entry.shard}.parquet`);
   }

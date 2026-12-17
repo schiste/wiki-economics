@@ -492,10 +492,8 @@ fn aggregate_activity_sums(frame: DataFrame, keys: &[&str], sums: &[&str]) -> Re
     let mut frame = frame;
     if frame.column("reverted_edits").is_err() {
         let height = frame.height();
-        frame.with_column(Column::new(
-            "reverted_edits".into(),
-            vec![None::<u32>; height],
-        ))?;
+        let unknown_reverted_edits = vec![None::<u32>; height];
+        frame.with_column(Column::new("reverted_edits".into(), unknown_reverted_edits))?;
     }
     let mut aggregates = sums
         .iter()
@@ -1305,25 +1303,44 @@ mod tests {
 
     #[test]
     fn global_activity_aggregation_keeps_reverts_unknown_when_any_source_is_legacy() -> Result<()> {
-        let frame = df!(
-            "wiki" => &["nlwiki", "ptwiki"],
-            "year_month" => &["2026-01", "2026-01"],
-            "period" => &["2026", "2026"],
-            "period_start" => &["2026-01", "2026-01"],
-            "period_end" => &["2026-12", "2026-12"],
-            "period_type" => &["year", "year"],
-            "period_months" => &[12_i64, 12],
-            "user_type" => &["registered", "registered"],
-            "activity_tier" => &["1-12 edits", "1-12 edits"],
-            "tier_rank" => &[0_i64, 0],
-            "editors" => &[5_i64, 7],
-            "total_edits" => &[10_i64, 20],
-            "reverted_edits" => &[Some(2_u32), None],
-            "net_bytes" => &[40_i64, 50],
-            "gross_bytes" => &[60_i64, 70],
+        let frame = DataFrame::new(
+            2,
+            vec![
+                Column::new("wiki".into(), vec!["nlwiki", "ptwiki"]),
+                Column::new("year_month".into(), vec!["2026-01", "2026-01"]),
+                Column::new("period".into(), vec!["2026", "2026"]),
+                Column::new("period_start".into(), vec!["2026-01", "2026-01"]),
+                Column::new("period_end".into(), vec!["2026-12", "2026-12"]),
+                Column::new("period_type".into(), vec!["year", "year"]),
+                Column::new("period_months".into(), vec![12_i64, 12]),
+                Column::new("user_type".into(), vec!["registered", "registered"]),
+                Column::new("activity_tier".into(), vec!["1-12 edits", "1-12 edits"]),
+                Column::new("tier_rank".into(), vec![0_i64, 0]),
+                Column::new("editors".into(), vec![5_i64, 7]),
+                Column::new("total_edits".into(), vec![10_i64, 20]),
+                Column::new("reverted_edits".into(), vec![Some(2_u32), None]),
+                Column::new("net_bytes".into(), vec![40_i64, 50]),
+                Column::new("gross_bytes".into(), vec![60_i64, 70]),
+            ],
         )?;
         let global = aggregate_global_metric("gdp_activity_tiers", frame)?;
         assert_eq!(global.column("total_edits")?.i64()?.get(0), Some(30));
+        assert_eq!(global.column("reverted_edits")?.i64()?.get(0), None);
+        Ok(())
+    }
+
+    #[test]
+    fn global_activity_aggregation_keeps_reverts_unknown_for_legacy_schema() -> Result<()> {
+        let frame = DataFrame::new(
+            1,
+            vec![
+                Column::new("period".into(), vec!["2026"]),
+                Column::new("total_edits".into(), vec![10_i64]),
+            ],
+        )?;
+        let global =
+            aggregate_activity_sums(frame, &["period"], &["total_edits", "reverted_edits"])?;
+        assert_eq!(global.column("total_edits")?.i64()?.get(0), Some(10));
         assert_eq!(global.column("reverted_edits")?.i64()?.get(0), None);
         Ok(())
     }

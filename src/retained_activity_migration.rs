@@ -216,15 +216,12 @@ pub(crate) fn stage_activity_tier_receipts(
         let mut frame = ParquetReader::new(File::open(&staged_path)?).finish()?;
         if frame.column("reverted_edits").is_err() {
             let height = frame.height();
-            frame.with_column(Column::new(
-                "reverted_edits".into(),
-                vec![None::<u32>; height],
-            ))?;
-        } else {
-            ensure!(
-                frame.column("reverted_edits")?.u32()?.null_count() == frame.height(),
+            let unknown_reverted_edits = vec![None::<u32>; height];
+            frame.with_column(Column::new("reverted_edits".into(), unknown_reverted_edits))?;
+        } else if frame.column("reverted_edits")?.u32()?.null_count() != frame.height() {
+            return Err(anyhow::Error::msg(format!(
                 "retained candidate {wiki} {metric} has unexpected precomputed reverted edits"
-            );
+            )));
         }
         frame = frame.select(ACTIVITY_TIER_OUTPUT_COLUMNS)?;
         crate::compute::write_output(&mut frame, wiki, metric, staged_candidate_dir)?;
@@ -339,6 +336,12 @@ pub(crate) fn validate_activity_tier_migration(
         );
         let source_frame = ParquetReader::new(File::open(&source_path)?).finish()?;
         let target_frame = ParquetReader::new(File::open(&target_path)?).finish()?;
+        if let Ok(reverted_edits) = source_frame.column("reverted_edits") {
+            ensure!(
+                reverted_edits.u32()?.null_count() == source_frame.height(),
+                "retained candidate {wiki} {metric} legacy reverted edits must be unknown"
+            );
+        }
         ensure!(
             target_frame.height() == source_frame.height()
                 && target_frame.column("reverted_edits")?.u32()?.null_count()
@@ -348,6 +351,7 @@ pub(crate) fn validate_activity_tier_migration(
         let source_names = source_frame
             .get_column_names()
             .iter()
+            .filter(|name| name.as_str() != "reverted_edits")
             .map(ToString::to_string)
             .collect::<Vec<_>>();
         let target_names = target_frame
@@ -361,7 +365,12 @@ pub(crate) fn validate_activity_tier_migration(
                 && target_frame.column("reverted_edits")?.dtype() == &DataType::UInt32,
             "retained candidate {wiki} {metric} migration changed the activity-tier schema unexpectedly"
         );
-        let source_columns = source_frame.columns().to_vec();
+        let source_columns = source_frame
+            .columns()
+            .iter()
+            .filter(|column| column.name().as_str() != "reverted_edits")
+            .cloned()
+            .collect::<Vec<_>>();
         let target_columns = target_frame
             .columns()
             .iter()
@@ -421,6 +430,19 @@ mod tests {
     use crate::test_support::TestDir;
 
     #[test]
+    fn activity_tier_migration_rejects_missing_receipts() -> Result<()> {
+        let root = TestDir::new()?;
+        let error = activity_tier_migration_required("nlwiki", "2025-12", root.path())
+            .expect_err("missing activity-tier receipts should fail closed");
+        assert!(
+            error
+                .to_string()
+                .contains("outdated or invalid activity_tiers family")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn retained_v6_activity_tiers_migrate_with_unknown_revert_counts() -> Result<()> {
         let root = TestDir::new()?;
         let source = root.path().join("source");
@@ -436,21 +458,24 @@ mod tests {
         }
 
         let source_path = source.join("nlwiki/gdp_activity_tiers.parquet");
-        let mut frame = df!(
-            "year_month" => &["2025-01"],
-            "period" => &["2025"],
-            "period_start" => &["2025-01"],
-            "period_end" => &["2025-12"],
-            "period_type" => &["year"],
-            "period_months" => &[12_u32],
-            "user_type" => &["registered"],
-            "activity_tier" => &["1-12 edits"],
-            "tier_rank" => &[0_u32],
-            "editors" => &[1_u32],
-            "total_edits" => &[5_u32],
-            "net_bytes" => &[12_i64],
-            "gross_bytes" => &[14_i64],
-            "wiki" => &["nlwiki"],
+        let mut frame = DataFrame::new(
+            1,
+            vec![
+                Column::new("year_month".into(), vec!["2025-01"]),
+                Column::new("period".into(), vec!["2025"]),
+                Column::new("period_start".into(), vec!["2025-01"]),
+                Column::new("period_end".into(), vec!["2025-12"]),
+                Column::new("period_type".into(), vec!["year"]),
+                Column::new("period_months".into(), vec![12_u32]),
+                Column::new("user_type".into(), vec!["registered"]),
+                Column::new("activity_tier".into(), vec!["1-12 edits"]),
+                Column::new("tier_rank".into(), vec![0_u32]),
+                Column::new("editors".into(), vec![1_u32]),
+                Column::new("total_edits".into(), vec![5_u32]),
+                Column::new("net_bytes".into(), vec![12_i64]),
+                Column::new("gross_bytes".into(), vec![14_i64]),
+                Column::new("wiki".into(), vec!["nlwiki"]),
+            ],
         )?;
         ParquetWriter::new(File::create(&source_path)?).finish(&mut frame)?;
         artifact_receipt::scan_and_write(
@@ -483,9 +508,71 @@ mod tests {
         stage_activity_tier_receipts("nlwiki", "2025-12", "source-run", &source, &staged)?;
         validate_activity_tier_migration("nlwiki", "2025-12", "source-run", &source, &staged)?;
 
-        let migrated = ParquetReader::new(File::open(staged_path)?).finish()?;
+        let migrated = ParquetReader::new(File::open(&staged_path)?).finish()?;
         assert_eq!(migrated.column("total_edits")?.u32()?.get(0), Some(5));
         assert_eq!(migrated.column("reverted_edits")?.u32()?.get(0), None);
+
+        let mut source_with_nulls = ParquetReader::new(File::open(&source_path)?).finish()?;
+        source_with_nulls.with_column(Column::new("reverted_edits".into(), vec![None::<u32>]))?;
+        ParquetWriter::new(File::create(&source_path)?).finish(&mut source_with_nulls)?;
+        artifact_receipt::scan_and_write(
+            &source_path,
+            "output/nlwiki/gdp_activity_tiers.parquet",
+            LEGACY_ACTIVITY_TIER_ALGORITHMS[0],
+            "retained-activity-tier-source",
+        )?;
+        fingerprint::record(
+            &family_receipt_path(&source, "nlwiki", MetricFamily::ActivityTiers),
+            family_spec(
+                "nlwiki",
+                "2025-12",
+                MetricFamily::ActivityTiers,
+                LEGACY_ACTIVITY_TIER_ALGORITHMS[0],
+            ),
+            &[],
+            &family_outputs(&source, "nlwiki", MetricFamily::ActivityTiers),
+        )?;
+        std::fs::copy(&source_path, &staged_path)?;
+        std::fs::copy(
+            artifact_receipt::sidecar_path(&source_path)?,
+            artifact_receipt::sidecar_path(&staged_path)?,
+        )?;
+        stage_activity_tier_receipts("nlwiki", "2025-12", "source-run", &source, &staged)?;
+        validate_activity_tier_migration("nlwiki", "2025-12", "source-run", &source, &staged)?;
+
+        let mut source_with_reverts = ParquetReader::new(File::open(&source_path)?).finish()?;
+        source_with_reverts.with_column(Column::new("reverted_edits".into(), vec![Some(1_u32)]))?;
+        ParquetWriter::new(File::create(&source_path)?).finish(&mut source_with_reverts)?;
+        artifact_receipt::scan_and_write(
+            &source_path,
+            "output/nlwiki/gdp_activity_tiers.parquet",
+            LEGACY_ACTIVITY_TIER_ALGORITHMS[0],
+            "retained-activity-tier-source",
+        )?;
+        fingerprint::record(
+            &family_receipt_path(&source, "nlwiki", MetricFamily::ActivityTiers),
+            family_spec(
+                "nlwiki",
+                "2025-12",
+                MetricFamily::ActivityTiers,
+                LEGACY_ACTIVITY_TIER_ALGORITHMS[0],
+            ),
+            &[],
+            &family_outputs(&source, "nlwiki", MetricFamily::ActivityTiers),
+        )?;
+        std::fs::copy(&source_path, &staged_path)?;
+        std::fs::copy(
+            artifact_receipt::sidecar_path(&source_path)?,
+            artifact_receipt::sidecar_path(&staged_path)?,
+        )?;
+        let error =
+            stage_activity_tier_receipts("nlwiki", "2025-12", "source-run", &source, &staged)
+                .expect_err("legacy candidates with precomputed revert counts must be rejected");
+        assert!(
+            error
+                .to_string()
+                .contains("unexpected precomputed reverted edits")
+        );
         Ok(())
     }
 }

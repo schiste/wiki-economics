@@ -601,6 +601,9 @@ fn selected_activity_tier_row(
         && string(df, "period_start", row)?.is_some_and(|start| start.as_str() <= max_month))
 }
 
+type ActivityTierSummaryKey = (String, i64, String);
+type ActivityTierSummary = ([f64; 4], Option<f64>);
+
 fn gdp_artifacts(frames: &Frames) -> Result<(Value, Value)> {
     let meta = common_meta(&frames.gdp, Some(&frames.gdp))?;
     gdp_artifacts_with_meta(frames, meta)
@@ -661,7 +664,7 @@ fn gdp_artifacts_with_meta(frames: &Frames, meta: CommonMeta) -> Result<(Value, 
     }
 
     let has_tier_reverts = frames.tiers.column("reverted_edits").is_ok();
-    let mut tiers: BTreeMap<(String, i64, String), ([f64; 4], Option<f64>)> = BTreeMap::new();
+    let mut tiers: BTreeMap<ActivityTierSummaryKey, ActivityTierSummary> = BTreeMap::new();
     for row in 0..frames.tiers.height() {
         if !selected_activity_tier_row(
             &frames.tiers,
@@ -1759,6 +1762,7 @@ pub fn write_site_fixture(output_dir: &Path) -> Result<()> {
             "tier_rank" => &[0_u32, 0],
             "editors" => &[6_u32, 4],
             "total_edits" => &[12_u32, 8],
+            "reverted_edits" => &[Some(2_u32), None],
             "net_bytes" => &[90_i64, 60],
             "gross_bytes" => &[120_i64, 80],
             "wiki" => &["nlwiki", "ptwiki"],
@@ -2078,6 +2082,7 @@ mod tests {
         assert_eq!(gdp["tiers"][0]["activity_tier"], "1-12 edits");
         assert_eq!(gdp["tiers"][0]["editors"], 16);
         assert_eq!(gdp["tiers"][0]["period_type"], "year");
+        assert_eq!(gdp["tiers"][0]["reverted_edits"], Value::Null);
         assert_eq!(
             gdp["rangeByWiki"]
                 .as_array()
@@ -2103,6 +2108,7 @@ mod tests {
         let business = read_json(&first.path().join("defaults_business.json"))?;
         assert_eq!(business["tiers"][0]["tier"], "1-12 edits");
         assert_eq!(business["tiers"][0]["period"], "2026");
+        assert_eq!(business["tiers"][0]["reverted_edits"], Value::Null);
         assert_eq!(business["yearlyBytesPerEditor"][0]["net_bytes"], 240);
         assert_eq!(business["yearlyBytesPerEditor"][0]["unique_editors"], 16);
 
@@ -2148,6 +2154,23 @@ mod tests {
         assert_eq!(global_inequality.column("wiki")?.str()?.get(0), Some("all"));
         assert_eq!(global_inequality.column("gini")?.f64()?.get(0), None);
         assert!(global_inequality.column("theil")?.f64()?.get(0).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn gdp_activity_tier_reverts_sum_when_every_source_is_known() -> Result<()> {
+        let output = TestDir::new()?;
+        write_site_fixture(output.path())?;
+        let mut frames = Frames::read(output.path())?;
+        let tier_rows = frames.tiers.height();
+        frames.tiers.with_column(Column::new(
+            "reverted_edits".into(),
+            vec![Some(1_u32); tier_rows],
+        ))?;
+
+        let meta = common_meta(&frames.gdp, Some(&frames.gdp))?;
+        let (gdp, _) = gdp_artifacts_with_meta(&frames, meta)?;
+        assert!(gdp["tiers"][0]["reverted_edits"].is_number());
         Ok(())
     }
 

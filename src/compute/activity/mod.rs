@@ -488,10 +488,9 @@ impl ActivityTierStream {
         let q_rank = Column::new("quarter_user_type_rank".into(), quarter_user_type_rank);
         accumulator.with_column(q_rank)?;
         accumulator.with_column(Column::new("quarter_edits".into(), vec![0_u32; height]))?;
-        accumulator.with_column(Column::new(
-            "quarter_reverted_edits".into(),
-            vec![0_u32; height],
-        ))?;
+        let quarter_reverted_edits = vec![0_u32; height];
+        let q_reverted_edits = Column::new("quarter_reverted_edits".into(), quarter_reverted_edits);
+        accumulator.with_column(q_reverted_edits)?;
         let quarter_net_bytes = vec![0_i64; height];
         let q_net_bytes = Column::new("quarter_net_bytes".into(), quarter_net_bytes);
         accumulator.with_column(q_net_bytes)?;

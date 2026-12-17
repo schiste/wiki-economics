@@ -480,6 +480,24 @@
       "paths": ["src/compute/mod.rs", "src/compute/weekly/mod.rs"],
       "reason": "Read final batches without modifying them to compute the dashboard summary. The weekly Parquet writer, ordering, arithmetic and schema are unchanged.",
       "base_commit": "2bdb0bb86912417bcfab1482a7d2fbc0b89ff6fc"
+    },
+    {
+      "family": "monthly",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Route activity-tier work through its versioned streaming path; monthly computation semantics and artifact bytes are unchanged.",
+      "base_commit": "c31c7bfa3f1e797cd922036f1d6c78d6a545cef8"
+    },
+    {
+      "family": "lifecycle",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Route activity-tier work through its versioned streaming path; lifecycle computation semantics and artifact bytes are unchanged.",
+      "base_commit": "c31c7bfa3f1e797cd922036f1d6c78d6a545cef8"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Route activity-tier work through its versioned streaming path; page-week computation semantics and artifact bytes are unchanged.",
+      "base_commit": "c31c7bfa3f1e797cd922036f1d6c78d6a545cef8"
     }
   ]
 }

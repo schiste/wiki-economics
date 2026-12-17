@@ -7948,16 +7948,10 @@ mod tests {
             let metric_path = candidate.join("nlwiki/gdp_activity_tiers.parquet");
             let artifact_identity = artifact_receipt::read(&metric_path)?.receipt.identity;
             let mut metric = ParquetReader::new(File::open(&metric_path)?).finish()?;
-            if metric.column("reverted_edits").is_ok() {
-                metric.drop_in_place("reverted_edits")?;
-                ParquetWriter::new(File::create(&metric_path)?).finish(&mut metric)?;
-            }
-            artifact_receipt::scan_and_write(
-                &metric_path,
-                &artifact_identity,
-                LEGACY_ALGORITHM,
-                "retained-activity-tier-migration-fixture",
-            )?;
+            metric.drop_in_place("reverted_edits")?;
+            ParquetWriter::new(File::create(&metric_path)?).finish(&mut metric)?;
+            #[rustfmt::skip]
+            artifact_receipt::scan_and_write(&metric_path, &artifact_identity, LEGACY_ALGORITHM, "retained-activity-tier-migration-fixture")?;
             let family = crate::metric_registry::MetricFamily::ActivityTiers;
             let inputs =
                 crate::compute::compute_stage_inputs("nlwiki", self.data.path(), Some("2026-03"))?;
