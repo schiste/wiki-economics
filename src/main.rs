@@ -2974,6 +2974,67 @@ mod tests {
     }
 
     #[test]
+    fn forced_candidate_rebuild_reuses_selected_snapshot_without_source_ingest() -> Result<()> {
+        let data_dir = TestDir::new()?;
+        let output_dir = TestDir::new()?;
+        let wiki = "nlwiki";
+        let snapshot = "2026-07";
+        let (plan, _) =
+            crate::snapshot_plan::SnapshotPlan::load_or_resolve(data_dir.path(), wiki, snapshot)?;
+        let analytical = storage::snapshot_analytical_wiki_dir(data_dir.path(), wiki, snapshot)?;
+        let warehouse = storage::snapshot_warehouse_wiki_dir(data_dir.path(), wiki, snapshot)?;
+        fs::create_dir_all(&warehouse)?;
+        for source in &plan.sources {
+            storage::write_test_marker_in(data_dir.path(), &analytical, &source.source_id)?;
+        }
+        fetch::finalize_snapshot_fetch(wiki, snapshot, data_dir.path())?;
+        ingest::finalize_snapshot_ingest(wiki, snapshot, data_dir.path())?;
+        let manifest_path = storage::generation_manifest_path(data_dir.path(), wiki, snapshot)?;
+        let manifest_sha256 = storage::sha256_file(&manifest_path)?.1;
+
+        let data_path = data_dir
+            .path()
+            .to_str()
+            .context("test data path is not UTF-8")?;
+        let output_path = output_dir
+            .path()
+            .to_str()
+            .context("test output path is not UTF-8")?;
+        let cli = Cli::try_parse_from([
+            "wiki-econ",
+            "--data-dir",
+            data_path,
+            "--output-dir",
+            output_path,
+            "--run-id",
+            "rebuild-selected",
+            "prepare-wiki",
+            wiki,
+            "--version",
+            snapshot,
+            "--rebuild",
+        ])?;
+        let ops = TestApplication::failing("fetch").with_cached_patrol();
+
+        run_with_ops(cli, &ops)?;
+
+        let calls = ops.calls.into_inner();
+        assert!(
+            calls
+                .iter()
+                .all(|call| !call.starts_with("candidate_source_window:")),
+            "a selected snapshot rebuild must not fetch or ingest source files: {calls:?}"
+        );
+        assert!(calls.iter().any(|call| call.starts_with("compute:nlwiki:")));
+        assert_eq!(
+            storage::current_snapshot_version(data_dir.path(), wiki)?.as_deref(),
+            Some(snapshot)
+        );
+        assert_eq!(storage::sha256_file(&manifest_path)?.1, manifest_sha256);
+        Ok(())
+    }
+
+    #[test]
     fn run_with_ops_qualifies_one_publication_invisible_wiki() -> Result<()> {
         init_test_tracing();
         let cli = Cli::try_parse_from([
