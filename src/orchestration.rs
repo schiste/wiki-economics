@@ -767,7 +767,19 @@ pub(crate) fn handle_prepare_wiki(
             run_id,
             window_size: source_window_size,
         };
-        prepare_candidate_source(context, ops, source)?;
+        let selected_snapshot =
+            crate::storage::current_snapshot_version(context.paths.data, request.wiki)?;
+        if request.rebuild && selected_snapshot.as_deref() == Some(version.as_str()) {
+            // A same-snapshot rebuild regenerates metrics from the already
+            // selected immutable source generation. Re-running source ingest
+            // here can download changed upstream bytes and attempt to rewrite
+            // that selected generation.
+            crate::storage::ensure_generation_manifest(context.paths.data, request.wiki, &version)
+                .context("same-snapshot rebuild requires a valid selected source generation")?;
+            record_reused_stage("source_window", Some(request.wiki));
+        } else {
+            prepare_candidate_source(context, ops, source)?;
+        }
     }
     let metrics = CandidateMetricRequest {
         wiki: request.wiki,
