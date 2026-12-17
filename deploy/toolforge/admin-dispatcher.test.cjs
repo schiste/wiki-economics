@@ -27,6 +27,32 @@ test("isolated candidate rebuilds use the capacity-profiled wrapper", () => {
   ]);
 });
 
+test("isolated pinned runs use the capacity-profiled wrapper without forcing a rebuild", () => {
+  const command = commandFor({
+    action: "run",
+    wiki: "enwiki",
+    version: "2026-11",
+    runId: "admin-test",
+  });
+
+  assert.equal(command.program, "bash");
+  assert.deepEqual(command.args, [
+    path.join(__dirname, "run-fleet-isolated-prepare.sh"),
+    "enwiki",
+    "--snapshot",
+    "2026-11",
+  ]);
+});
+
+test("isolated runs reject an unpinned snapshot", () => {
+  assert.throws(() => commandFor({
+    action: "run",
+    wiki: "enwiki",
+    version: null,
+    runId: "admin-test",
+  }), /requires an exact snapshot/);
+});
+
 test("isolated admin worker initializes and claims its own queue", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-admin-isolated-"));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));

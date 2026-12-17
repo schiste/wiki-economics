@@ -2395,6 +2395,10 @@ async function handleRequest(req, res) {
           writeJson(res, 409, {error: `${wiki} must be registered as a manual or scheduled published project before preparation`});
           return;
         }
+        if (lifecycle.fleet_resource_class === "isolated" && !version) {
+          writeJson(res, 400, {error: `${wiki} requires an exact snapshot for isolated preparation`});
+          return;
+        }
       }
       if (action === "quarantine-retry" && !/^[a-f0-9]{64}$/.test(String(params.taskId || ""))) {
         writeJson(res, 400, {error: "quarantine-retry requires the exact 64-character task identity"});

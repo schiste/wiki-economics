@@ -1098,6 +1098,43 @@ test("candidate retirement and isolated rebuild require exact identities", async
   assert.equal(operation.version, "2026-08");
 });
 
+test("isolated run requests require and retain an exact snapshot", async (t) => {
+  const lifecycle = {
+    schema_version: 1,
+    publication_contract: {datasets: {}},
+    wikis: {
+      enwiki: {
+        refresh: "scheduled",
+        publication: "published",
+        provenance: "toolforge",
+        fleet_resource_class: "isolated",
+        freshness_sla_days: 40,
+      },
+    },
+  };
+  const {module, host} = await startServer(t, {
+    ...LOCAL_ENV,
+    WIKI_ECON_ADMIN_EXECUTION_MODE: "queue",
+  }, lifecycle);
+  const unpinned = await invoke(module, {
+    method: "POST",
+    url: "/api/run",
+    headers: {host, "content-type": "application/json"},
+    body: JSON.stringify({wiki: "enwiki"}),
+  });
+  assert.equal(unpinned.statusCode, 400);
+  assert.match(JSON.parse(unpinned.text()).error, /requires an exact snapshot/);
+
+  const pinned = await invoke(module, {
+    method: "POST",
+    url: "/api/run",
+    headers: {host, "content-type": "application/json"},
+    body: JSON.stringify({wiki: "enwiki", version: "2026-11"}),
+  });
+  assert.equal(pinned.statusCode, 202, pinned.text());
+  assert.equal(JSON.parse(pinned.text()).operation.version, "2026-11");
+});
+
 test("publication compatibility repair rebuilds snapshot laggards and every named identity outlier", async (t) => {
   const lifecycle = {
     schema_version: 1,
