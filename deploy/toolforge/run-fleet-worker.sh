@@ -92,20 +92,18 @@ process.exit(ready?.schema_version === 2
 NODE
 }
 
-# Admin requests share the fixed small and medium worker pool. The isolated
-# worker is reserved for monthly fleet tasks and is deliberately outside the
-# admin-operation routing classes.
-if [ "$resource_class" != isolated ]; then
-  set +e
-  node "$ROOT/deploy/toolforge/admin-dispatcher.cjs" --worker "$resource_class"
-  admin_status=$?
-  set -e
-  case "$admin_status" in
-    0) exit 0 ;;
-    75) ;;
-    *) exit "$admin_status" ;;
-  esac
-fi
+# Admin requests use the same fixed resource class as the worker. The isolated
+# class is capacity-admitted before this point and handles only lifecycle-pinned
+# work; its candidate rebuild command also applies the isolated preparation profile.
+set +e
+node "${WIKI_ECON_ADMIN_DISPATCHER:-$ROOT/deploy/toolforge/admin-dispatcher.cjs}" --worker "$resource_class"
+admin_status=$?
+set -e
+case "$admin_status" in
+  0) exit 0 ;;
+  75) ;;
+  *) exit "$admin_status" ;;
+esac
 
 while true; do
   # PIDs are namespaced per container and are therefore commonly identical

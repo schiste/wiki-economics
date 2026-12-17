@@ -22,9 +22,14 @@ test("wiki preparation uses its lifecycle resource class", (t) => {
   const lifecycle = path.join(root, "lifecycle.json");
   fs.writeFileSync(lifecycle, JSON.stringify({
     schema_version: 1,
-    wikis: {smallwiki: {fleet_resource_class: "small"}, largewiki: {fleet_resource_class: "medium_large"}},
+    wikis: {
+      smallwiki: {fleet_resource_class: "small"},
+      largewiki: {fleet_resource_class: "medium_large"},
+      enwiki: {fleet_resource_class: "isolated"},
+    },
   }));
   assert.equal(resourceClassFor({action: "run", wiki: "smallwiki"}, lifecycle), "small");
   assert.equal(resourceClassFor({action: "run", wiki: "largewiki"}, lifecycle), "medium_large");
+  assert.equal(resourceClassFor({action: "rebuild-candidate", wiki: "enwiki"}, lifecycle), "isolated");
   assert.equal(resourceClassFor({action: "rebuild-compatibility-cohort"}, lifecycle), "medium_large");
 });

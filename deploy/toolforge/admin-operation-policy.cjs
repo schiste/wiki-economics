@@ -73,7 +73,8 @@ function resourceClassFor(request, lifecyclePath) {
     return "medium_large";
   }
   const configured = readLifecycle(lifecyclePath).wikis?.[request.wiki]?.fleet_resource_class;
-  return configured === "small" ? "small" : "medium_large";
+  if (configured === "small" || configured === "isolated") return configured;
+  return "medium_large";
 }
 
 function compareOperations(left, right) {

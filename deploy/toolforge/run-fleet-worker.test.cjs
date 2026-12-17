@@ -59,7 +59,15 @@ set -eu
 printf 'prepare %s %s %s stale=%s\n' "$1" "$WIKI_ECON_PREPARE_SNAPSHOT" "$WIKI_ECON_RUN_ID" "$WIKI_ECON_PREPARE_LOCK_STALE_SECS" >> "${log}"
 exit ${failPrepare ? 1 : prepareExit}
 `, {mode: 0o755});
-  return {root, log, binary, prepare, outputDir};
+  const adminDispatcher = path.join(root, "admin-dispatcher");
+  fs.writeFileSync(adminDispatcher, `
+const fs = require("node:fs");
+if (process.env.WIKI_ECON_TEST_ADMIN_RECORD === "1") {
+  fs.appendFileSync(process.env.WIKI_ECON_TEST_ADMIN_LOG, "admin " + process.argv[3] + "\\n");
+}
+process.exitCode = Number(process.env.WIKI_ECON_TEST_ADMIN_EXIT || 75);
+`);
+  return {root, log, binary, prepare, adminDispatcher, outputDir};
 }
 
 function runWorker({
@@ -67,6 +75,8 @@ function runWorker({
   workerInstanceId = "test-pod",
   leaseTimeoutSecs = "137",
   prepareLockStaleSecs = "",
+  adminExit = 75,
+  recordAdmin = false,
   requests = [],
   publishExit = 0,
   ...options
@@ -94,6 +104,10 @@ exit ${publishExit}
       WIKI_ECON_FLEET_PUBLISH_WRAPPER: publisher,
       WIKI_ECON_FLEET_PREPARE_WRAPPER: state.prepare,
       WIKI_ECON_FLEET_QUEUE_DIR: path.join(state.root, "queue"),
+      WIKI_ECON_ADMIN_DISPATCHER: state.adminDispatcher,
+      WIKI_ECON_TEST_ADMIN_EXIT: String(adminExit),
+      WIKI_ECON_TEST_ADMIN_RECORD: recordAdmin ? "1" : "0",
+      WIKI_ECON_TEST_ADMIN_LOG: state.log,
       WIKI_ECON_FLEET_HEARTBEAT_SECS: "1",
       WIKI_ECON_FLEET_LEASE_TIMEOUT_SECS: leaseTimeoutSecs,
       WIKI_ECON_PREPARE_LOCK_STALE_SECS: prepareLockStaleSecs,
@@ -134,6 +148,12 @@ test("isolated worker claims monthly work from the isolated queue", () => {
   assert.match(calls[0], /^fleet-claim isolated claim-test-pod-[0-9]+\.json$/);
   assert.match(calls.filter(call => call !== "fleet-heartbeat")[1], /^prepare testwiki 2026-08 fleet-isolated-test-testwiki-/);
   assert.equal(calls.at(-1), "fleet-complete");
+});
+
+test("isolated worker runs an isolated admin request before monthly fleet work", () => {
+  const {result, calls} = runWorker({resourceClass: "isolated", adminExit: 0, recordAdmin: true});
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.deepEqual(calls, ["admin isolated"]);
 });
 
 test("failed preparation is returned to the bounded retry path", () => {

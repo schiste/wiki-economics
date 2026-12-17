@@ -91,8 +91,9 @@
   cpu: "1"
 
 # Monthly layouts such as enwiki use the same durable task queue, but run the
-# six bounded stages sequentially in one 6-GiB/4-CPU pod. This worker only
-# claims isolated tasks and exits immediately when none are ready.
+# six bounded stages sequentially in one 6-GiB/4-CPU pod. The isolated worker
+# also claims admin requests explicitly routed to this profile; a handled admin
+# request uses that one-shot invocation, and the next schedule checks fleet work.
 - name: wiki-econ-fleet-isolated
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: deploy/toolforge/run-fleet-worker.sh isolated isolated-monthly --once

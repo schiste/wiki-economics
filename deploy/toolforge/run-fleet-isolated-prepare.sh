@@ -1,11 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 1 ]; then
-  echo "Usage: run-fleet-isolated-prepare.sh WIKI" >&2
+if [ "$#" -lt 1 ]; then
+  echo "Usage: run-fleet-isolated-prepare.sh WIKI [--snapshot YYYY-MM] [--rebuild]" >&2
   exit 2
 fi
 wiki=$1
+shift
+rebuild=0
+selected_snapshot="${WIKI_ECON_PREPARE_SNAPSHOT:-}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --snapshot)
+      if [ "$#" -lt 2 ]; then
+        echo "Isolated preparation snapshot flag requires a value" >&2
+        exit 2
+      fi
+      selected_snapshot=$2
+      shift 2
+      ;;
+    --rebuild)
+      rebuild=1
+      shift
+      ;;
+    *)
+      echo "Unknown isolated preparation option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
 case "$wiki" in
   *[!a-z0-9_]*|'') echo "Unsafe wiki identifier: $wiki" >&2; exit 2 ;;
 esac
@@ -13,10 +36,11 @@ if [ "$wiki" != "enwiki" ]; then
   echo "No isolated pipeline profile is configured for $wiki" >&2
   exit 2
 fi
-if [[ ! "${WIKI_ECON_PREPARE_SNAPSHOT:-}" =~ ^[0-9]{4}-[0-9]{2}$ ]]; then
+if [[ ! "$selected_snapshot" =~ ^[0-9]{4}-[0-9]{2}$ ]]; then
   echo "The isolated fleet task must provide its pinned snapshot" >&2
   exit 2
 fi
+export WIKI_ECON_PREPARE_SNAPSHOT="$selected_snapshot"
 if [ "${WIKI_ECON_CAPACITY_ADMITTED:-0}" != "1" ]; then
   echo "The isolated pipeline must run under the capacity-admitted worker" >&2
   exit 75
@@ -34,6 +58,11 @@ export WIKI_ECON_MAX_ACTIVE_PARQUET_WRITERS=8
 export WIKI_ECON_WEEKLY_PRIMARY_BUCKET_COUNT=64
 export WIKI_ECON_WEEKLY_SECONDARY_BUCKET_COUNT=32
 export WIKI_ECON_PERSISTENT_STORAGE_RESERVE_BYTES=268435456000
+if [ "$rebuild" -eq 1 ]; then
+  export WIKI_ECON_PREPARE_REBUILD=1
+else
+  unset WIKI_ECON_PREPARE_REBUILD
+fi
 # Prepare immutable outputs in _candidates. The legacy stage wrappers
 # select the active generation and can write through the published symlink.
 # Only the scheduled publisher may activate a ready candidate.
