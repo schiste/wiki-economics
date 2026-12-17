@@ -780,8 +780,10 @@ mod external {
             }
         }
 
-        let mut aggregate = ExternalLifecycleAggregate::default();
-        aggregate.latest_observed_year = partitions.iter().map(|partition| partition.year).max();
+        let mut aggregate = ExternalLifecycleAggregate {
+            latest_observed_year: partitions.iter().map(|partition| partition.year).max(),
+            ..ExternalLifecycleAggregate::default()
+        };
         if !run_paths.is_empty() {
             let mut cursors = run_paths
                 .iter()
