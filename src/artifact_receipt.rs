@@ -976,17 +976,21 @@ fn validate_metric_invariants(frame: &DataFrame, metric: MetricId, row_offset: u
                     if editors <= 0.0 {
                         fail("editors must be positive".to_string())?;
                     }
-                    if !(0.0..=5.0).contains(&rank) || rank.fract() != 0.0 {
+                    if rank.fract() != 0.0 {
                         fail(format!("tier_rank={rank} is outside 0..=5"))?;
+                        continue;
                     }
-                    let expected_tier = match rank as u32 {
+                    let expected_tier = match rank as i64 {
                         0 => "0 edits",
                         1 => "1-12 edits",
                         2 => "13-59 edits",
                         3 => "60-299 edits",
                         4 => "300-1199 edits",
                         5 => "1200+ edits",
-                        _ => unreachable!("tier rank was checked above"),
+                        _ => {
+                            fail(format!("tier_rank={rank} is outside 0..=5"))?;
+                            continue;
+                        }
                     };
                     if tier != expected_tier {
                         fail(format!(
