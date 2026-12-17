@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {
+  filterActivityTiers,
   activityTierLabels,
   activityTierMonths,
 } from "./src/components/activity-tiers.js";
@@ -19,4 +20,20 @@ test("activity tiers preserve their monthly rate across calendar periods", () =>
   assert.deepEqual(activityTierLabels("year"), [
     "1-12 edits", "13-59 edits", "60-299 edits", "300-1199 edits", "1200+ edits",
   ]);
+});
+
+test("activity bucket filtering accepts raw and default tier rows", () => {
+  const rawRows = [
+    {activity_tier: "1 edit", editors: 3},
+    {activity_tier: "5-24 edits", editors: 2},
+  ];
+  const defaultRows = [
+    {tier: "1 edit", editors: 3},
+    {tier: "5-24 edits", editors: 2},
+  ];
+
+  assert.deepEqual(filterActivityTiers(rawRows, ["5-24 edits"]), [rawRows[1]]);
+  assert.deepEqual(filterActivityTiers(defaultRows, ["1 edit"]), [defaultRows[0]]);
+  assert.deepEqual(filterActivityTiers(rawRows, []), []);
+  assert.equal(filterActivityTiers(rawRows, null), rawRows);
 });

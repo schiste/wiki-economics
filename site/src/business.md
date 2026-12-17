@@ -11,7 +11,7 @@ Wikipedia as a **[Knowledge-as-a-Service](https://en.wikipedia.org/wiki/As_a_ser
 </div>
 
 ```js
-import {queryGrouped, filterRows, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateChurn, aggregateCohorts, aggregateFunnel, wikiMatches} from "./components/filters.js"
+import {queryGrouped, filterRows, filterActivityTiers, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateChurn, aggregateCohorts, aggregateFunnel, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {aggregateEditSurvival} from "./components/business-metrics.js"
 
@@ -23,13 +23,17 @@ const loadDefaults = makeJsonLoader(FileAttachment("data/defaults_business.json"
 ```js
 const filters = view(createFilterBar({
   wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth,
+  showActivityTiers: true,
   extraInputs: [{key: "breakdown", input: Inputs.toggle({label: "Break down by user type", value: false})}]
 }))
 ```
 
 ```js
-const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, breakdown} = filters
+const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, breakdown, activityTiers} = filters
+const hasActivityTierFilter = activityTiers.length !== activityTierLabels(granularity).length
 ```
+
+<div class="note">Edit count buckets filter the tier charts and bucket-level survival when reverted-edit counts are available. Cohort, churn, and funnel metrics do not publish bucket-level data, so they stay unchanged.</div>
 
 ```js
 const loadBizRows = makeRowsLoader({
@@ -42,7 +46,7 @@ const loadBizRows = makeRowsLoader({
 })
 
 const useDefaults = isDefaultView(filters, meta)
-const useSurvivalDefaults = useDefaults && !breakdown
+const useSurvivalDefaults = useDefaults && !breakdown && !hasActivityTierFilter
 ```
 
 <!-- ── Data pipelines ─────────────────────────────────── -->
@@ -73,17 +77,18 @@ let tierAgg
 try {
 if (useDefaults) {
   const defaults = await loadDefaults()
-  tierAgg = defaults.tiers
+  tierAgg = filterActivityTiers(defaults.tiers, activityTiers)
 } else {
   const {tiers: tiersRaw} = await loadBizRows(wiki, {startPeriod, endPeriod})
-  const tierFiltered = tiersRaw
+  const tierFiltered = filterActivityTiers(tiersRaw
     .filter(d => wikiMatches(d, wiki) && userTypes.includes(d.user_type)
-      && d.period_type === granularity && d.period_end >= startPeriod && d.period_start <= endPeriod)
+      && d.period_type === granularity && d.period_end >= startPeriod && d.period_start <= endPeriod), activityTiers)
   tierAgg = d3.rollups(tierFiltered, v => ({
     editors: d3.sum(v, d => d.editors),
     edits: d3.sum(v, d => d.total_edits),
     net_bytes: d3.sum(v, d => d.net_bytes),
     gross_bytes: d3.sum(v, d => d.gross_bytes),
+    reverted_edits: d3.sum(v, d => d.reverted_edits),
   }), d => d.period, d => d.activity_tier)
     .flatMap(([period, tiers]) => tiers.map(([tier, vals]) => ({period, tier, ...vals})))
     .sort((a, b) => d3.ascending(a.period, b.period))
@@ -99,7 +104,7 @@ const powerTier = tierOrder[tierOrder.length - 1]
 ```js
 // GDP data — respects user type and namespace filters
 startLoading(useSurvivalDefaults)
-let survivalByPeriod, survivalByType, gdpRaw
+let survivalByPeriod, survivalByType, gdpRaw, survivalTierDataUnavailable = false
 try {
 if (useSurvivalDefaults) {
   const defaults = await loadDefaults()
@@ -107,17 +112,50 @@ if (useSurvivalDefaults) {
   survivalByType = survivalByPeriod
   gdpRaw = null
 } else {
-  const {gdp} = await loadBizRows(wiki, {startPeriod, endPeriod})
-  gdpRaw = gdp.filter(d => wikiMatches(d, wiki))
-  const gdpFiltered = gdpRaw
-    .filter(d => userTypes.includes(d.user_type) && namespaces.includes(d.page_namespace) && d.year_month >= startPeriod && d.year_month <= endPeriod)
-    .map(d => ({...d, period: toPeriod(d.year_month, granularity)}))
-  if (breakdown) {
-    survivalByType = aggregateEditSurvival(gdpFiltered, {breakdown: true})
-    survivalByPeriod = aggregateEditSurvival(survivalByType)
+  let tierRows = null
+  if (useDefaults && hasActivityTierFilter && !breakdown) {
+    const defaults = await loadDefaults()
+    tierRows = defaults.tiers
+    gdpRaw = null
   } else {
-    survivalByPeriod = aggregateEditSurvival(gdpFiltered)
-    survivalByType = survivalByPeriod
+    const {gdp, tiers} = await loadBizRows(wiki, {startPeriod, endPeriod})
+    gdpRaw = gdp.filter(d => wikiMatches(d, wiki))
+    tierRows = tiers
+  }
+  if (hasActivityTierFilter) {
+    const startP = toPeriod(startPeriod, granularity)
+    const endP = toPeriod(endPeriod, granularity)
+    const selectedTierRows = filterActivityTiers(tierRows.filter(d =>
+      (!d.user_type || userTypes.includes(d.user_type))
+      && d.period_type === granularity
+      && (d.period_start != null
+        ? d.period_end >= startPeriod && d.period_start <= endPeriod
+        : d.period >= startP && d.period <= endP)
+    ), activityTiers)
+    survivalTierDataUnavailable = selectedTierRows.some(d =>
+      d.reverted_edits == null || !Number.isFinite(Number(d.reverted_edits))
+    )
+    if (survivalTierDataUnavailable) {
+      survivalByPeriod = []
+      survivalByType = []
+    } else if (breakdown) {
+      survivalByType = aggregateEditSurvival(selectedTierRows, {breakdown: true})
+      survivalByPeriod = aggregateEditSurvival(survivalByType)
+    } else {
+      survivalByPeriod = aggregateEditSurvival(selectedTierRows)
+      survivalByType = survivalByPeriod
+    }
+  } else {
+    const gdpFiltered = gdpRaw
+      .filter(d => userTypes.includes(d.user_type) && namespaces.includes(d.page_namespace) && d.year_month >= startPeriod && d.year_month <= endPeriod)
+      .map(d => ({...d, period: toPeriod(d.year_month, granularity)}))
+    if (breakdown) {
+      survivalByType = aggregateEditSurvival(gdpFiltered, {breakdown: true})
+      survivalByPeriod = aggregateEditSurvival(survivalByType)
+    } else {
+      survivalByPeriod = aggregateEditSurvival(gdpFiltered)
+      survivalByType = survivalByPeriod
+    }
   }
 }
 } finally {
@@ -424,7 +462,9 @@ const survivalTypeColor = {
 ```
 
 ```js
-withExport(Plot.plot({
+survivalTierDataUnavailable
+  ? html`<p class="note">Bucket-level survival is not available for this period yet. The activity data must be reprocessed to publish reverted-edit counts by bucket; no estimate is shown.</p>`
+  : withExport(Plot.plot({
   width,
   height: 360,
   color: breakdown ? survivalTypeColor : undefined,
@@ -446,7 +486,7 @@ withExport(Plot.plot({
 }), survivalSeries, "edit_survival")
 ```
 
-<div class="note">Toggle “Break down by user type” to compare registered, temporary, anonymous, and bot edits. Use the user type checkboxes to include or exclude individual lines. The vertical scale always shows 0–100%; periods with no edits are left blank.</div>
+<div class="note">Toggle “Break down by user type” to compare registered, temporary, anonymous, and bot edits. The edit count bucket selection also filters this graph when per-bucket revert counts are available. Bucket-filtered survival covers all namespaces because tiers are classified wiki-wide; with every bucket selected, survival respects the namespace selection. The vertical scale always shows 0–100%; periods with no edits are left blank.</div>
 
 <details class="methodology"><summary>How is this calculated?</summary>
 

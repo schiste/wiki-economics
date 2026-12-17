@@ -1,5 +1,6 @@
 import * as Inputs from "npm:@observablehq/inputs";
 import {html} from "npm:htl@1.0.0";
+import {activityTierLabels, filterActivityTiers} from "./activity-tiers.js";
 import {
   ALL_WIKIS,
   detailWikis,
@@ -7,7 +8,7 @@ import {
   matchesDefaultSelection,
   wikiMatches,
 } from "./wiki-scope.js";
-export {activityTierLabels} from "./activity-tiers.js";
+export {activityTierLabels, filterActivityTiers};
 export {makeRowsLoader} from "./browser-data.js";
 export {
   aggregateActivityByPeriod,
@@ -279,7 +280,9 @@ function readUrlFilters(extraKeys = []) {
   for (const key of extraKeys) {
     if (!params.has(key)) continue;
     const raw = params.get(key);
-    extra[key] = raw === "true" ? true : raw === "false" ? false : raw;
+    extra[key] = key === "activityTiers"
+      ? (raw ? raw.split(",") : [])
+      : raw === "true" ? true : raw === "false" ? false : raw;
   }
   if (Object.keys(extra).length) out.extra = extra;
   return out;
@@ -314,7 +317,9 @@ function writeUrlFilters(value, extraKeys = []) {
   if (value.endPeriod) params.set("end", value.endPeriod);
   if (value.namespaces != null) params.set("ns", value.namespaces.join(","));
   for (const key of extraKeys) {
-    if (value[key] !== undefined) params.set(key, String(value[key]));
+    if (value[key] !== undefined) {
+      params.set(key, Array.isArray(value[key]) ? value[key].join(",") : String(value[key]));
+    }
   }
   const query = params.toString();
   const url = `${location.pathname}${query ? `?${query}` : ""}${location.hash}`;
@@ -401,7 +406,7 @@ function persistedNamespacesForWiki(persisted, wiki) {
 /**
  * Build a human-readable description of the active filters.
  */
-function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, namespaces}) {
+function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, activityTiers}) {
   const wikiName = wiki == null ? "all wikis" : formatWiki(wiki);
   const types = userTypes == null ? null : (userTypes.length ? userTypes.join(", ") : "no user types");
   const gran = granularity ?? "month";
@@ -411,7 +416,11 @@ function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, 
       ? namespaces.map(n => nsLabel(n)).join(", ")
       : `${namespaces.length} namespaces`)
     : "all namespaces";
-  const parts = [`Showing ${wikiName}`, types, `by ${gran}`, period, nsPart].filter(Boolean);
+  const tierOptions = activityTierLabels(gran);
+  const activityPart = Array.isArray(activityTiers) && activityTiers.length !== tierOptions.length
+    ? (activityTiers.length ? `edit count buckets: ${activityTiers.join(", ")}` : "no edit count buckets")
+    : null;
+  const parts = [`Showing ${wikiName}`, types, `by ${gran}`, period, nsPart, activityPart].filter(Boolean);
   return parts.join(" · ");
 }
 
@@ -517,6 +526,7 @@ export function parseDefaultsMeta(defaults) {
  * @param {string} [options.defaultGranularity="year"]
  * @param {number[]} [options.defaultNamespaces=[0]]
  * @param {boolean} [options.showNamespaces=true]
+ * @param {boolean} [options.showActivityTiers=false] - Show shared edit-count bucket selection
  * @param {{key: string, input: Element}[]} [options.extraInputs=[]] - Extra inputs for the filters row
  */
 export function createFilterBar({
@@ -531,9 +541,13 @@ export function createFilterBar({
   defaultNamespaces = [0],
   showNamespaces = true,
   showUserTypes = true,
+  showActivityTiers = false,
   extraInputs = [],
 }) {
-  const extraKeys = extraInputs.map(({key}) => key);
+  const extraKeys = [
+    ...extraInputs.map(({key}) => key),
+    ...(showActivityTiers ? ["activityTiers"] : []),
+  ];
   const persisted = mergeFilterSources(readPersistedFilters(), readUrlFilters(extraKeys));
   const resolvedDefaultWiki = resolveDefaultWiki(defaultWiki, wikis);
   const initWiki = wikis.includes(persisted?.wiki) ? persisted.wiki : resolvedDefaultWiki;
@@ -557,6 +571,25 @@ export function createFilterBar({
     GRANULARITY_OPTIONS,
     {label: "Time scale", value: initialGranularity}
   );
+
+  let activityTierInput = null;
+  let activityTierEntry = null;
+  let activityTierOptions = [];
+  const resolvedExtraInputs = [...extraInputs];
+  if (showActivityTiers) {
+    activityTierOptions = activityTierLabels(initialGranularity);
+    const selectedActivityTiers = normalizeAllowedSelection(
+      persisted?.extra?.activityTiers,
+      activityTierOptions,
+      activityTierOptions
+    );
+    activityTierInput = Inputs.checkbox(activityTierOptions, {
+      label: "Edit count buckets",
+      value: selectedActivityTiers,
+    });
+    activityTierEntry = {key: "activityTiers", input: activityTierInput};
+    resolvedExtraInputs.push(activityTierEntry);
+  }
 
   const startInput = Inputs.text({label: "From", value: initialRange.startPeriod, placeholder: "YYYY-MM"});
   const startEl = startInput.querySelector("input");
@@ -586,9 +619,9 @@ export function createFilterBar({
     });
   }
 
-  for (const {key, input} of extraInputs) {
+  for (const {key, input} of resolvedExtraInputs) {
     const persistedValue = persisted?.extra?.[key];
-    if (persistedValue === undefined) continue;
+    if (persistedValue === undefined || key === "activityTiers") continue;
     try {
       input.value = persistedValue;
     } catch {
@@ -608,7 +641,7 @@ export function createFilterBar({
       endPeriod: endInput.value,
       namespaces: nsInput ? nsInput.value : null,
     };
-    for (const {key, input} of extraInputs) v[key] = input.value;
+    for (const {key, input} of resolvedExtraInputs) v[key] = input.value;
     return v;
   }
 
@@ -649,7 +682,7 @@ export function createFilterBar({
 
   // Assemble layout
   const dateRange = html`<span class="date-range">${startInput}${endInput}</span>`;
-  const extraEls = extraInputs.map(({input}) => input);
+  const extraEls = resolvedExtraInputs.map(({input}) => input);
   const filtersRow = html`<div class="filters-row">${wikiInput}${userTypesInput || ""}${granularityInput}${dateRange}${extraEls}</div>`;
   const container = html`<div class="filters-bar">${filtersRow}${nsRow}${descEl}</div>`;
 
@@ -672,7 +705,7 @@ export function createFilterBar({
       ...(value.namespaces != null ? {[value.wiki]: value.namespaces} : {})
     };
     const extra = {...(existing.extra ?? {})};
-    for (const {key, input} of extraInputs) extra[key] = input.value;
+    for (const {key, input} of resolvedExtraInputs) extra[key] = input.value;
     writePersistedFilters({
       wiki: value.wiki,
       userTypes: value.userTypes,
@@ -692,19 +725,38 @@ export function createFilterBar({
   // free-text typing (not a click), so each keystroke would otherwise trigger
   // a full re-query (a live in-browser aggregation on the slow path) until
   // the value settles — debounce those two so only the pause-after-typing fires.
-  for (const el of [userTypesInput, granularityInput].filter(Boolean)) {
-    el.addEventListener("input", dispatch);
+  if (userTypesInput) userTypesInput.addEventListener("input", dispatch);
+  if (showActivityTiers) {
+    granularityInput.addEventListener("input", () => {
+      const selectedRanks = activityTierOptions.flatMap((tier, index) =>
+        activityTierInput.value.includes(tier) ? [index] : []
+      );
+      const nextOptions = activityTierLabels(granularityInput.value);
+      const nextSelection = selectedRanks.map(index => nextOptions[index]);
+      const nextInput = Inputs.checkbox(nextOptions, {
+        label: "Edit count buckets",
+        value: nextSelection,
+      });
+      activityTierInput.replaceWith(nextInput);
+      activityTierInput = nextInput;
+      activityTierOptions = nextOptions;
+      activityTierEntry.input = nextInput;
+      nextInput.addEventListener("input", dispatch);
+      dispatch();
+    });
+  } else {
+    granularityInput.addEventListener("input", dispatch);
   }
   const debouncedDispatch = debounce(dispatch, 300);
   for (const el of [startInput, endInput]) {
     el.addEventListener("input", debouncedDispatch);
   }
   if (nsInput) nsInput.addEventListener("input", dispatch);
-  for (const {input} of extraInputs) input.addEventListener("input", dispatch);
+  for (const {input} of resolvedExtraInputs) input.addEventListener("input", dispatch);
 
   // "Break down by user type" toggle: select every user type while it's on,
   // and revert to the default selection when it's switched back off.
-  const breakdownEntry = userTypesInput ? extraInputs.find(({key}) => key === "breakdown") : null;
+  const breakdownEntry = userTypesInput ? resolvedExtraInputs.find(({key}) => key === "breakdown") : null;
   if (breakdownEntry) {
     breakdownEntry.input.addEventListener("input", () => {
       const nextTypes = breakdownEntry.input.value ? USER_TYPE_OPTIONS : defaultUserTypes;

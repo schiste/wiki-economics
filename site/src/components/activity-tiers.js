@@ -18,3 +18,14 @@ export function activityTierLabels(granularity) {
     `${100 * months}+ edits`,
   ];
 }
+
+/**
+ * Keep only rows assigned to one of the selected edit-count buckets.
+ * Tier charts use either `activity_tier` (source rows) or `tier`
+ * (business-page defaults).
+ */
+export function filterActivityTiers(rows, selectedTiers) {
+  if (!Array.isArray(selectedTiers)) return rows;
+  const selected = new Set(selectedTiers);
+  return rows.filter(row => selected.has(row.activity_tier ?? row.tier));
+}
