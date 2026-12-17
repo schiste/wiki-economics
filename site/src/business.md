@@ -13,6 +13,7 @@ Wikipedia as a **[Knowledge-as-a-Service](https://en.wikipedia.org/wiki/As_a_ser
 ```js
 import {queryGrouped, filterRows, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateChurn, aggregateCohorts, aggregateFunnel, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
+import {aggregateEditSurvival} from "./components/business-metrics.js"
 
 const meta = await FileAttachment("data/meta_business.json").json()
 const {wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth} = parseDefaultsMeta(meta)
@@ -20,11 +21,14 @@ const loadDefaults = makeJsonLoader(FileAttachment("data/defaults_business.json"
 ```
 
 ```js
-const filters = view(createFilterBar({wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth}))
+const filters = view(createFilterBar({
+  wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth,
+  extraInputs: [{key: "breakdown", input: Inputs.toggle({label: "Break down by user type", value: false})}]
+}))
 ```
 
 ```js
-const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces} = filters
+const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, breakdown} = filters
 ```
 
 ```js
@@ -38,6 +42,7 @@ const loadBizRows = makeRowsLoader({
 })
 
 const useDefaults = isDefaultView(filters, meta)
+const useSurvivalDefaults = useDefaults && !breakdown
 ```
 
 <!-- ── Data pipelines ─────────────────────────────────── -->
@@ -93,15 +98,13 @@ const powerTier = tierOrder[tierOrder.length - 1]
 
 ```js
 // GDP data — respects user type and namespace filters
-startLoading(useDefaults)
-let survivalByPeriod, gdpRaw
+startLoading(useSurvivalDefaults)
+let survivalByPeriod, survivalByType, gdpRaw
 try {
-if (useDefaults) {
+if (useSurvivalDefaults) {
   const defaults = await loadDefaults()
-  survivalByPeriod = defaults.survival.map(d => ({
-    ...d,
-    survival_rate: d.total_edits > 0 ? (d.total_edits - d.reverted_edits) / d.total_edits : 0
-  }))
+  survivalByPeriod = aggregateEditSurvival(defaults.survival)
+  survivalByType = survivalByPeriod
   gdpRaw = null
 } else {
   const {gdp} = await loadBizRows(wiki, {startPeriod, endPeriod})
@@ -109,13 +112,13 @@ if (useDefaults) {
   const gdpFiltered = gdpRaw
     .filter(d => userTypes.includes(d.user_type) && namespaces.includes(d.page_namespace) && d.year_month >= startPeriod && d.year_month <= endPeriod)
     .map(d => ({...d, period: toPeriod(d.year_month, granularity)}))
-  survivalByPeriod = d3.rollups(gdpFiltered, v => {
-    const edits = d3.sum(v, d => d.total_edits)
-    const reverted = d3.sum(v, d => d.reverted_edits)
-    return {total_edits: edits, reverted_edits: reverted, survival_rate: edits > 0 ? (edits - reverted) / edits : 0}
-  }, d => d.period)
-    .map(([period, v]) => ({period, ...v}))
-    .sort((a, b) => d3.ascending(a.period, b.period))
+  if (breakdown) {
+    survivalByType = aggregateEditSurvival(gdpFiltered, {breakdown: true})
+    survivalByPeriod = aggregateEditSurvival(survivalByType)
+  } else {
+    survivalByPeriod = aggregateEditSurvival(gdpFiltered)
+    survivalByType = survivalByPeriod
+  }
 }
 } finally {
   doneLoading()
@@ -224,7 +227,7 @@ const tickStep = Math.max(1, Math.floor(churnData.length / 20))
 pageExportBar([
   {name: "churn", data: churnData},
   {name: "activity_tiers", data: tierAgg},
-  {name: "edit_survival", data: survivalByPeriod},
+  {name: "edit_survival", data: breakdown ? survivalByType : survivalByPeriod},
   {name: "equilibrium", data: eqByPeriod},
 ])
 ```
@@ -412,30 +415,44 @@ For each cohort year, LTV = sum over all years of (cohort survival rate x averag
 
 ```js
 const survTick = Math.max(1, Math.floor(survivalByPeriod.length / 20))
+const survivalSeries = breakdown ? survivalByType : survivalByPeriod
+const survivalTypeColor = {
+  legend: true,
+  domain: ["registered", "temporary", "anonymous", "bot"],
+  range: ["steelblue", "orange", "goldenrod", "tomato"]
+}
 ```
 
 ```js
 withExport(Plot.plot({
   width,
   height: 360,
+  color: breakdown ? survivalTypeColor : undefined,
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % survTick === 0},
-  y: {grid: true, label: "Edit survival rate", domain: [0.5, 1], percent: true},
+  y: {grid: true, label: "Edit survival rate", domain: [0, 1], percent: true},
   marks: [
-    Plot.areaY(survivalByPeriod, {x: "period", y: "survival_rate", fill: "steelblue", fillOpacity: 0.15, y1: 0.5}),
-    Plot.lineY(survivalByPeriod, {x: "period", y: "survival_rate", stroke: "steelblue", strokeWidth: 1.5}),
+    Plot.lineY(survivalSeries, {
+      x: "period",
+      y: "survival_rate",
+      stroke: breakdown ? "user_type" : "steelblue",
+      strokeWidth: 1.5
+    }),
     Plot.ruleY([0.9], {stroke: "seagreen", strokeDasharray: "4", strokeOpacity: 0.6}),
-    Plot.tip(survivalByPeriod, Plot.pointerX({x: "period", y: "survival_rate",
-      title: d => `${d.period}\nSurvival: ${(d.survival_rate * 100).toFixed(1)}%\nEdits: ${fmtNum(d.total_edits)}\nReverted: ${fmtNum(d.reverted_edits)}`
+    Plot.tip(survivalSeries, Plot.pointerX({x: "period", y: "survival_rate",
+      ...(breakdown ? {stroke: "user_type"} : {}),
+      title: d => `${d.period}${d.user_type ? `\n${d.user_type}` : ""}\nSurvival: ${d.survival_rate == null ? "No edits" : `${(d.survival_rate * 100).toFixed(1)}%`}\nEdits: ${fmtNum(d.total_edits)}\nReverted: ${fmtNum(d.reverted_edits)}`
     })),
   ]
-}), survivalByPeriod, "edit_survival")
+}), survivalSeries, "edit_survival")
 ```
+
+<div class="note">Toggle “Break down by user type” to compare registered, temporary, anonymous, and bot edits. Use the user type checkboxes to include or exclude individual lines. The vertical scale always shows 0–100%; periods with no edits are left blank.</div>
 
 <details class="methodology"><summary>How is this calculated?</summary>
 
 `Edit Survival = (Total Edits − Reverted Edits) / Total Edits × 100%`
 
-Edit survival rate = (total edits - reverted edits) / total edits. The dashed green line at 90% marks a healthy threshold. Respects selected user types and namespaces.
+Edit survival rate = (total edits - reverted edits) / total edits. This is a revert-free share, not a time-to-reversion survival curve. The dashed green line at 90% marks a healthy threshold. The aggregate line is weighted by edit volume; breakdown lines are calculated separately for each selected user type. Respects selected namespaces and date range. Periods with no edits have no rate and are not plotted.
 
 </details>
 </div>
