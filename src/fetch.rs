@@ -5150,7 +5150,7 @@ mod tests {
         let retained = write_retained_test_source(production.path(), "testwiki", "2026-08")?;
         let source_dir = retained.parent().context("retained source has a parent")?;
         let original_mode = fs::metadata(source_dir)?.permissions().mode();
-        fs::set_permissions(source_dir, fs::Permissions::from_mode(0))?;
+        fs::set_permissions(source_dir, fs::Permissions::from_mode(0o000))?;
         let source_result = stage_retained_snapshot_sources(
             production.path(),
             candidate.path(),
@@ -5165,7 +5165,7 @@ mod tests {
         write_retained_test_source(production.path(), "testwiki", "2026-08")?;
         let candidate_dir = source_window_staging_dir(candidate.path(), "testwiki");
         fs::create_dir_all(&candidate_dir)?;
-        fs::set_permissions(&candidate_dir, fs::Permissions::from_mode(0))?;
+        fs::set_permissions(&candidate_dir, fs::Permissions::from_mode(0o000))?;
         let candidate_result = stage_retained_snapshot_sources(
             production.path(),
             candidate.path(),
@@ -5195,7 +5195,7 @@ mod tests {
         let candidate = TestDir::new()?;
         write_retained_test_source(production.path(), "testwiki", "2026-08")?;
         let raw_dir = production.path().join("raw");
-        fs::set_permissions(&raw_dir, fs::Permissions::from_mode(0))?;
+        fs::set_permissions(&raw_dir, fs::Permissions::from_mode(0o000))?;
         let path_result = stage_retained_snapshot_sources(
             production.path(),
             candidate.path(),
