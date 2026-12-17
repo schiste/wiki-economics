@@ -17,13 +17,14 @@ pub(crate) enum MetricId {
     Inequality,
     LaborChurn,
     LaborCohorts,
+    LaborCohortActivity,
     LaborMonthly,
     PageWeeklyEdits,
     Patrol,
 }
 
 impl MetricId {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::BusinessFunnel,
         Self::Gdp,
         Self::GdpActivityTiers,
@@ -31,6 +32,7 @@ impl MetricId {
         Self::Inequality,
         Self::LaborChurn,
         Self::LaborCohorts,
+        Self::LaborCohortActivity,
         Self::LaborMonthly,
         Self::PageWeeklyEdits,
         Self::Patrol,
@@ -45,6 +47,7 @@ impl MetricId {
             Self::Inequality => "inequality",
             Self::LaborChurn => "labor_churn",
             Self::LaborCohorts => "labor_cohorts",
+            Self::LaborCohortActivity => "labor_cohort_activity",
             Self::LaborMonthly => "labor_monthly",
             Self::PageWeeklyEdits => "page_weekly_edits",
             Self::Patrol => "patrol",
@@ -136,7 +139,12 @@ impl MetricFamily {
         match self {
             Self::Monthly => &["gdp", "gdp_user_type_share", "inequality", "labor_monthly"],
             Self::ActivityTiers => &["gdp_activity_tiers"],
-            Self::Lifecycle => &["business_funnel", "labor_cohorts", "labor_churn"],
+            Self::Lifecycle => &[
+                "business_funnel",
+                "labor_cohorts",
+                "labor_cohort_activity",
+                "labor_churn",
+            ],
             Self::PageWeek => &["page_weekly_edits"],
             Self::Patrol => &["patrol"],
         }
@@ -341,6 +349,14 @@ const COHORTS_SCHEMA: &[FieldDefinition] = &[
     field("initial_editors", FieldKind::U32),
     field("wiki", FieldKind::String),
 ];
+const COHORT_ACTIVITY_SCHEMA: &[FieldDefinition] = &[
+    field("cohort_year", FieldKind::String),
+    field("activity_year", FieldKind::String),
+    field("activity_tier", FieldKind::String),
+    field("tier_rank", FieldKind::U32),
+    field("editors", FieldKind::U32),
+    field("wiki", FieldKind::String),
+];
 const LABOR_SCHEMA: &[FieldDefinition] = &[
     field("year_month", FieldKind::String),
     field("page_namespace", FieldKind::I32),
@@ -513,6 +529,12 @@ const COHORTS_AGGREGATION: &[AggregationRule] = &[AggregationRule {
         grain: &["wiki", "cohort_year", "year"],
     },
 }];
+const COHORT_ACTIVITY_AGGREGATION: &[AggregationRule] = &[AggregationRule {
+    columns: &["editors"],
+    semantics: AggregationSemantics::DistinctAtGrain {
+        grain: &["wiki", "cohort_year", "activity_year", "activity_tier"],
+    },
+}];
 const LABOR_AGGREGATION: &[AggregationRule] = &[
     AggregationRule {
         columns: &["total_edits", "net_bytes", "reverted_edits"],
@@ -576,7 +598,7 @@ const PATROL_AGGREGATION: &[AggregationRule] = &[
     },
 ];
 
-pub(crate) const METRIC_DEFINITIONS: [MetricDefinition; 10] = [
+pub(crate) const METRIC_DEFINITIONS: [MetricDefinition; 11] = [
     MetricDefinition {
         id: MetricId::BusinessFunnel,
         name: "business_funnel",
@@ -674,6 +696,20 @@ pub(crate) const METRIC_DEFINITIONS: [MetricDefinition; 10] = [
         browser_partitioning: BrowserPartitioning::PerWikiAndGlobalYearShards,
         population_scope: "wiki_cohort_year_followup_year",
         aggregation: COHORTS_AGGREGATION,
+    },
+    MetricDefinition {
+        id: MetricId::LaborCohortActivity,
+        name: "labor_cohort_activity",
+        family: MetricFamily::Lifecycle,
+        algorithm_version: crate::compute::lifecycle::ALGORITHM_VERSION,
+        schema: COHORT_ACTIVITY_SCHEMA,
+        date_column: Some("activity_year"),
+        ordering: OrderingContract::WikiMajor,
+        conservation_column: None,
+        publication_scope: PublicationScope::MergedAndPerWiki,
+        browser_partitioning: BrowserPartitioning::PerWikiAndGlobalYearShards,
+        population_scope: "wiki_cohort_year_activity_tier",
+        aggregation: COHORT_ACTIVITY_AGGREGATION,
     },
     MetricDefinition {
         id: MetricId::LaborMonthly,
@@ -1092,7 +1128,7 @@ mod tests {
     fn family_membership_and_publication_scope_are_canonical() {
         assert_eq!(MetricFamily::Monthly.metrics().len(), 4);
         assert_eq!(MetricFamily::ActivityTiers.metrics().len(), 1);
-        assert_eq!(MetricFamily::Lifecycle.metrics().len(), 3);
+        assert_eq!(MetricFamily::Lifecycle.metrics().len(), 4);
         assert_eq!(MetricFamily::PageWeek.metrics().len(), 1);
         assert_eq!(MetricFamily::Patrol.metrics().len(), 1);
         for definition in definitions() {

@@ -9,12 +9,12 @@ title: Community
 Wikipedia's **[labor market](https://en.wikipedia.org/wiki/Labour_economics)** is the pool of editors who contribute their time and expertise.
 Like a real economy, the wiki has hiring (new arrivals), attrition (departures), and a workforce
 whose size and composition shift over time. This page tracks active editor identities, their user types,
-[churn](https://en.wikipedia.org/wiki/Churn_rate) dynamics, and long-term [cohort](https://en.wikipedia.org/wiki/Cohort_analysis) retention: the vital signs of the community's labor supply.
+[churn](https://en.wikipedia.org/wiki/Churn_rate) dynamics: the vital signs of the community's labor supply. See the [editor cohorts page](/cohorts) for first-edit distributions and retention.
 
 </div>
 
 ```js
-import {makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, filterActivityTiers, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateActivityByPeriod, aggregateChurn, aggregateCohorts, wikiMatches} from "./components/filters.js"
+import {makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, filterActivityTiers, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateActivityByPeriod, aggregateChurn, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {identityTransition} from "./components/editor-identities.js"
 
@@ -36,7 +36,6 @@ const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, activit
 const loadLaborRows = makeRowsLoader({
   labor: "labor_monthly",
   tiers: "gdp_activity_tiers",
-  cohorts: "labor_cohorts",
   churn: "labor_churn",
 })
 
@@ -264,116 +263,4 @@ withExport(Plot.plot({
 </details>
 </div>
 
-<div class="chart-section">
-
-## Cohort Retention
-
-<div class="note"><a href="https://en.wikipedia.org/wiki/Survival_analysis">Survival</a> heatmap for registered editors. Each row is a cohort (year of first edit). Colors show what fraction of that cohort is still around (last edit in that year or later). The last column is partial data. The "n=" column shows initial cohort size; small cohorts can produce misleading stability.</div>
-
-```js
-startLoading(useDefaults)
-let cohortData
-try {
-if (useDefaults) {
-  const defaults = await loadDefaults()
-  cohortData = defaults.cohorts
-} else {
-  const {cohorts} = await loadLaborRows(wiki, {startPeriod, endPeriod})
-  cohortData = aggregateCohorts(cohorts.filter(d => wikiMatches(d, wiki)))
-}
-} finally {
-  doneLoading()
-}
-const latestYear = d3.max(cohortData, d => d.year)
-
-const heatmap = cohortData
-  .filter(d => d.year >= d.cohort_year && d.initial_editors > 0)
-  .map(d => ({
-    ...d,
-    retention: d.survived_editors / d.initial_editors,
-    years_since: parseInt(d.year) - parseInt(d.cohort_year),
-    is_partial: d.year === latestYear,
-  }))
-
-const cohortSizes = Array.from(d3.rollup(heatmap, v => v[0].initial_editors, d => d.cohort_year))
-  .map(([cohort_year, n]) => ({cohort_year, year: "n=", initial_editors: n}))
-```
-
-```js
-withExport(Plot.plot({
-  width: Math.min(width, 900),
-  height: Math.max(300, heatmap.filter(d => d.years_since === 0).length * 18 + 60),
-  padding: 0,
-  marginLeft: 60,
-  marginBottom: 40,
-  color: {
-    scheme: "YlOrRd",
-    reverse: true,
-    domain: [0, 1],
-    label: "Survival rate",
-    legend: true
-  },
-  x: {label: "Activity year", tickRotate: -45},
-  y: {label: "Cohort year"},
-  marks: [
-    Plot.cell(heatmap.filter(d => !d.is_partial), {x: "year", y: "cohort_year", fill: "retention", inset: 0.5}),
-    Plot.cell(heatmap.filter(d => d.is_partial), {x: "year", y: "cohort_year", fill: "#ddd", inset: 0.5}),
-    Plot.cell(cohortSizes, {x: "year", y: "cohort_year", fill: "#f5f5f5", inset: 0.5}),
-    Plot.text(heatmap.filter(d => !d.is_partial), {
-      x: "year", y: "cohort_year",
-      text: d => d.retention >= 0.01 ? (d.retention * 100).toFixed(0) + "%" : "<1%",
-      fontSize: 9,
-      fill: d => d.retention > 0.5 ? "black" : "white"
-    }),
-    Plot.text(heatmap.filter(d => d.is_partial), {
-      x: "year", y: "cohort_year",
-      text: d => (d.retention * 100).toFixed(0) + "%*",
-      fontSize: 9,
-      fill: "#999"
-    }),
-    Plot.text(cohortSizes, {
-      x: "year", y: "cohort_year",
-      text: d => d.initial_editors.toLocaleString(),
-      fontSize: 9,
-      fontWeight: "bold",
-      fill: "black"
-    })
-  ]
-}), heatmap, "cohort_retention")
-```
-
-<details class="methodology">
-<summary>How is this calculated?</summary>
-
-`Survival(cohort, year) = Editors with last_edit ≥ year / Initial Cohort Size × 100%`
-
-Survival-based retention. Each editor is assigned to the cohort of their first edit year. "Survived to year Y" means their last edit is in year Y or later. The metric is monotonically decreasing by design: once an editor's last-edit year is passed, they drop out permanently. The "n=" column shows initial cohort size; small cohorts (< 20) can produce misleading retention curves.
-
-</details>
-</div>
-
-<div class="chart-section">
-
-### Survival Summary
-
-```js
-const summaryYear = Array.from(new Set(cohortData.map(d => d.year))).sort().slice(-2)[0]
-const survivalSummary = heatmap
-  .filter(d => d.year === summaryYear && d.cohort_year <= summaryYear)
-  .sort((a, b) => d3.ascending(a.cohort_year, b.cohort_year))
-```
-
-```js
-survivalSummary.length > 0 ? Inputs.table(survivalSummary.map(d => ({
-  cohort: d.cohort_year,
-  initial: d.initial_editors,
-  current: d.survived_editors,
-  survival: (d.retention * 100).toFixed(1) + "%",
-  years: d.years_since,
-})), {
-  header: {cohort: "Cohort", initial: "Initial size", current: `Survived to ${summaryYear}`, survival: "Survival rate", years: "Years"},
-  sort: "cohort"
-}) : html`<p>No survival data available.</p>`
-```
-
-</div>
+<div class="note"><a href="/cohorts">Explore first-edit cohorts and historical retention →</a></div>

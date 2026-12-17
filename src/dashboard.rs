@@ -41,6 +41,7 @@ struct Frames {
     inequality: DataFrame,
     churn: DataFrame,
     cohorts: DataFrame,
+    cohort_activity: DataFrame,
     labor: DataFrame,
     patrol: DataFrame,
 }
@@ -306,6 +307,7 @@ impl Frames {
             inequality: read_parquet(output_dir, "inequality")?,
             churn: read_parquet(output_dir, "labor_churn")?,
             cohorts: read_parquet(output_dir, "labor_cohorts")?,
+            cohort_activity: read_parquet(output_dir, "labor_cohort_activity")?,
             labor: read_parquet(output_dir, "labor_monthly")?,
             patrol: read_parquet(output_dir, "patrol")?,
         })
@@ -795,6 +797,7 @@ fn labor_artifacts_with_meta(frames: &Frames, meta: CommonMeta) -> Result<(Value
 
     let churn = churn_rows(&frames.churn, &meta.default_wiki, "month", &meta.max_month)?;
     let cohorts = cohort_rows(frames, &meta.default_wiki)?;
+    let cohort_activity = cohort_activity_rows(&frames.cohort_activity, &meta.default_wiki)?;
 
     let defaults = json!({
         "defaultWiki": meta.default_wiki,
@@ -814,6 +817,7 @@ fn labor_artifacts_with_meta(frames: &Frames, meta: CommonMeta) -> Result<(Value
         })).collect::<Vec<_>>(),
         "churn": churn,
         "cohorts": cohorts,
+        "cohortActivity": cohort_activity,
     });
     Ok((defaults, meta_json(&meta, true)))
 }
@@ -843,6 +847,23 @@ fn cohort_rows(frames: &Frames, wiki: &str) -> Result<Vec<Value>> {
             })
         })
         .collect())
+}
+
+fn cohort_activity_rows(frame: &DataFrame, wiki: &str) -> Result<Vec<Value>> {
+    let mut rows = Vec::new();
+    for row in 0..frame.height() {
+        if !selected_wiki_row(frame, row, wiki)? {
+            continue;
+        }
+        rows.push(json!({
+            "cohort_year": string(frame, "cohort_year", row)?.context("cohort year is null")?,
+            "activity_year": string(frame, "activity_year", row)?.context("activity year is null")?,
+            "activity_tier": string(frame, "activity_tier", row)?.context("activity tier is null")?,
+            "tier_rank": integer(frame, "tier_rank", row)?.context("activity tier rank is null")?,
+            "editors": integer(frame, "editors", row)?.context("cohort activity editor count is null")?,
+        }));
+    }
+    Ok(rows)
 }
 
 #[derive(Default)]
@@ -1822,6 +1843,17 @@ pub fn write_site_fixture(output_dir: &Path) -> Result<()> {
         )
         .expect("static fixture columns have equal lengths")),
         (
+        "labor_cohort_activity",
+        df!(
+            "cohort_year" => &["2025", "2025", "2026"],
+            "activity_year" => &["2026", "2026", "2026"],
+            "activity_tier" => &["0 edits", "1200+ edits", "1-12 edits"],
+            "tier_rank" => &[0_u32, 5, 1],
+            "editors" => &[2_u32, 3, 4],
+            "wiki" => &["nlwiki", "nlwiki", "ptwiki"],
+        )
+        .expect("static fixture columns have equal lengths")),
+        (
         "labor_monthly",
         df!(
             "year_month" => &["2025-12", "2026-01", "2026-01", "2026-01", "2026-01", "2026-01"],
@@ -2104,6 +2136,14 @@ mod tests {
         let labor = read_json(&first.path().join("defaults_labor.json"))?;
         assert_eq!(labor["churn"][1]["active_editors"], 16);
         assert_eq!(labor["churn"][1]["arrivals"], 5);
+        assert_eq!(labor["cohortActivity"].as_array().unwrap().len(), 5);
+        assert!(
+            labor["cohortActivity"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["activity_year"] == "2026")
+        );
 
         let business = read_json(&first.path().join("defaults_business.json"))?;
         assert_eq!(business["tiers"][0]["tier"], "1-12 edits");

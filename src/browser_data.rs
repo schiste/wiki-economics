@@ -405,6 +405,9 @@ fn aggregate_global_metric(metric: &str, frame: DataFrame) -> Result<DataFrame> 
     const CHURN_SUMS: &[&str] = &["active_editors", "arrivals", "departures"];
     const COHORT_KEYS: &[&str] = &["cohort_year", "year"];
     const COHORT_SUMS: &[&str] = &["survived_editors", "initial_editors"];
+    const COHORT_ACTIVITY_KEYS: &[&str] =
+        &["cohort_year", "activity_year", "activity_tier", "tier_rank"];
+    const COHORT_ACTIVITY_SUMS: &[&str] = &["editors"];
     const LABOR_SUMS: &[&str] = &[
         "unique_editors",
         "total_edits",
@@ -454,6 +457,9 @@ fn aggregate_global_metric(metric: &str, frame: DataFrame) -> Result<DataFrame> 
                 .collect()?
         }
         MetricId::LaborCohorts => aggregate_sums(frame, COHORT_KEYS, COHORT_SUMS)?,
+        MetricId::LaborCohortActivity => {
+            aggregate_sums(frame, COHORT_ACTIVITY_KEYS, COHORT_ACTIVITY_SUMS)?
+        }
         MetricId::LaborMonthly => aggregate_sums(frame, GDP_KEYS, LABOR_SUMS)?,
         MetricId::Inequality => aggregate_global_inequality(frame)?,
         MetricId::Patrol => aggregate_global_patrol(frame)?,
@@ -782,9 +788,14 @@ mod tests {
     fn write_metric(root: &Path, wiki: &str, metric: &str, date_column: &str) -> Result<()> {
         let directory = root.join(wiki);
         fs::create_dir_all(&directory)?;
+        let dates = if matches!(date_column, "cohort_year" | "year" | "activity_year") {
+            &["2025", "2026"]
+        } else {
+            &["2025-12", "2026-01"]
+        };
         let mut frame = df!(
             "wiki" => &[wiki, wiki],
-            date_column => &["2025-12", "2026-01"],
+            date_column => dates,
             "value" => &[1_i64, 2],
         )
         .expect("browser metric fixture columns have equal lengths");
@@ -882,6 +893,14 @@ mod tests {
                 "year" => &["2025", "2026"],
                 "survived_editors" => &[8_i64, 16],
                 "initial_editors" => &[10_i64, 20],
+            ),
+            "labor_cohort_activity" => df!(
+                "wiki" => &["nlwiki", "ptwiki", "ptwiki"],
+                "cohort_year" => &["2025", "2025", "2026"],
+                "activity_year" => &["2025", "2026", "2026"],
+                "activity_tier" => &["0 edits", "1200+ edits", "1-12 edits"],
+                "tier_rank" => &[0_i64, 5, 1],
+                "editors" => &[4_i64, 2, 8],
             ),
             "labor_monthly" => df!(
                 "wiki" => wiki,

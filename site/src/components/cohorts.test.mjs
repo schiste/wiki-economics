@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {COHORT_ACTIVITY_TIERS, summarizeCohortActivity} from "./cohorts.js";
+
+const rows = [
+  {cohort_year: "2010", activity_year: "2026", activity_tier: "0 edits", editors: 5},
+  {cohort_year: "2010", activity_year: "2026", activity_tier: "1200+ edits", editors: 2},
+  {cohort_year: "2015", activity_year: "2026", activity_tier: "300-1199 edits", editors: 3},
+];
+
+test("the unfiltered cohort distribution includes every editor", () => {
+  const summary = summarizeCohortActivity(rows, COHORT_ACTIVITY_TIERS);
+
+  assert.equal(summary.activity_year, "2026");
+  assert.equal(summary.all_editors, 10);
+  assert.equal(summary.editors, 10);
+  assert.equal(summary.dropped_editors, 0);
+  assert.deepEqual(summary.cohorts.map(row => row.editors), [7, 3]);
+  assert.deepEqual(summary.cohorts.map(row => row.share), [0.7, 0.3]);
+});
+
+test("a selected current-year bucket drops every editor outside it", () => {
+  const summary = summarizeCohortActivity(rows, ["1200+ edits"]);
+
+  assert.equal(summary.all_editors, 10);
+  assert.equal(summary.editors, 2);
+  assert.equal(summary.dropped_editors, 8);
+  assert.deepEqual(summary.cohorts.map(row => row.editors), [2, 0]);
+  assert.deepEqual(summary.cohorts.map(row => row.dropped_editors), [5, 3]);
+  assert.deepEqual(summary.cohorts.map(row => row.share), [1, 0]);
+});
+
+test("clearing every bucket drops the whole population", () => {
+  const summary = summarizeCohortActivity(rows, []);
+
+  assert.equal(summary.editors, 0);
+  assert.equal(summary.dropped_editors, 10);
+  assert.ok(summary.cohorts.every(row => row.editors === 0));
+});

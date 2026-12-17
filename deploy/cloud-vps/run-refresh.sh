@@ -54,6 +54,7 @@ for required in \
   inequality.parquet \
   labor_churn.parquet \
   labor_cohorts.parquet \
+  labor_cohort_activity.parquet \
   labor_monthly.parquet \
   patrol.parquet
 do
@@ -63,7 +64,7 @@ do
   fi
 done
 
-for page in business.html gdp.html inequality.html labor.html patrol.html; do
+for page in business.html gdp.html inequality.html labor.html cohorts.html patrol.html; do
   if [ ! -f "$site_release/$page" ]; then
     echo "Site build is missing required page: $site_release/$page" >&2
     exit 1

@@ -406,7 +406,7 @@ mod tests {
         write_compute_input(data_dir.path(), wiki)?;
         let result = benchmark_iteration(wiki, data_dir.path(), output_dir.path(), 0, false, true)?;
 
-        assert_eq!(result.outputs.len(), 8);
+        assert_eq!(result.outputs.len(), 9);
         assert!(
             result
                 .outputs

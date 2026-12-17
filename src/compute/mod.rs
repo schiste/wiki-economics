@@ -3136,6 +3136,7 @@ mod tests {
             "inequality",
             "labor_churn",
             "labor_cohorts",
+            "labor_cohort_activity",
             "labor_monthly",
             "page_weekly_edits",
         ] {
@@ -4814,7 +4815,44 @@ mod tests {
         state.observe_partition(&earlier, 2023, 202312)?;
 
         assert_eq!(state.funnel_stats.get(&1), Some(&(2023, 3)));
-        assert_eq!(state.cohort_spans.get(&1), Some(&(2023, 2025)));
+        assert_eq!(state.cohort_spans.get(&1), Some(&(2023, 2025, 1)));
+        Ok(())
+    }
+
+    #[test]
+    fn cohort_activity_uses_latest_observed_year_even_when_no_registered_editor_is_active()
+    -> Result<()> {
+        let output_dir = TestDir::new()?;
+        let mut state = RegisteredState::new();
+        let registered = registered_base_df(&[(Some(1), 2025, 202501, 10)])?;
+        state.observe_partition(&registered, 2025, 202501)?;
+        let anonymous = DataFrame::new_infer_height(vec![
+            Column::new("user_type".into(), ["anonymous"]),
+            Column::new("event_user_id".into(), [None::<i64>]),
+            Column::new("revision_id".into(), [11_i64]),
+            Column::new("year".into(), [2026_i32]),
+        ])?;
+        state.observe_partition(&anonymous, 2026, 202601)?;
+
+        lifecycle::write_lifecycle_outputs("testwiki", output_dir.path(), state)?;
+
+        let activity_path = output_dir
+            .path()
+            .join("testwiki")
+            .join("labor_cohort_activity.parquet")
+            .to_string_lossy()
+            .to_string();
+        let activity = LazyFrame::scan_parquet(activity_path.as_str().into(), Default::default())?
+            .collect()?;
+        assert_eq!(
+            activity.column("activity_year")?.str()?.get(0),
+            Some("2026")
+        );
+        assert_eq!(
+            activity.column("activity_tier")?.str()?.get(0),
+            Some("0 edits")
+        );
+        assert_eq!(activity.column("editors")?.u32()?.get(0), Some(1));
         Ok(())
     }
 
@@ -4880,9 +4918,9 @@ mod tests {
     fn finalize_labor_cohorts_writes_output() -> Result<()> {
         init_test_tracing();
         let output_dir = TestDir::new()?;
-        let spans = HashMap::from([(1_i64, (2024, 2025)), (2, (2024, 2024))]);
+        let spans = HashMap::from([(1_i64, (2024, 2025, 1_200)), (2, (2024, 2024, 300))]);
 
-        finalize_labor_cohorts(spans, "testwiki", output_dir.path())?;
+        finalize_labor_cohorts(spans, Some(2025), "testwiki", output_dir.path())?;
 
         let path = output_dir
             .path()
@@ -4893,7 +4931,55 @@ mod tests {
         let df = LazyFrame::scan_parquet(path.as_str().into(), Default::default())?.collect()?;
         assert!(df.height() > 0);
         assert_eq!(df.column("wiki")?.str()?.get(0), Some("testwiki"));
+
+        let activity_path = output_dir
+            .path()
+            .join("testwiki")
+            .join("labor_cohort_activity.parquet")
+            .to_string_lossy()
+            .to_string();
+        let activity = LazyFrame::scan_parquet(activity_path.as_str().into(), Default::default())?
+            .collect()?;
+        let ranks = activity.column("tier_rank")?.u32()?;
+        let editors = activity.column("editors")?.u32()?;
+        let tiers = activity.column("activity_tier")?.str()?;
+        let total_editors: u32 = editors.into_no_null_iter().sum();
+        assert_eq!(total_editors, 2);
+        assert_eq!(
+            activity.column("activity_year")?.str()?.get(0),
+            Some("2025")
+        );
+        assert!((0..activity.height()).any(|row| {
+            ranks.get(row) == Some(0)
+                && tiers.get(row) == Some("0 edits")
+                && editors.get(row) == Some(1)
+        }));
+        assert!((0..activity.height()).any(|row| {
+            ranks.get(row) == Some(5)
+                && tiers.get(row) == Some("1200+ edits")
+                && editors.get(row) == Some(1)
+        }));
         Ok(())
+    }
+
+    #[test]
+    fn cohort_activity_buckets_match_annual_edit_thresholds() {
+        use lifecycle::cohort_activity_rank;
+
+        for (edits, rank) in [
+            (0, 0),
+            (1, 1),
+            (12, 1),
+            (13, 2),
+            (59, 2),
+            (60, 3),
+            (299, 3),
+            (300, 4),
+            (1_199, 4),
+            (1_200, 5),
+        ] {
+            assert_eq!(cohort_activity_rank(edits), rank, "edits={edits}");
+        }
     }
 
     #[test]

@@ -6776,7 +6776,7 @@ fn sum_conservation_column(frame: &DataFrame, name: &str, _path: &Path) -> Resul
 fn validate_date(value: &str, column: &str) -> Result<()> {
     let valid = if column == "week_start" {
         chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok()
-    } else if column == "cohort_year" || column == "year" {
+    } else if column == "cohort_year" || column == "year" || column == "activity_year" {
         value.len() == 4 && value.as_bytes().iter().all(u8::is_ascii_digit) && value != "0000"
     } else if column == "period" {
         let bytes = value.as_bytes();
@@ -9236,6 +9236,7 @@ mod tests {
             "activity_tier" => "1-12 edits",
             "week_start" => "2026-03-02",
             "cohort_year" | "year" => "2026",
+            "activity_year" => "2026",
             _ => "value",
         }
     }
@@ -9392,7 +9393,7 @@ mod tests {
         )
         .expect("publication summary fixture must be constructible");
         ParquetWriter::new(File::create(&path)?).finish(&mut frame)?;
-        assert!(summarize_batched(&path, &METRICS[8], 1).is_err());
+        assert!(summarize_batched(&path, &METRICS[9], 1).is_err());
 
         let mut frame = DataFrame::new(
             3,
@@ -9409,13 +9410,13 @@ mod tests {
         .expect("sorted publication summary fixture must be constructible");
         ParquetWriter::new(File::create(&path)?).finish(&mut frame)?;
 
-        let summary = summarize_batched(&path, &METRICS[8], 1)?;
+        let summary = summarize_batched(&path, &METRICS[9], 1)?;
         assert_eq!(summary.wiki_min, "frwiki");
         assert_eq!(summary.wiki_max, "ptwiki");
         assert_eq!(summary.minimum_date.as_deref(), Some("2026-07-13"));
         assert_eq!(summary.maximum_date.as_deref(), Some("2026-07-27"));
         assert_eq!(summary.conservation_total, Some(15));
-        assert!(summarize_batched(&path, &METRICS[8], 0).is_err());
+        assert!(summarize_batched(&path, &METRICS[9], 0).is_err());
 
         let wiki_only_path = directory.path().join("wiki-only.parquet");
         let mut wiki_only =
