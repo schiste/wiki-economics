@@ -311,6 +311,47 @@ enum Commands {
         lifecycle: PathBuf,
     },
 
+    /// Report whether a selected snapshot generation can be reused by an exact-snapshot run
+    #[command(hide = true)]
+    SnapshotGenerationStatus {
+        /// Wiki database name
+        wiki: String,
+
+        /// Exact snapshot generation to inspect
+        #[arg(long)]
+        version: String,
+    },
+
+    /// Move retained source-window inputs into a candidate data root
+    #[command(hide = true)]
+    StageRetainedSnapshotSources {
+        /// Wiki database name
+        wiki: String,
+
+        /// Exact snapshot generation to repair
+        #[arg(long)]
+        version: String,
+
+        /// Candidate data root that receives retained inputs
+        #[arg(long)]
+        target_data_dir: PathBuf,
+    },
+
+    /// Copy a validated staged generation into its production data root
+    #[command(hide = true)]
+    MaterializeSnapshotGeneration {
+        /// Wiki database name
+        wiki: String,
+
+        /// Exact snapshot generation to materialize
+        #[arg(long)]
+        version: String,
+
+        /// Production data root that receives the validated generation
+        #[arg(long)]
+        target_data_dir: PathBuf,
+    },
+
     /// Migrate an authenticated retained candidate into the current schema
     #[command(hide = true)]
     MigrateRetainedCandidate {
@@ -1425,6 +1466,40 @@ fn run_with_ops(cli: Cli, ops: &impl ApplicationOps) -> Result<()> {
             println!("{}", ready.display());
         }
 
+        Commands::SnapshotGenerationStatus { wiki, version } => {
+            match snapshot_generation_status(&data_dir, &wiki, &version)? {
+                SnapshotGenerationStatus::NotSelected => println!("not-selected"),
+                SnapshotGenerationStatus::SelectedValid => println!("selected-valid"),
+                SnapshotGenerationStatus::SelectedIncomplete(error) => {
+                    eprintln!("selected source generation needs staging: {error}");
+                    println!("selected-incomplete");
+                }
+            }
+        }
+
+        Commands::StageRetainedSnapshotSources {
+            wiki,
+            version,
+            target_data_dir,
+        } => {
+            let moved = fetch::stage_retained_snapshot_sources(
+                &data_dir,
+                &target_data_dir,
+                &wiki,
+                &version,
+            )?;
+            println!("staged {moved} retained source input(s) for {wiki} {version}");
+        }
+
+        Commands::MaterializeSnapshotGeneration {
+            wiki,
+            version,
+            target_data_dir,
+        } => {
+            storage::materialize_generation_snapshot(&data_dir, &target_data_dir, &wiki, &version)?;
+            println!("materialized {wiki} {version}");
+        }
+
         Commands::MigrateRetainedCandidate {
             wiki,
             version,
@@ -2038,6 +2113,29 @@ fn resolve_logging_run_id(cli: Option<&str>, environment: Option<&str>, pid: u32
         .or_else(|| environment.filter(|value| !value.is_empty()))
         .map(ToString::to_string)
         .unwrap_or_else(|| format!("standalone-{pid}"))
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum SnapshotGenerationStatus {
+    NotSelected,
+    SelectedValid,
+    SelectedIncomplete(String),
+}
+
+fn snapshot_generation_status(
+    data_dir: &Path,
+    wiki: &str,
+    version: &str,
+) -> Result<SnapshotGenerationStatus> {
+    if storage::current_snapshot_version(data_dir, wiki)?.as_deref() != Some(version) {
+        return Ok(SnapshotGenerationStatus::NotSelected);
+    }
+    Ok(
+        match storage::ensure_generation_manifest(data_dir, wiki, version) {
+            Ok(_) => SnapshotGenerationStatus::SelectedValid,
+            Err(error) => SnapshotGenerationStatus::SelectedIncomplete(format!("{error:#}")),
+        },
+    )
 }
 
 fn log_ansi_enabled_from(value: Option<&str>) -> bool {
@@ -3648,6 +3746,73 @@ mod tests {
         .expect("no-report recovery CLI should parse");
         run_with_ops(no_report, &TestApplication::default())
             .expect("no-report recovery should succeed");
+        Ok(())
+    }
+
+    #[test]
+    fn snapshot_generation_status_identifies_retained_selected_sources() -> Result<()> {
+        let data = TestDir::new()?;
+        assert_eq!(
+            snapshot_generation_status(data.path(), "afwiki", "2026-11")?,
+            SnapshotGenerationStatus::NotSelected
+        );
+
+        let manifest = storage::generation_manifest_path(data.path(), "afwiki", "2026-11")?;
+        fs::create_dir_all(manifest.parent().context("generation manifest parent")?)?;
+        fs::write(&manifest, b"{")?;
+        storage::write_current_snapshot_pointer_for_test(data.path(), "afwiki", "2026-11")?;
+
+        let status = snapshot_generation_status(data.path(), "afwiki", "2026-11")?;
+        let SnapshotGenerationStatus::SelectedIncomplete(error) = status else {
+            anyhow::bail!("expected a selected incomplete generation, got {status:?}");
+        };
+        assert!(
+            error.contains("invalid"),
+            "unexpected validation error: {error}"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn materialize_snapshot_generation_command_parses_target_root() -> Result<()> {
+        let cli = Cli::try_parse_from([
+            "wiki-econ",
+            "--data-dir",
+            "staging-data",
+            "materialize-snapshot-generation",
+            "afwiki",
+            "--version",
+            "2026-11",
+            "--target-data-dir",
+            "production-data",
+        ])?;
+        assert!(matches!(
+            cli.command,
+            Commands::MaterializeSnapshotGeneration { wiki, version, target_data_dir }
+                if wiki == "afwiki" && version == "2026-11" && target_data_dir == PathBuf::from("production-data")
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn stage_retained_snapshot_sources_command_parses_target_root() -> Result<()> {
+        let cli = Cli::try_parse_from([
+            "wiki-econ",
+            "--data-dir",
+            "production-data",
+            "stage-retained-snapshot-sources",
+            "afwiki",
+            "--version",
+            "2026-11",
+            "--target-data-dir",
+            "candidate-data",
+        ])?;
+        assert!(matches!(
+            cli.command,
+            Commands::StageRetainedSnapshotSources { wiki, version, target_data_dir }
+                if wiki == "afwiki" && version == "2026-11" && target_data_dir == PathBuf::from("candidate-data")
+        ));
         Ok(())
     }
 

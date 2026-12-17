@@ -63,7 +63,11 @@ if [ "$rebuild" -eq 1 ]; then
 else
   unset WIKI_ECON_PREPARE_REBUILD
 fi
-# Prepare immutable outputs in _candidates. The legacy stage wrappers
-# select the active generation and can write through the published symlink.
-# Only the scheduled publisher may activate a ready candidate.
-exec "$ROOT/deploy/toolforge/run-prepare-wiki.sh" "$wiki"
+# Route pinned admin work through the recovery wrapper. It keeps selected
+# generations immutable and stages a retained source generation before the
+# production pointer can be touched.
+admin_args=(--snapshot "$selected_snapshot")
+if [ "$rebuild" -eq 1 ]; then
+  admin_args+=(--rebuild)
+fi
+exec "$ROOT/deploy/toolforge/run-admin-prepare.sh" "$wiki" "${admin_args[@]}"

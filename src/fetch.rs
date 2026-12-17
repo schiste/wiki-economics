@@ -1753,6 +1753,102 @@ fn source_window_staging_dir(data_dir: &Path, wiki: &str) -> PathBuf {
         .join(SOURCE_WINDOW_STAGING_DIR)
 }
 
+/// Move retained, plan-owned source inputs into an isolated candidate data
+/// root so a repair can reuse them without mutating the production input path.
+/// The caller must hold the per-wiki preparation lock while moving these files.
+pub(crate) fn stage_retained_snapshot_sources(
+    source_data_dir: &Path,
+    target_data_dir: &Path,
+    wiki: &str,
+    snapshot: &str,
+) -> Result<usize> {
+    let (plan, _) = SnapshotPlan::load_or_resolve(source_data_dir, wiki, snapshot)?;
+    let Some(source_dir) = checked_source_window_staging_dir(source_data_dir, wiki, false)? else {
+        return Ok(0);
+    };
+    let target_dir = checked_source_window_staging_dir(target_data_dir, wiki, true)?
+        .context("candidate source-window directory was not created")?;
+
+    let mut moved = 0;
+    for source in plan.sources {
+        let filename = source.filename()?;
+        let retained = source_dir.join(filename);
+        let candidate = target_dir.join(filename);
+        let metadata = match fs::symlink_metadata(&retained) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        anyhow::ensure!(
+            metadata.file_type().is_file(),
+            "retained source input is not a regular file: {}",
+            retained.display()
+        );
+
+        match fs::symlink_metadata(&candidate) {
+            Ok(metadata) => {
+                anyhow::ensure!(
+                    metadata.file_type().is_file(),
+                    "candidate source input is not a regular file: {}",
+                    candidate.display()
+                );
+                continue;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+
+        fs::rename(&retained, &candidate).with_context(|| {
+            format!(
+                "failed to move retained source input {} into its candidate data root",
+                retained.display()
+            )
+        })?;
+        File::open(&source_dir)?.sync_all()?;
+        File::open(&target_dir)?.sync_all()?;
+        moved += 1;
+        info!(
+            wiki,
+            snapshot,
+            source = source.source_id,
+            "staged retained source input"
+        );
+    }
+    Ok(moved)
+}
+
+fn checked_source_window_staging_dir(
+    data_dir: &Path,
+    wiki: &str,
+    create: bool,
+) -> Result<Option<PathBuf>> {
+    anyhow::ensure!(
+        fs::symlink_metadata(data_dir)?.file_type().is_dir(),
+        "source-window data root is not a regular directory"
+    );
+    let mut path = data_dir.to_path_buf();
+    for component in ["raw", wiki, SOURCE_WINDOW_STAGING_DIR] {
+        path.push(component);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) => anyhow::ensure!(
+                metadata.file_type().is_dir(),
+                "source-window path component is not a regular directory: {}",
+                path.display()
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => {
+                return Ok(None);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&path)?;
+                File::open(path.parent().context("source-window path has no parent")?)?
+                    .sync_all()?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(Some(path))
+}
+
 fn source_download_temp_path(staging_dir: &Path, source_id: &str, run_id: &str) -> PathBuf {
     staging_dir.join(format!(
         ".{source_id}.{run_id}{SOURCE_WINDOW_DOWNLOAD_SUFFIX}"
@@ -4885,6 +4981,40 @@ mod tests {
         assert_eq!(
             snapshot_source_sizes(data_dir.path(), "enwiki", "2001-02", &sources)?,
             vec![Some(11)]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn stage_retained_snapshot_sources_moves_only_plan_owned_files() -> Result<()> {
+        let production = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        let wiki = "testwiki";
+        let snapshot = "2026-08";
+        let (plan, _) = SnapshotPlan::load_or_resolve(production.path(), wiki, snapshot)?;
+        let source = &plan.sources[0];
+        let filename = source.filename()?;
+        let production_dir = source_window_staging_dir(production.path(), wiki);
+        fs::create_dir_all(&production_dir)?;
+        let production_file = production_dir.join(filename);
+        fs::write(&production_file, b"retained source bytes")?;
+        fs::write(production_dir.join("operator-owned.txt"), b"leave alone")?;
+
+        assert_eq!(
+            stage_retained_snapshot_sources(production.path(), candidate.path(), wiki, snapshot)?,
+            1
+        );
+        let candidate_file = source_window_staging_dir(candidate.path(), wiki).join(filename);
+        assert_eq!(fs::read(&candidate_file)?, b"retained source bytes");
+        assert!(!production_file.exists());
+        assert_eq!(
+            fs::read(production_dir.join("operator-owned.txt"))?,
+            b"leave alone"
+        );
+
+        assert_eq!(
+            stage_retained_snapshot_sources(production.path(), candidate.path(), wiki, snapshot)?,
+            0
         );
         Ok(())
     }

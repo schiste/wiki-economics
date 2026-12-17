@@ -72,10 +72,14 @@ report_candidate_exit() {
 trap report_candidate_exit EXIT
 echo "=== candidate preparation start wiki=$wiki run_id=$WIKI_ECON_RUN_ID at=$(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
 
-"$ROOT/deploy/toolforge/run-with-lock.sh" \
-  "$WIKI_ECON_OUTPUT_DIR/_prepare-locks/$wiki.lock" \
-  "prepare:$wiki" \
-  "${WIKI_ECON_PREPARE_LOCK_STALE_SECS:-86400}" \
+if [ "${WIKI_ECON_PREPARE_LOCK_HELD:-0}" = "1" ]; then
   "$ROOT/deploy/toolforge/prepare-wiki-transaction.sh" "$wiki"
+else
+  "$ROOT/deploy/toolforge/run-with-lock.sh" \
+    "$WIKI_ECON_OUTPUT_DIR/_prepare-locks/$wiki.lock" \
+    "prepare:$wiki" \
+    "${WIKI_ECON_PREPARE_LOCK_STALE_SECS:-86400}" \
+    "$ROOT/deploy/toolforge/prepare-wiki-transaction.sh" "$wiki"
+fi
 
 echo "=== candidate preparation end wiki=$wiki run_id=$WIKI_ECON_RUN_ID at=$(date -u +%Y-%m-%dT%H:%M:%SZ) ==="

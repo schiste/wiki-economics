@@ -126,7 +126,7 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   so `jobs.yaml` points each on-demand Job's `command:` at its wrapper
   instead of setting the stage through an `envvars:` field.
 - `run-fleet-controller.sh`, `run-fleet-worker.sh`, `run-prepare-wiki.sh`,
-  `run-admin-dispatcher.sh`,
+  `run-admin-prepare.sh`, `run-admin-dispatcher.sh`,
   `run-with-lock.sh`, `run-publish-ready.sh`, and
   `publish-ready-transaction.sh` implement the production schedule. Long
   preparation holds a per-wiki NFS-safe heartbeat lock and never changes a
@@ -136,7 +136,11 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   quota-aware admission, and quarantine; see the
   [fleet scheduler](../../docs/fleet-scheduler.md). Admin history-source actions
   use a one-object transactional source window: download, validate, ingest,
-  commit, then release the compressed input.
+  commit, then release the compressed input. Pinned admin preparation keeps
+  the per-wiki lock for the full recovery; if its selected source generation is
+  incomplete, it moves retained source inputs into a reusable candidate data
+  root, validates the completed generation, and only then materializes it into
+  the production data root.
 - `run-refresh.sh` — wraps `scripts/refresh.sh` as an on-demand compatibility
   and recovery path; it is no longer the scheduled production path.
   Unlike Cloud VPS's `run-refresh.sh`, this does not keep a `releases/`
