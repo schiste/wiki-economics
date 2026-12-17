@@ -115,6 +115,17 @@ function commandFor(request) {
   const version = request.version ? ["--version", request.version] : [];
   switch (request.action) {
     case "run":
+      if (resourceClassFor(request, LIFECYCLE_PATH) === "isolated") {
+        if (!request.version) {
+          throw new Error("Isolated admin preparation requires an exact snapshot");
+        }
+        return {program: "bash", args: [
+          path.join(ROOT, "deploy", "toolforge", "run-fleet-isolated-prepare.sh"),
+          wiki,
+          "--snapshot",
+          request.version,
+        ]};
+      }
       return {program: BIN, args: [...common, "prepare-wiki", wiki, ...version, "--lifecycle", LIFECYCLE_PATH]};
     case "qualify":
       if (request.top50Campaign === true) {
