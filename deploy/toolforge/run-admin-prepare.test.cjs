@@ -31,6 +31,12 @@ printf 'lock:%s:%s:%s\\n' "$lock_dir" "$scope" "$stale" >> "$CALLS"
   fs.writeFileSync(path.join(wrappers, "run-prepare-wiki.sh"), `#!/usr/bin/env bash
 set -eu
 printf 'prepare:%s:%s:%s\\n' "$WIKI_ECON_DATA_DIR" "\${WIKI_ECON_PREPARE_REBUILD:-0}" "\${WIKI_ECON_PREPARE_LOCK_HELD:-0}" >> "$CALLS"
+receipt="$WIKI_ECON_DATA_DIR/retention/afwiki/2026-11.json"
+if [ -f "$receipt" ]; then
+  printf 'retention:%s\\n' "$(cat "$receipt")" >> "$CALLS"
+else
+  printf 'retention:missing\\n' >> "$CALLS"
+fi
 exit "\${PREPARE_EXIT:-0}"
 `, {mode: 0o755});
   fs.writeFileSync(binary, `#!/usr/bin/env bash
@@ -74,9 +80,10 @@ test("selected valid generations use the locked production preparation path", t 
   const result = run("selected-valid", ["--rebuild"]);
   assert.equal(result.status, 0, result.stderr);
   const lines = fs.readFileSync(calls, "utf8").trim().split("\n");
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 3);
   assert.match(lines[0], /^lock:/);
   assert.match(lines[1], new RegExp(`^prepare:${root}/data:1:1$`));
+  assert.equal(lines[2], "retention:missing");
 });
 
 test("successful preparation removes an obsolete staged generation", t => {
@@ -88,15 +95,40 @@ test("successful preparation removes an obsolete staged generation", t => {
   assert.equal(fs.existsSync(stage), false);
 });
 
-test("incomplete selected generations are staged, validated, materialized, then removed", t => {
+test("incomplete selected generations stage their retention receipt before preparation", t => {
   const {run, data, calls} = fixture(t);
+  const receipt = '{"schema_version":1,"authorized":"test"}';
+  const sourceReceipt = path.join(data, "retention/afwiki/2026-11.json");
+  fs.mkdirSync(path.dirname(sourceReceipt), {recursive: true});
+  fs.writeFileSync(sourceReceipt, receipt);
   const stage = path.join(data, ".admin-candidate-data/afwiki/2026-11");
   const result = run("selected-incomplete");
   assert.equal(result.status, 0, result.stderr);
   const lines = fs.readFileSync(calls, "utf8").trim().split("\n");
-  assert.deepEqual(lines.map(line => line.split(":")[0]), ["lock", "stage", "prepare", "materialize"]);
+  assert.deepEqual(lines.map(line => line.split(":")[0]), ["lock", "stage", "prepare", "retention", "materialize"]);
   assert.ok(lines.some(line => line === `prepare:${stage}:0:1`));
+  assert.ok(lines.includes(`retention:${receipt}`));
+  assert.equal(fs.readFileSync(sourceReceipt, "utf8"), receipt);
   assert.equal(fs.existsSync(stage), false);
+});
+
+
+
+test("incomplete preparation refuses a conflicting staged retention receipt", t => {
+  const {run, data, calls} = fixture(t);
+  const sourceReceipt = path.join(data, "retention/afwiki/2026-11.json");
+  const stagedReceipt = path.join(data, ".admin-candidate-data/afwiki/2026-11/retention/afwiki/2026-11.json");
+  fs.mkdirSync(path.dirname(sourceReceipt), {recursive: true});
+  fs.mkdirSync(path.dirname(stagedReceipt), {recursive: true});
+  fs.writeFileSync(sourceReceipt, "production-receipt");
+  fs.writeFileSync(stagedReceipt, "different-receipt");
+
+  const result = run("selected-incomplete");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Refusing to overwrite an inconsistent staged retention receipt/);
+  const lines = fs.readFileSync(calls, "utf8").trim().split("\n");
+  assert.equal(lines.some(line => line.startsWith("prepare:")), false);
+  assert.equal(fs.readFileSync(stagedReceipt, "utf8"), "different-receipt");
 });
 
 test("failed staged preparation retains its resumable data root", t => {
@@ -109,6 +141,7 @@ test("failed staged preparation retains its resumable data root", t => {
     "lock",
     "stage",
     "prepare",
+    "retention",
   ]);
 });
 
