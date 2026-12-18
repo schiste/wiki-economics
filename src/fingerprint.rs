@@ -13,7 +13,8 @@ use crate::metric_registry::{self, MetricId, PublicationScope};
 const RECEIPT_SCHEMA_VERSION: u32 = 1;
 const SITE_ALGORITHM_VERSION: &str = "observable-static-site-v9-exact-period-semantics";
 const DASHBOARD_DEFAULTS_ALGORITHM_VERSION: &str =
-    "rust-dashboard-defaults-v7-nonadditive-fail-closed";
+    "rust-dashboard-defaults-v8-optional-cohort-activity";
+const OPTIONAL_DASHBOARD_DEFAULT_METRIC_FILES: [&str; 1] = ["labor_cohort_activity.parquet"];
 const PARQUET_SUMMARY_BATCH_ROWS: usize = 250_000;
 const FALLBACK_DATE_COLUMNS: [&str; 6] = [
     "week_start",
@@ -864,9 +865,18 @@ fn site_source_inputs(site_dir: &Path) -> Result<Vec<TrackedPath>> {
 }
 
 fn dashboard_defaults_inputs(output_dir: &Path, workspace_dir: &Path) -> Result<Vec<TrackedPath>> {
-    let mut inputs = dashboard_default_metric_inputs()
-        .map(|name| TrackedPath::new(format!("data/{name}"), output_dir.join(name)))
-        .collect::<Vec<_>>();
+    let mut inputs = Vec::new();
+    for name in dashboard_default_metric_inputs() {
+        let path = output_dir.join(&name);
+        // Current-year cohort activity is an optional aggregate. When it has
+        // not been published, the defaults generator still emits historical
+        // cohort counts; adding this file later changes the input set and
+        // invalidates the cached defaults.
+        if OPTIONAL_DASHBOARD_DEFAULT_METRIC_FILES.contains(&name.as_str()) && !path.try_exists()? {
+            continue;
+        }
+        inputs.push(TrackedPath::new(format!("data/{name}"), path));
+    }
     let selected_wikis = site_selected_snapshot_versions(output_dir)?
         .into_iter()
         .map(|(wiki, _)| wiki)
@@ -1704,6 +1714,45 @@ mod tests {
         assert!(
             !dashboard_defaults_are_reusable(&output, &workspace, &defaults)
                 .expect("defaults corruption should be evaluated")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn dashboard_defaults_accept_missing_cohort_activity_and_invalidate_when_added() -> Result<()> {
+        let dir = TestDir::new()?;
+        let output = dir.path().join("output");
+        let workspace = dir.path().join("workspace");
+        let defaults = dir.path().join("defaults");
+        fs::create_dir_all(output.join("_stages"))?;
+        fs::create_dir_all(&defaults)?;
+        fs::write(
+            output.join(".publication-candidate.json"),
+            r#"{"artifacts":[{"name":"metric.json"}]}"#,
+        )?;
+        fs::write(
+            output.join(crate::publication::RECEIPT_FILE),
+            r#"{"selected_snapshot_versions":{"nlwiki":"2026-07"}}"#,
+        )?;
+        write_dashboard_metric_inputs(&output, "nlwiki")?;
+        write_dashboard_workspace_inputs(&workspace)?;
+        fs::write(output.join("manifest.json"), r#"{"status":"ready"}"#)?;
+        fs::write(defaults.join("gdp.json"), r#"{"rows":1}"#)?;
+
+        let activity = output.join("labor_cohort_activity.parquet");
+        let activity_bytes = fs::read(&activity)?;
+        fs::remove_file(&activity)?;
+
+        record_dashboard_defaults(&output, &workspace, &defaults)?;
+        assert!(
+            dashboard_defaults_are_reusable(&output, &workspace, &defaults)?,
+            "historical defaults should be reusable while current-year activity is absent"
+        );
+
+        fs::write(&activity, activity_bytes)?;
+        assert!(
+            !dashboard_defaults_are_reusable(&output, &workspace, &defaults)?,
+            "new current-year activity must invalidate defaults generated without it"
         );
         Ok(())
     }
