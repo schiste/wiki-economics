@@ -6500,11 +6500,25 @@ pub(crate) fn recover_publication_transactions(
 }
 
 fn load_lifecycle(path: &Path) -> Result<LifecycleRegistry> {
-    let registry: LifecycleRegistry = read_json(path)?;
+    let mut registry: LifecycleRegistry = read_json(path)?;
     ensure!(
         registry.schema_version == 1,
         "unsupported lifecycle schema version"
     );
+    // Toolforge keeps its operational wiki list in a persistent lifecycle file
+    // that can outlive a binary release. Supply newly introduced dataset
+    // contracts from this binary's versioned defaults without replacing the
+    // operator-managed wiki entries or existing contract values.
+    let defaults: LifecycleRegistry =
+        serde_json::from_str(include_str!("../config/wiki-lifecycle.json"))
+            .context("failed to parse embedded lifecycle defaults")?;
+    for (metric, contract) in defaults.publication_contract.datasets {
+        registry
+            .publication_contract
+            .datasets
+            .entry(metric)
+            .or_insert(contract);
+    }
     let expected: BTreeSet<_> = METRICS
         .iter()
         .map(|metric| metric.name.to_string())
@@ -15528,6 +15542,40 @@ mod tests {
             },
         );
         assert!(expected_metrics_for_wiki(&registry, "frwiki").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn lifecycle_load_backfills_missing_dataset_contracts_without_replacing_wikis() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let mut stale_registry: Value = read_json(&fixture.lifecycle_path)?;
+        let datasets = stale_registry["publication_contract"]["datasets"]
+            .as_object_mut()
+            .context("fixture datasets must be an object")?;
+        assert!(datasets.remove("labor_cohort_activity").is_some());
+
+        let stale_path = fixture
+            .lifecycle
+            .path()
+            .join("lifecycle-without-cohort-contract.json");
+        atomic_json(&stale_path, &stale_registry)?;
+
+        let loaded = load_lifecycle(&stale_path)?;
+        assert!(
+            loaded
+                .publication_contract
+                .datasets
+                .contains_key("labor_cohort_activity")
+        );
+        assert_eq!(
+            loaded.wikis.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["nlwiki"]
+        );
+
+        stale_registry["publication_contract"]["datasets"]["unexpected_metric"] =
+            json!({"coverage":"all_published","minimum_rows_per_wiki":1});
+        atomic_json(&stale_path, &stale_registry)?;
+        assert!(load_lifecycle(&stale_path).is_err());
         Ok(())
     }
 
