@@ -1098,6 +1098,11 @@ else
     labor_monthly.parquet \
     patrol.parquet
   do
+    # Current-year cohort activity is optional until the aggregate has been
+    # published. The site-only build can still serve historical cohorts.
+    if [ "$REFRESH_STAGE" = "site" ] && [ "$required" = "labor_cohort_activity.parquet" ]; then
+      continue
+    fi
     if [ ! -f "$WIKI_ECON_OUTPUT_DIR/$required" ]; then
       REFRESH_FAILURE_STAGE=artifact_check
       REFRESH_FAILURE_ERROR="required artifact is missing: $required"

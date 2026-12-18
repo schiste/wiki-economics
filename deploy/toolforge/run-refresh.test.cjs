@@ -90,6 +90,9 @@ for artifact in \\
   gdp_user_type_share.parquet inequality.parquet labor_churn.parquet \\
   labor_cohorts.parquet labor_cohort_activity.parquet labor_monthly.parquet patrol.parquet
 do
+  if [ "$artifact" = "labor_cohort_activity.parquet" ] && [ "\${FAKE_OMIT_COHORT_ACTIVITY:-0}" = "1" ]; then
+    continue
+  fi
   : > "$WIKI_ECON_OUTPUT_DIR/$artifact"
 done
 for page in business.html gdp.html inequality.html labor.html cohorts.html patrol.html edit-variation.html; do
@@ -359,6 +362,20 @@ test("a site-only refresh cannot discover or select a newer snapshot", () => {
   assert.equal(status.state, "succeeded");
   assert.equal(status.selectedSnapshot, null);
   assert.equal(status.stages.some((stage) => stage.stage === "snapshot_resolve"), false);
+});
+
+test("a site-only refresh accepts missing optional current-year cohort activity", () => {
+  const fixture = createFixture("site-without-cohort-activity");
+  const result = runFixture(fixture, {
+    WIKI_ECON_REFRESH_STAGE: "site",
+    FAKE_OMIT_COHORT_ACTIVITY: "1",
+    WIKI_ECON_RUN_ID: "site-without-cohort-activity-run",
+  });
+
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const status = JSON.parse(fs.readFileSync(path.join(fixture.output, ".refresh-status.json"), "utf8"));
+  assert.equal(status.state, "succeeded");
+  assert.equal(status.failingStage, null);
 });
 
 test("a demonstrably stale cross-job lock is recovered", () => {
