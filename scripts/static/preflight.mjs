@@ -100,6 +100,38 @@ if (process.argv.includes("--probe") && unsafeWorker("run-admin-prepare.sh")) {
 if (unsafeWorker(readFileSync(isolated, "utf8"))) fail(isolated, "Use candidate preparation only");
 const policy = JSON.parse(readFileSync("config/capacity-qualification.json", "utf8"));
 const registry = JSON.parse(readFileSync("config/wiki-lifecycle.json", "utf8"));
+
+// Catch lifecycle contract drift before Rust compilation. Runtime may fill
+// contracts missing from a persistent Toolforge registry, but the canonical
+// repository config must describe every metric shipped by the binary.
+const metricRegistrySource = readFileSync("src/metric_registry.rs", "utf8");
+const metricDefinitionsStart = metricRegistrySource.indexOf("pub(crate) const METRIC_DEFINITIONS");
+const metricDefinitionsEnd = metricRegistrySource.indexOf("\npub(crate) fn definitions", metricDefinitionsStart);
+const metricDefinitions = metricDefinitionsStart < 0 || metricDefinitionsEnd < 0
+  ? ""
+  : metricRegistrySource.slice(metricDefinitionsStart, metricDefinitionsEnd);
+const metricNames = [...metricDefinitions.matchAll(/^\s*name:\s*"([^"]+)",/gm)]
+  .map(([, name]) => name);
+const contractNames = Object.keys(registry?.publication_contract?.datasets ?? {});
+const contractDrift = [
+  ...(metricDefinitions ? [] : ["could not locate metric definitions"]),
+  ...(metricNames.length ? [] : ["no metric definitions found"]),
+  ...[...new Set(metricNames.filter((name, index) => metricNames.indexOf(name) !== index))]
+    .map(name => `duplicate metric: ${name}`),
+  ...metricNames.filter(name => !contractNames.includes(name)).map(name => `missing contract: ${name}`),
+  ...contractNames.filter(name => !metricNames.includes(name)).map(name => `unknown contract: ${name}`),
+];
+if (process.argv.includes("--probe")) {
+  const syntheticMissingContracts = contractNames.filter(name => name !== "labor_cohort_activity");
+  if (!metricNames.filter(name => !syntheticMissingContracts.includes(name))
+    .includes("labor_cohort_activity")) {
+    throw new Error("Missed a missing lifecycle dataset contract");
+  }
+}
+if (contractDrift.length) {
+  fail("config/wiki-lifecycle.json", "Publication contract drift: " + contractDrift.join(", "));
+}
+
 for (const [wiki, entry] of Object.entries(registry.wikis)) {
   if (entry.refresh === "scheduled" && entry.publication === "published" &&
       (!policy.wikis[wiki] || policy.wikis[wiki].publication_eligible === false)) {
