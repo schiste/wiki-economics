@@ -25,6 +25,27 @@ pub(crate) fn browser_metrics() -> impl Iterator<Item = &'static MetricDefinitio
     })
 }
 
+fn browser_metrics_for_output(output_dir: &Path) -> Result<Vec<&'static MetricDefinition>> {
+    let activity_file = MetricId::LaborCohortActivity.parquet_name();
+    let mut has_activity = output_dir.join(&activity_file).is_file();
+    if !has_activity {
+        for entry in fs::read_dir(output_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_name().to_string_lossy().starts_with('_') || !path.is_dir() {
+                continue;
+            }
+            if path.join(&activity_file).is_file() {
+                has_activity = true;
+                break;
+            }
+        }
+    }
+    Ok(browser_metrics()
+        .filter(|definition| definition.id != MetricId::LaborCohortActivity || has_activity)
+        .collect())
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BrowserDataEntry {
@@ -60,6 +81,7 @@ struct IndexSeed<'a> {
 }
 
 fn published_wikis(output_dir: &Path, allowlist: Option<&BTreeSet<String>>) -> Result<Vec<String>> {
+    let metrics = browser_metrics_for_output(output_dir)?;
     let mut wikis = Vec::new();
     for entry in fs::read_dir(output_dir)? {
         let entry = entry?;
@@ -72,7 +94,10 @@ fn published_wikis(output_dir: &Path, allowlist: Option<&BTreeSet<String>>) -> R
         if wiki.starts_with('_') || allowlist.is_some_and(|allowed| !allowed.contains(&wiki)) {
             continue;
         }
-        if browser_metrics().any(|metric| entry.path().join(metric.id.parquet_name()).is_file()) {
+        if metrics
+            .iter()
+            .any(|metric| entry.path().join(metric.id.parquet_name()).is_file())
+        {
             wikis.push(wiki);
         }
     }
@@ -92,7 +117,8 @@ fn build_index_with_previous(
     allowlist: Option<&BTreeSet<String>>,
     previous: Option<&BrowserDataIndex>,
 ) -> Result<(BrowserDataIndex, usize, usize)> {
-    materialize_global_partitions(output_dir, allowlist)?;
+    let metrics = browser_metrics_for_output(output_dir)?;
+    materialize_global_partitions(output_dir, allowlist, &metrics)?;
     let wikis = published_wikis(output_dir, allowlist)?;
     ensure!(
         !wikis.is_empty(),
@@ -107,7 +133,7 @@ fn build_index_with_previous(
     let mut reused = 0_usize;
     let mut rebuilt = 0_usize;
     for wiki in wikis {
-        for definition in browser_metrics() {
+        for definition in &metrics {
             let metric = definition.name;
             let date_column = definition
                 .date_column
@@ -193,7 +219,7 @@ fn build_index_with_previous(
             }
         }
     }
-    for definition in browser_metrics() {
+    for definition in &metrics {
         let metric = definition.name;
         let date_column = definition
             .date_column
@@ -265,7 +291,7 @@ fn build_index_with_previous(
             &right.file,
         ))
     });
-    for definition in browser_metrics() {
+    for definition in &metrics {
         let metric = definition.name;
         ensure!(
             entries.iter().any(|entry| entry.metric == metric),
@@ -294,6 +320,7 @@ fn build_index_with_previous(
 fn materialize_global_partitions(
     output_dir: &Path,
     allowlist: Option<&BTreeSet<String>>,
+    metrics: &[&MetricDefinition],
 ) -> Result<()> {
     let staging = output_dir.join(format!(".{GLOBAL_ROOT}.{}.tmp", std::process::id()));
     if staging.exists() {
@@ -301,7 +328,7 @@ fn materialize_global_partitions(
     }
     fs::create_dir_all(&staging)?;
     let result = (|| -> Result<()> {
-        for definition in browser_metrics() {
+        for definition in metrics {
             let metric = definition.name;
             let date_column = definition
                 .date_column
@@ -978,6 +1005,67 @@ mod tests {
     }
 
     #[test]
+    fn index_keeps_unmerged_cohort_activity_from_per_wiki_shards() -> Result<()> {
+        let output = TestDir::new()?;
+        write_complete_wiki(output.path(), "nlwiki")?;
+
+        materialize(output.path(), None)?;
+
+        let index = read_index(&output.path().join(INDEX_FILENAME))?;
+        assert_eq!(index.entries.len(), browser_metrics().count());
+        assert!(
+            index
+                .entries
+                .iter()
+                .any(|entry| entry.metric == "labor_cohorts")
+        );
+        assert!(
+            index
+                .entries
+                .iter()
+                .any(|entry| { entry.metric == "labor_cohort_activity" && entry.scope == "wiki" })
+        );
+        assert!(
+            !index.entries.iter().any(|entry| {
+                entry.metric == "labor_cohort_activity" && entry.scope == "global"
+            })
+        );
+        validate(output.path(), None)?;
+        Ok(())
+    }
+
+    #[test]
+    fn index_omits_cohort_activity_when_no_merged_or_per_wiki_data_exists() -> Result<()> {
+        let output = TestDir::new()?;
+        write_complete_wiki(output.path(), "nlwiki")?;
+        let activity = output.path().join("nlwiki/labor_cohort_activity.parquet");
+        let sidecar = artifact_receipt::sidecar_path(&activity)?;
+        if sidecar.is_file() {
+            fs::remove_file(sidecar)?;
+        }
+        fs::remove_file(activity)?;
+
+        materialize(output.path(), None)?;
+
+        let index = read_index(&output.path().join(INDEX_FILENAME))?;
+        assert_eq!(index.entries.len(), browser_metrics().count() - 1);
+        assert!(
+            index
+                .entries
+                .iter()
+                .any(|entry| entry.metric == "labor_cohorts")
+        );
+        assert!(
+            index
+                .entries
+                .iter()
+                .all(|entry| entry.metric != "labor_cohort_activity")
+        );
+        validate(output.path(), None)?;
+        Ok(())
+    }
+
+    #[test]
     fn index_reuses_only_entries_with_the_same_artifact_receipt() -> Result<()> {
         let output = TestDir::new()?;
         write_complete_wiki(output.path(), "nlwiki")?;
@@ -1239,7 +1327,8 @@ mod tests {
         let mut broken = df!("wiki" => &["nlwiki"], "year_month" => &["2026-01"])?;
         ParquetWriter::new(File::create(invalid.path().join("gdp.parquet"))?)
             .finish(&mut broken)?;
-        assert!(materialize_global_partitions(invalid.path(), None).is_err());
+        let metrics = browser_metrics_for_output(invalid.path())?;
+        assert!(materialize_global_partitions(invalid.path(), None, &metrics).is_err());
         assert!(
             !invalid
                 .path()

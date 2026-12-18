@@ -6,13 +6,13 @@ title: Editor Cohorts
 
 <div class="page-intro">
 
-See how Wikipedia's editor population is distributed by the year editors made their first edit. The activity filter uses each edition's latest published calendar year (year to date when that year is still in progress). Editors outside the selected edit-count buckets are dropped from the distribution and counted below.
+See how Wikipedia's editor population is distributed by the year editors made their first edit. Where available, the activity filter uses each edition's latest published calendar year (year to date when that year is still in progress). With every bucket selected, the distribution includes all registered editors.
 
 </div>
 
 ```js
 import {aggregateCohorts, makeJsonLoader, makeRowsLoader, fmtNum, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
-import {COHORT_ACTIVITY_TIERS, summarizeCohortActivity} from "./components/cohorts.js"
+import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity} from "./components/cohorts.js"
 import {createCohortFilterBar} from "./components/cohort-filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
@@ -22,7 +22,10 @@ const loadDefaults = makeJsonLoader(FileAttachment("data/defaults_labor.json"))
 const loadCohortRows = makeRowsLoader({
   cohorts: "labor_cohorts",
   activity: "labor_cohort_activity",
-})
+}, {optionalMetrics: ["labor_cohort_activity"]})
+const loadCohortActivityRows = makeRowsLoader({
+  activity: "labor_cohort_activity",
+}, {optionalMetrics: ["labor_cohort_activity"]})
 ```
 
 ```js
@@ -39,6 +42,10 @@ try {
     const defaults = await loadDefaults()
     cohortData = defaults.cohorts
     cohortActivityData = defaults.cohortActivity ?? []
+    if (cohortActivityData.length === 0) {
+      const {activity} = await loadCohortActivityRows(wiki)
+      cohortActivityData = activity.filter(row => wikiMatches(row, wiki))
+    }
   } else {
     const {cohorts, activity} = await loadCohortRows(wiki)
     cohortData = aggregateCohorts(cohorts.filter(row => wikiMatches(row, wiki)))
@@ -48,14 +55,27 @@ try {
   doneLoading()
 }
 const cohortSummary = summarizeCohortActivity(cohortActivityData, activityTiers)
+const activityAvailable = cohortActivityData.length > 0
+const allBucketsSelected = COHORT_ACTIVITY_TIERS.every(tier => activityTiers.includes(tier))
+const allPopulationCohorts = allEditorCohortDistribution(cohortData)
+const hasHistoricalPopulation = allPopulationCohorts.length > 0
+const allPopulationEditors = allPopulationCohorts.reduce((total, row) => total + row.editors, 0)
+const cohortDistribution = activityAvailable
+  ? cohortSummary.cohorts
+  : allBucketsSelected && hasHistoricalPopulation ? allPopulationCohorts : []
+const distributionEditors = activityAvailable
+  ? cohortSummary.editors
+  : allBucketsSelected && hasHistoricalPopulation ? allPopulationEditors : 0
+const droppedEditors = activityAvailable ? cohortSummary.dropped_editors : 0
+const allDistributionEditors = activityAvailable ? cohortSummary.all_editors : allPopulationEditors
 const activityYear = cohortSummary.activity_year ?? maxMonth?.slice(0, 4) ?? "latest available"
-const visibleCohorts = cohortSummary.cohorts.filter(row => row.editors > 0)
+const visibleCohorts = cohortDistribution.filter(row => row.editors > 0)
 ```
 
 ```js
 pageExportBar([
-  {name: "cohort_activity_distribution", data: visibleCohorts},
-  {name: "cohort_activity_dropped", data: cohortSummary.cohorts.map(row => ({
+  {name: activityAvailable ? "cohort_activity_distribution" : "cohort_population_distribution", data: visibleCohorts},
+  {name: activityAvailable ? "cohort_activity_dropped" : "cohort_population_dropped", data: cohortDistribution.map(row => ({
     cohort_year: row.cohort_year,
     all_editors: row.all_editors,
     selected_editors: row.editors,
@@ -64,29 +84,37 @@ pageExportBar([
 ])
 ```
 
-<div class="kpi-row">
+${!activityAvailable ? html`<div class="note activity-pending" role="status"><strong>Current-year activity data is not available for ${wiki} yet.</strong> ${allBucketsSelected && hasHistoricalPopulation ? "The full population is shown from the historical cohort data; edit-count subsets will work when activity data is published." : allBucketsSelected ? "Historical cohort population data is also unavailable for this edition." : "Select all edit-count buckets to see the full population while this edition's activity data is processed and published."}</div>` : null}
+
+${visibleCohorts.length > 0 ? html`<div class="kpi-row">
   <div class="kpi-card">
-    <div class="kpi-value">${fmtNum(cohortSummary.editors)}</div>
-    <div class="kpi-label">Editors in selected buckets</div>
-    <div class="kpi-sub">${activityYear} activity</div>
+    <div class="kpi-value">${fmtNum(distributionEditors)}</div>
+    <div class="kpi-label">${activityAvailable ? "Editors in selected buckets" : "Registered editors"}</div>
+    <div class="kpi-sub">${activityAvailable ? `${activityYear} activity` : "All buckets selected · historical count"}</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-value">${fmtNum(cohortSummary.dropped_editors)}</div>
+    <div class="kpi-value">${fmtNum(droppedEditors)}</div>
     <div class="kpi-label">Dropped by filter</div>
-    <div class="kpi-sub">${fmtNum(cohortSummary.all_editors)} editors in all buckets</div>
+    <div class="kpi-sub">${fmtNum(allDistributionEditors)} editors in all buckets</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${visibleCohorts.length}</div>
     <div class="kpi-label">First-edit cohorts shown</div>
     <div class="kpi-sub">Share is of selected editors</div>
   </div>
-</div>
+</div>` : activityAvailable ? html`<p>No editors match the selected buckets for ${wiki}.</p>` : null}
 
 <div class="chart-section">
 
 ## Current-Year Cohort Distribution
 
-<div class="note">Activity buckets count edits in ${activityYear} for ${wiki}. The year may be partial while new monthly data is being published. “0 edits” includes registered editors who did not edit in that year. With every bucket selected, the chart includes the full registered editor population. Selecting a subset drops everyone in other buckets, including “0 edits”.</div>
+${activityAvailable
+  ? html`<div class="note">Activity buckets count edits in ${activityYear} for ${wiki}. The year may be partial while new monthly data is being published. “0 edits” includes registered editors who did not edit in that year. With every bucket selected, the chart includes the full registered editor population. Selecting a subset drops everyone in other buckets, including “0 edits”.</div>`
+  : allBucketsSelected && hasHistoricalPopulation
+    ? html`<div class="note">Activity counts for ${wiki} are pending. With every bucket selected, this chart shows all registered editors using the published historical cohort data. Edit-count subsets will apply once activity data is published.</div>`
+    : allBucketsSelected
+      ? html`<div class="note">Activity counts and historical cohort population data are not available for ${wiki} yet.</div>`
+      : html`<div class="note">Current-year activity counts for ${wiki} are pending, so this bucket selection cannot be applied yet. Select all buckets to see the full registered-editor distribution.</div>`}
 
 ```js
 visibleCohorts.length > 0 ? withExport(Plot.plot({
@@ -94,7 +122,7 @@ visibleCohorts.length > 0 ? withExport(Plot.plot({
   height: 390,
   marginBottom: 55,
   x: {label: "Year of first edit", tickRotate: -45},
-  y: {label: "Editors in selected buckets", grid: true},
+  y: {label: activityAvailable ? "Editors in selected buckets" : "Registered editors", grid: true},
   marks: [
     Plot.barY(visibleCohorts, {x: "cohort_year", y: "editors", fill: "#2674a6"}),
     Plot.tip(visibleCohorts, Plot.pointerX({
@@ -103,10 +131,12 @@ visibleCohorts.length > 0 ? withExport(Plot.plot({
       title: d => `${d.cohort_year}\nEditors: ${fmtNum(d.editors)}\nShare: ${(d.share * 100).toFixed(1)}%\nDropped: ${fmtNum(d.dropped_editors)}`,
     })),
   ],
-}), visibleCohorts, "current_year_cohort_distribution") : html`<p>No editors match the selected buckets for ${wiki}.</p>`
+}), visibleCohorts, activityAvailable ? "current_year_cohort_distribution" : "cohort_population_distribution") : activityAvailable
+  ? html`<p>No editors match the selected buckets for ${wiki}.</p>`
+  : null
 ```
 
-${cohortSummary.all_editors > 0 ? Inputs.table(cohortSummary.cohorts.map(row => ({
+${distributionEditors > 0 ? Inputs.table(cohortDistribution.map(row => ({
   cohort: row.cohort_year,
   editors: row.editors,
   share: `${(row.share * 100).toFixed(1)}%`,
@@ -115,7 +145,7 @@ ${cohortSummary.all_editors > 0 ? Inputs.table(cohortSummary.cohorts.map(row => 
 })), {
   header: {cohort: "First-edit year", editors: "Selected editors", share: "Share of selected", dropped: "Dropped", all: "All editors"},
   sort: "cohort",
-}) : html`<p>No cohort activity data is available for ${wiki}.</p>`}
+}) : activityAvailable ? html`<p>No cohort activity data is available for ${wiki}.</p>` : null}
 
 <details class="methodology">
 <summary>How is this calculated?</summary>

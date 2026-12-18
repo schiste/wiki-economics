@@ -307,7 +307,7 @@ impl Frames {
             inequality: read_parquet(output_dir, "inequality")?,
             churn: read_parquet(output_dir, "labor_churn")?,
             cohorts: read_parquet(output_dir, "labor_cohorts")?,
-            cohort_activity: read_parquet(output_dir, "labor_cohort_activity")?,
+            cohort_activity: read_optional_parquet(output_dir, "labor_cohort_activity")?,
             labor: read_parquet(output_dir, "labor_monthly")?,
             patrol: read_parquet(output_dir, "patrol")?,
         })
@@ -324,6 +324,23 @@ fn read_parquet(output_dir: &Path, metric: &str) -> Result<DataFrame> {
     .finish()
     .map_err(anyhow::Error::from);
     frame.with_context(|| format!("failed to read merged dashboard input {path:?}"))
+}
+
+fn read_optional_parquet(output_dir: &Path, metric: &str) -> Result<DataFrame> {
+    let path = output_dir.join(format!("{metric}.parquet"));
+    let file = match File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(DataFrame::default());
+        }
+        Err(error) => return Err(error).with_context(|| format!("failed to open {path:?}")),
+    };
+    ParquetReader::new(file)
+        .set_low_memory(true)
+        .read_parallel(ParallelStrategy::None)
+        .finish()
+        .map_err(anyhow::Error::from)
+        .with_context(|| format!("failed to read merged dashboard input {path:?}"))
 }
 
 fn publish_json_set(output_dir: &Path, artifacts: &BTreeMap<&str, Value>) -> Result<()> {
@@ -2085,6 +2102,30 @@ mod tests {
 
     fn read_json(path: &Path) -> Result<Value> {
         Ok(serde_json::from_slice(&fs::read(path)?)?)
+    }
+
+    #[test]
+    fn missing_merged_cohort_activity_keeps_historical_cohort_defaults() -> Result<()> {
+        let input = TestDir::new()?;
+        let destination = TestDir::new()?;
+        write_site_fixture(input.path())?;
+        let activity = input.path().join("labor_cohort_activity.parquet");
+        let sidecar = crate::artifact_receipt::sidecar_path(&activity)?;
+        if sidecar.is_file() {
+            fs::remove_file(sidecar)?;
+        }
+        fs::remove_file(activity)?;
+
+        materialize_into(input.path(), destination.path())?;
+
+        let labor = read_json(&destination.path().join("defaults_labor.json"))?;
+        assert_eq!(labor["cohortActivity"], json!([]));
+        assert!(
+            labor["cohorts"]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty())
+        );
+        Ok(())
     }
 
     #[test]
