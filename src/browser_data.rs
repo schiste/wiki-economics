@@ -1040,6 +1040,9 @@ mod tests {
         write_complete_wiki(output.path(), "nlwiki")?;
         let activity = output.path().join("nlwiki/labor_cohort_activity.parquet");
         let sidecar = artifact_receipt::sidecar_path(&activity)?;
+        // Model a copied publication receipt so the test exercises stale
+        // sidecar cleanup before removing the unavailable shard.
+        fs::write(&sidecar, b"fixture receipt")?;
         if sidecar.is_file() {
             fs::remove_file(sidecar)?;
         }

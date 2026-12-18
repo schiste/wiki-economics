@@ -2111,6 +2111,9 @@ mod tests {
         write_site_fixture(input.path())?;
         let activity = input.path().join("labor_cohort_activity.parquet");
         let sidecar = crate::artifact_receipt::sidecar_path(&activity)?;
+        // Model a copied publication receipt so the test exercises stale
+        // sidecar cleanup before removing the unavailable aggregate.
+        fs::write(&sidecar, b"fixture receipt")?;
         if sidecar.is_file() {
             fs::remove_file(sidecar)?;
         }
@@ -2125,6 +2128,19 @@ mod tests {
                 .as_array()
                 .is_some_and(|rows| !rows.is_empty())
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unreadable_optional_cohort_activity_returns_an_error() -> Result<()> {
+        let input = TestDir::new()?;
+        let not_a_directory = input.path().join("not-a-directory");
+        fs::write(&not_a_directory, b"file")?;
+
+        let error = read_optional_parquet(&not_a_directory, "labor_cohort_activity")
+            .expect_err("a non-NotFound open error must not be treated as missing data");
+
+        assert!(format!("{error:#}").contains("failed to open"));
         Ok(())
     }
 
