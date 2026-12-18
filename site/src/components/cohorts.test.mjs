@@ -1,12 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {COHORT_ACTIVITY_TIERS, summarizeCohortActivity} from "./cohorts.js";
+import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity} from "./cohorts.js";
 
 const rows = [
   {cohort_year: "2010", activity_year: "2026", activity_tier: "0 edits", editors: 5},
   {cohort_year: "2010", activity_year: "2026", activity_tier: "1200+ edits", editors: 2},
   {cohort_year: "2015", activity_year: "2026", activity_tier: "300-1199 edits", editors: 3},
 ];
+
+test("the all-editor fallback counts each first-edit cohort once", () => {
+  const distribution = allEditorCohortDistribution([
+    {cohort_year: "2010", year: "2010", initial_editors: 80},
+    {cohort_year: "2010", year: "2011", initial_editors: 80},
+    {cohort_year: "2015", year: "2015", initial_editors: 20},
+    {cohort_year: "2020", year: "2020", initial_editors: 0},
+  ]);
+
+  assert.deepEqual(distribution, [
+    {cohort_year: "2010", all_editors: 80, editors: 80, dropped_editors: 0, share: 0.8},
+    {cohort_year: "2015", all_editors: 20, editors: 20, dropped_editors: 0, share: 0.2},
+  ]);
+});
 
 test("the unfiltered cohort distribution includes every editor", () => {
   const summary = summarizeCohortActivity(rows, COHORT_ACTIVITY_TIERS);

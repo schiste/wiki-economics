@@ -61,8 +61,9 @@ function validateBrowserIndex(index) {
   return index;
 }
 
-export function selectBrowserEntries(index, metrics, wiki, {startPeriod, endPeriod} = {}) {
+export function selectBrowserEntries(index, metrics, wiki, {startPeriod, endPeriod, optionalMetrics = []} = {}) {
   const requested = new Set(Object.values(metrics));
+  const optional = new Set(optionalMetrics);
   const all = isAllWikis(wiki);
   const selected = index.entries.filter(entry => requested.has(entry.metric)
     && (all
@@ -72,7 +73,7 @@ export function selectBrowserEntries(index, metrics, wiki, {startPeriod, endPeri
       : entry.scope === "wiki" && entry.wiki === wiki));
   const available = new Set(selected.map(entry => entry.metric));
   for (const metric of requested) {
-    if (!available.has(metric)) {
+    if (!available.has(metric) && !optional.has(metric)) {
       throw new Error(`Browser data index has no ${metric} partition for ${wiki}`);
     }
   }
@@ -104,6 +105,7 @@ export function makeRowsLoader(metrics, {
   cache = createBrowserCache(),
   decode = decodeParquet,
   now = () => performance.now(),
+  optionalMetrics = [],
 } = {}) {
   let indexPromise;
   let expiresAt = 0;
@@ -129,7 +131,7 @@ export function makeRowsLoader(metrics, {
 
   return async function loadRows(wiki, range = {}) {
     const {index, url} = await indexAndUrl();
-    const entries = selectBrowserEntries(index, metrics, wiki, range);
+    const entries = selectBrowserEntries(index, metrics, wiki, {...range, optionalMetrics});
     const key = JSON.stringify([index.generation, wiki, entries.map(entry => entry.file)]);
     if (pending.has(key)) return pending.get(key);
     const task = (async () => {

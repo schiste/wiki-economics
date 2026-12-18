@@ -5,6 +5,27 @@ export const COHORT_ACTIVITY_TIERS = Object.freeze([
   ...activityTierLabels("year"),
 ]);
 
+/** Use the first observed year of each cohort to show the full population. */
+export function allEditorCohortDistribution(rows) {
+  const counts = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const cohort = String(row.cohort_year ?? "");
+    if (!cohort || String(row.year ?? "") !== cohort) continue;
+    const count = Number(row.initial_editors);
+    if (!Number.isSafeInteger(count) || count <= 0) continue;
+    counts.set(cohort, (counts.get(cohort) ?? 0) + count);
+  }
+
+  const total = Array.from(counts.values()).reduce((sum, count) => sum + count, 0);
+  return Array.from(counts, ([cohort_year, editors]) => ({
+    cohort_year,
+    all_editors: editors,
+    editors,
+    dropped_editors: 0,
+    share: total > 0 ? editors / total : 0,
+  })).sort((left, right) => Number(left.cohort_year) - Number(right.cohort_year));
+}
+
 /**
  * Summarize the current published-year cohort counts after activity-tier filtering.
  * Editors outside the selected buckets remain in `all_editors` and are counted

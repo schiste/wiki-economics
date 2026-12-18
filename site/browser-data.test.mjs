@@ -26,6 +26,25 @@ const shard = n => ({...partition, wiki: "all", scope: "global", shard: String(n
   sha256: createHash("sha256").update(new Uint8Array(buffer(n))).digest("hex")});
 const emptyCache = {get: async () => undefined, put: async () => true};
 
+test("optional activity partitions may be absent while cohort history remains loadable", async () => {
+  const cohortPartition = {...partition, metric: "labor_cohorts", wiki: "nlwiki",
+    file: "browser-data/labor_cohorts/nlwiki.parquet", bytes: 1, minimum_date: "2020", maximum_date: "2026",
+    sha256: createHash("sha256").update(new Uint8Array(buffer(7))).digest("hex")};
+  const load = makeRowsLoader({cohorts: "labor_cohorts", activity: "labor_cohort_activity"}, {
+    optionalMetrics: ["labor_cohort_activity"],
+    cache: emptyCache,
+    decode: async () => [{cohort_year: "2020"}],
+    fetchImpl: async url => url.endsWith("index.json")
+      ? response([cohortPartition])
+      : {ok: true, arrayBuffer: async () => buffer(7)},
+  });
+
+  assert.deepEqual(await load("nlwiki"), {
+    cohorts: [{cohort_year: "2020"}],
+    activity: [],
+  });
+});
+
 test("overlap reads, coalesce requests and preserve order across reversed completion", async () => {
   const starts = [];
   const release = [];
