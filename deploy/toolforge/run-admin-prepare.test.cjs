@@ -1,0 +1,130 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const {spawnSync} = require("node:child_process");
+const {test} = require("node:test");
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-admin-prepare-"));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const wrappers = path.join(root, "deploy/toolforge");
+  fs.mkdirSync(wrappers, {recursive: true});
+
+  const script = path.join(wrappers, "run-admin-prepare.sh");
+  fs.copyFileSync(path.join(__dirname, path.basename(script)), script);
+  fs.chmodSync(script, 0o755);
+  const calls = path.join(root, "calls.txt");
+  const binary = path.join(root, "wiki-econ");
+
+  fs.writeFileSync(path.join(wrappers, "run-with-lock.sh"), `#!/usr/bin/env bash
+set -eu
+lock_dir=$1
+scope=$2
+stale=$3
+shift 3
+printf 'lock:%s:%s:%s\\n' "$lock_dir" "$scope" "$stale" >> "$CALLS"
+"$@"
+`, {mode: 0o755});
+  fs.writeFileSync(path.join(wrappers, "run-prepare-wiki.sh"), `#!/usr/bin/env bash
+set -eu
+printf 'prepare:%s:%s:%s\\n' "$WIKI_ECON_DATA_DIR" "\${WIKI_ECON_PREPARE_REBUILD:-0}" "\${WIKI_ECON_PREPARE_LOCK_HELD:-0}" >> "$CALLS"
+exit "\${PREPARE_EXIT:-0}"
+`, {mode: 0o755});
+  fs.writeFileSync(binary, `#!/usr/bin/env bash
+set -eu
+action=
+for arg in "$@"; do
+  case "$arg" in
+    snapshot-generation-status|stage-retained-snapshot-sources|materialize-snapshot-generation) action=$arg ;;
+  esac
+done
+case "$action" in
+  snapshot-generation-status) printf '%s\\n' "$GENERATION_STATUS" ;;
+  stage-retained-snapshot-sources) printf 'stage\\n' >> "$CALLS" ;;
+  materialize-snapshot-generation) printf 'materialize\\n' >> "$CALLS" ;;
+  *) echo "unexpected binary action: $action" >&2; exit 99 ;;
+esac
+`, {mode: 0o755});
+
+  const data = path.join(root, "data");
+  const output = path.join(root, "output");
+  fs.mkdirSync(data);
+  fs.mkdirSync(output);
+  const run = (status, args = [], overrides = {}) => spawnSync("bash", [script, "afwiki", "--snapshot", "2026-11", ...args], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      WIKI_ECON_BIN: binary,
+      WIKI_ECON_DATA_DIR: data,
+      WIKI_ECON_OUTPUT_DIR: output,
+      WIKI_ECON_RUN_ID: "admin-run-1",
+      GENERATION_STATUS: status,
+      CALLS: calls,
+      ...overrides,
+    },
+  });
+  return {run, root, data, calls};
+}
+
+test("selected valid generations use the locked production preparation path", t => {
+  const {run, root, calls} = fixture(t);
+  const result = run("selected-valid", ["--rebuild"]);
+  assert.equal(result.status, 0, result.stderr);
+  const lines = fs.readFileSync(calls, "utf8").trim().split("\n");
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^lock:/);
+  assert.match(lines[1], new RegExp(`^prepare:${root}/data:1:1$`));
+});
+
+test("successful preparation removes an obsolete staged generation", t => {
+  const {run, data} = fixture(t);
+  const stage = path.join(data, ".admin-candidate-data/afwiki/2026-11");
+  fs.mkdirSync(stage, {recursive: true});
+  const result = run("selected-valid");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(stage), false);
+});
+
+test("incomplete selected generations are staged, validated, materialized, then removed", t => {
+  const {run, data, calls} = fixture(t);
+  const stage = path.join(data, ".admin-candidate-data/afwiki/2026-11");
+  const result = run("selected-incomplete");
+  assert.equal(result.status, 0, result.stderr);
+  const lines = fs.readFileSync(calls, "utf8").trim().split("\n");
+  assert.deepEqual(lines.map(line => line.split(":")[0]), ["lock", "stage", "prepare", "materialize"]);
+  assert.ok(lines.some(line => line === `prepare:${stage}:0:1`));
+  assert.equal(fs.existsSync(stage), false);
+});
+
+test("failed staged preparation retains its resumable data root", t => {
+  const {run, data, calls} = fixture(t);
+  const stage = path.join(data, ".admin-candidate-data/afwiki/2026-11");
+  const result = run("selected-incomplete", [], {PREPARE_EXIT: "1"});
+  assert.equal(result.status, 1);
+  assert.equal(fs.existsSync(stage), true);
+  assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n").map(line => line.split(":")[0]), [
+    "lock",
+    "stage",
+    "prepare",
+  ]);
+});
+
+test("admin preparation requires a valid pinned snapshot", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-admin-prepare-invalid-"));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const script = path.join(__dirname, "run-admin-prepare.sh");
+  const result = spawnSync("bash", [script, "afwiki", "--snapshot", "2026-13"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      WIKI_ECON_BIN: "/bin/false",
+      WIKI_ECON_DATA_DIR: path.join(root, "data"),
+      WIKI_ECON_OUTPUT_DIR: path.join(root, "output"),
+      WIKI_ECON_RUN_ID: "admin-run-1",
+    },
+  });
+  assert.equal(result.status, 2);
+});

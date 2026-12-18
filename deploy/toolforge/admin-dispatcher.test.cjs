@@ -53,6 +53,42 @@ test("isolated runs reject an unpinned snapshot", () => {
   }), /requires an exact snapshot/);
 });
 
+test("pinned medium runs use the safe preparation wrapper", () => {
+  const command = commandFor({
+    action: "run",
+    wiki: "frwiki",
+    version: "2026-11",
+    runId: "admin-test",
+  });
+
+  assert.equal(command.program, "bash");
+  assert.deepEqual(command.args, [
+    path.join(__dirname, "run-admin-prepare.sh"),
+    "frwiki",
+    "--snapshot",
+    "2026-11",
+  ]);
+});
+
+test("pinned medium candidate rebuilds use the safe wrapper", () => {
+  const command = commandFor({
+    action: "rebuild-candidate",
+    wiki: "frwiki",
+    version: "2026-11",
+    runId: "admin-test",
+    workerResourceClass: "medium",
+  });
+
+  assert.equal(command.program, "bash");
+  assert.deepEqual(command.args, [
+    path.join(__dirname, "run-admin-prepare.sh"),
+    "frwiki",
+    "--snapshot",
+    "2026-11",
+    "--rebuild",
+  ]);
+});
+
 test("isolated admin worker initializes and claims its own queue", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-admin-isolated-"));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));

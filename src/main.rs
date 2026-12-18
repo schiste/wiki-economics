@@ -311,6 +311,47 @@ enum Commands {
         lifecycle: PathBuf,
     },
 
+    /// Report whether a selected snapshot generation can be reused by an exact-snapshot run
+    #[command(hide = true)]
+    SnapshotGenerationStatus {
+        /// Wiki database name
+        wiki: String,
+
+        /// Exact snapshot generation to inspect
+        #[arg(long)]
+        version: String,
+    },
+
+    /// Move retained source-window inputs into a candidate data root
+    #[command(hide = true)]
+    StageRetainedSnapshotSources {
+        /// Wiki database name
+        wiki: String,
+
+        /// Exact snapshot generation to repair
+        #[arg(long)]
+        version: String,
+
+        /// Candidate data root that receives retained inputs
+        #[arg(long)]
+        target_data_dir: PathBuf,
+    },
+
+    /// Copy a validated staged generation into its production data root
+    #[command(hide = true)]
+    MaterializeSnapshotGeneration {
+        /// Wiki database name
+        wiki: String,
+
+        /// Exact snapshot generation to materialize
+        #[arg(long)]
+        version: String,
+
+        /// Production data root that receives the validated generation
+        #[arg(long)]
+        target_data_dir: PathBuf,
+    },
+
     /// Migrate an authenticated retained candidate into the current schema
     #[command(hide = true)]
     MigrateRetainedCandidate {
@@ -1425,6 +1466,40 @@ fn run_with_ops(cli: Cli, ops: &impl ApplicationOps) -> Result<()> {
             println!("{}", ready.display());
         }
 
+        Commands::SnapshotGenerationStatus { wiki, version } => {
+            match snapshot_generation_status(&data_dir, &wiki, &version)? {
+                SnapshotGenerationStatus::NotSelected => println!("not-selected"),
+                SnapshotGenerationStatus::SelectedValid => println!("selected-valid"),
+                SnapshotGenerationStatus::SelectedIncomplete(error) => {
+                    eprintln!("selected source generation needs staging: {error}");
+                    println!("selected-incomplete");
+                }
+            }
+        }
+
+        Commands::StageRetainedSnapshotSources {
+            wiki,
+            version,
+            target_data_dir,
+        } => {
+            let moved = fetch::stage_retained_snapshot_sources(
+                &data_dir,
+                &target_data_dir,
+                &wiki,
+                &version,
+            )?;
+            println!("staged {moved} retained source input(s) for {wiki} {version}");
+        }
+
+        Commands::MaterializeSnapshotGeneration {
+            wiki,
+            version,
+            target_data_dir,
+        } => {
+            storage::materialize_generation_snapshot(&data_dir, &target_data_dir, &wiki, &version)?;
+            println!("materialized {wiki} {version}");
+        }
+
         Commands::MigrateRetainedCandidate {
             wiki,
             version,
@@ -2038,6 +2113,29 @@ fn resolve_logging_run_id(cli: Option<&str>, environment: Option<&str>, pid: u32
         .or_else(|| environment.filter(|value| !value.is_empty()))
         .map(ToString::to_string)
         .unwrap_or_else(|| format!("standalone-{pid}"))
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum SnapshotGenerationStatus {
+    NotSelected,
+    SelectedValid,
+    SelectedIncomplete(String),
+}
+
+fn snapshot_generation_status(
+    data_dir: &Path,
+    wiki: &str,
+    version: &str,
+) -> Result<SnapshotGenerationStatus> {
+    if storage::current_snapshot_version(data_dir, wiki)?.as_deref() != Some(version) {
+        return Ok(SnapshotGenerationStatus::NotSelected);
+    }
+    Ok(
+        match storage::ensure_generation_manifest(data_dir, wiki, version) {
+            Ok(_) => SnapshotGenerationStatus::SelectedValid,
+            Err(error) => SnapshotGenerationStatus::SelectedIncomplete(format!("{error:#}")),
+        },
+    )
 }
 
 fn log_ansi_enabled_from(value: Option<&str>) -> bool {
@@ -3648,6 +3746,209 @@ mod tests {
         .expect("no-report recovery CLI should parse");
         run_with_ops(no_report, &TestApplication::default())
             .expect("no-report recovery should succeed");
+        Ok(())
+    }
+
+    #[test]
+    fn snapshot_generation_status_identifies_retained_selected_sources() -> Result<()> {
+        let data = TestDir::new()?;
+        assert_eq!(
+            snapshot_generation_status(data.path(), "afwiki", "2026-11")?,
+            SnapshotGenerationStatus::NotSelected
+        );
+
+        let manifest = storage::generation_manifest_path(data.path(), "afwiki", "2026-11")?;
+        fs::create_dir_all(manifest.parent().context("generation manifest parent")?)?;
+        fs::write(&manifest, b"{")?;
+        storage::write_current_snapshot_pointer_for_test(data.path(), "afwiki", "2026-11")?;
+
+        let status = snapshot_generation_status(data.path(), "afwiki", "2026-11")?;
+        assert!(matches!(
+            status,
+            SnapshotGenerationStatus::SelectedIncomplete(error) if error.contains("invalid")
+        ));
+
+        Ok(())
+    }
+
+    fn write_cli_test_snapshot(data_dir: &Path, wiki: &str, snapshot: &str) -> Result<()> {
+        let warehouse = storage::snapshot_warehouse_wiki_dir(data_dir, wiki, snapshot)?;
+        let partition = storage::month_partition_dir(&warehouse, 2026, "2026-01");
+        fs::create_dir_all(&partition)?;
+        let analytical = storage::snapshot_analytical_wiki_dir(data_dir, wiki, snapshot)
+            .expect("test analytical generation should resolve");
+        fs::create_dir_all(analytical)?;
+        let mut frame = DataFrame::new_infer_height(vec![Column::new("page_id".into(), [1_i64])])?;
+        ParquetWriter::new(fs::File::create(partition.join("part.parquet"))?).finish(&mut frame)?;
+        storage::write_test_generation_manifest_from_files(data_dir, wiki, snapshot)?;
+        Ok(())
+    }
+
+    #[test]
+    fn snapshot_generation_status_commands_report_each_state() -> Result<()> {
+        let data = TestDir::new()?;
+        let output = TestDir::new()?;
+        let data_path = data.path().to_str().context("test data path is UTF-8")?;
+        let output_path = output
+            .path()
+            .to_str()
+            .context("test output path is UTF-8")?;
+        let command = || {
+            Cli::try_parse_from([
+                "wiki-econ",
+                "--data-dir",
+                data_path,
+                "--output-dir",
+                output_path,
+                "snapshot-generation-status",
+                "testwiki",
+                "--version",
+                "2026-08",
+            ])
+        };
+
+        run_with_ops(command()?, &TestApplication::default())?;
+        write_cli_test_snapshot(data.path(), "testwiki", "2026-08")?;
+        storage::publish_test_snapshot_pointer(data.path(), "testwiki", "2026-08")?;
+        run_with_ops(command()?, &TestApplication::default())?;
+        fs::write(
+            storage::generation_manifest_path(data.path(), "testwiki", "2026-08")?,
+            b"{",
+        )?;
+        run_with_ops(command()?, &TestApplication::default())?;
+        Ok(())
+    }
+
+    #[test]
+    fn stage_retained_snapshot_sources_command_moves_the_planned_input() -> Result<()> {
+        let data = TestDir::new()?;
+        let output = TestDir::new()?;
+        let candidate = TestDir::new()?;
+        let (plan, _) = crate::snapshot_plan::SnapshotPlan::load_or_resolve(
+            data.path(),
+            "testwiki",
+            "2026-08",
+        )?;
+        let source = &plan.sources[0];
+        let retained_dir = data
+            .path()
+            .join("raw")
+            .join("testwiki")
+            .join(".source-window");
+        fs::create_dir_all(&retained_dir)?;
+        let retained = retained_dir.join(source.filename()?);
+        fs::write(&retained, b"retained source bytes")?;
+        let data_path = data.path().to_str().context("test data path is UTF-8")?;
+        let output_path = output
+            .path()
+            .to_str()
+            .context("test output path is UTF-8")?;
+        let candidate_path = candidate
+            .path()
+            .to_str()
+            .context("test candidate path is UTF-8")?;
+        let cli = Cli::try_parse_from([
+            "wiki-econ",
+            "--data-dir",
+            data_path,
+            "--output-dir",
+            output_path,
+            "stage-retained-snapshot-sources",
+            "testwiki",
+            "--version",
+            "2026-08",
+            "--target-data-dir",
+            candidate_path,
+        ])?;
+        run_with_ops(cli, &TestApplication::default())?;
+        assert!(!retained.exists());
+        assert_eq!(
+            fs::read(
+                candidate
+                    .path()
+                    .join("raw")
+                    .join("testwiki")
+                    .join(".source-window")
+                    .join(source.filename()?)
+            )?,
+            b"retained source bytes"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn materialize_snapshot_generation_command_copies_a_valid_generation() -> Result<()> {
+        let data = TestDir::new()?;
+        let output = TestDir::new()?;
+        let target = TestDir::new()?;
+        write_cli_test_snapshot(data.path(), "testwiki", "2026-08")?;
+        let data_path = data.path().to_str().context("test data path is UTF-8")?;
+        let output_path = output
+            .path()
+            .to_str()
+            .context("test output path is UTF-8")?;
+        let target_path = target
+            .path()
+            .to_str()
+            .context("test target path is UTF-8")?;
+        let cli = Cli::try_parse_from([
+            "wiki-econ",
+            "--data-dir",
+            data_path,
+            "--output-dir",
+            output_path,
+            "materialize-snapshot-generation",
+            "testwiki",
+            "--version",
+            "2026-08",
+            "--target-data-dir",
+            target_path,
+        ])?;
+
+        run_with_ops(cli, &TestApplication::default())?;
+        storage::read_generation_manifest(target.path(), "testwiki", "2026-08")?;
+        Ok(())
+    }
+
+    #[test]
+    fn materialize_snapshot_generation_command_parses_target_root() -> Result<()> {
+        let cli = Cli::try_parse_from([
+            "wiki-econ",
+            "--data-dir",
+            "staging-data",
+            "materialize-snapshot-generation",
+            "afwiki",
+            "--version",
+            "2026-11",
+            "--target-data-dir",
+            "production-data",
+        ])?;
+        assert!(matches!(
+            cli.command,
+            Commands::MaterializeSnapshotGeneration { wiki, version, target_data_dir }
+                if wiki == "afwiki" && version == "2026-11" && target_data_dir == Path::new("production-data")
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn stage_retained_snapshot_sources_command_parses_target_root() -> Result<()> {
+        let cli = Cli::try_parse_from([
+            "wiki-econ",
+            "--data-dir",
+            "production-data",
+            "stage-retained-snapshot-sources",
+            "afwiki",
+            "--version",
+            "2026-11",
+            "--target-data-dir",
+            "candidate-data",
+        ])?;
+        assert!(matches!(
+            cli.command,
+            Commands::StageRetainedSnapshotSources { wiki, version, target_data_dir }
+                if wiki == "afwiki" && version == "2026-11" && target_data_dir == Path::new("candidate-data")
+        ));
         Ok(())
     }
 

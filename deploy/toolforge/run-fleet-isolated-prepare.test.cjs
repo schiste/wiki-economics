@@ -19,7 +19,12 @@ set -eu
 echo "$1 $WIKI_ECON_PREPARE_SNAPSHOT $WIKI_ECON_RUN_ID $WIKI_ECON_PERSISTENT_STORAGE_RESERVE_BYTES $WIKI_ECON_MAX_ACTIVE_PARQUET_WRITERS $WIKI_ECON_FETCH_MAX_PARALLELISM \${WIKI_ECON_PREPARE_REBUILD:-0}"
 exit "$RESULT"
 `, {mode: 0o755});
-  return (wiki, overrides = {}) => {
+  fs.writeFileSync(path.join(wrappers, "run-admin-prepare.sh"), `#!/bin/bash
+set -eu
+printf '%s\n' "$*" > "$ADMIN_ARGS_FILE"
+exec "$(dirname "$0")/run-prepare-wiki.sh" "$1"
+`, {mode: 0o755});
+  const run = (wiki, overrides = {}) => {
     const args = overrides.args || [];
     const envOverrides = {...overrides};
     delete envOverrides.args;
@@ -30,11 +35,14 @@ exit "$RESULT"
         WIKI_ECON_CAPACITY_ADMITTED: "1",
         WIKI_ECON_PREPARE_SNAPSHOT: "2026-11",
         WIKI_ECON_RUN_ID: "isolated-run",
+        ADMIN_ARGS_FILE: path.join(root, "admin-args.txt"),
         RESULT: "0",
         ...envOverrides,
       },
     });
   };
+  run.adminArgsFile = path.join(root, "admin-args.txt");
+  return run;
 }
 
 test("isolated worker prepares one pinned candidate and forwards deferrals", t => {
@@ -42,9 +50,11 @@ test("isolated worker prepares one pinned candidate and forwards deferrals", t =
   const result = run("enwiki");
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), "enwiki 2026-11 isolated-run 268435456000 8 2 0");
+  assert.equal(fs.readFileSync(run.adminArgsFile, "utf8").trim(), "enwiki --snapshot 2026-11");
   const rebuilt = run("enwiki", {args: ["--rebuild"]});
   assert.equal(rebuilt.status, 0, rebuilt.stderr);
   assert.equal(rebuilt.stdout.trim(), "enwiki 2026-11 isolated-run 268435456000 8 2 1");
+  assert.equal(fs.readFileSync(run.adminArgsFile, "utf8").trim(), "enwiki --snapshot 2026-11 --rebuild");
   assert.equal(run("enwiki", {RESULT: "75"}).status, 75);
   assert.equal(run("enwiki", {RESULT: "1"}).status, 1);
 });

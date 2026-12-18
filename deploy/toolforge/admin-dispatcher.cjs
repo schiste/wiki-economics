@@ -126,6 +126,14 @@ function commandFor(request) {
           request.version,
         ]};
       }
+      if (request.version) {
+        return {program: "bash", args: [
+          path.join(ROOT, "deploy", "toolforge", "run-admin-prepare.sh"),
+          wiki,
+          "--snapshot",
+          request.version,
+        ]};
+      }
       return {program: BIN, args: [...common, "prepare-wiki", wiki, ...version, "--lifecycle", LIFECYCLE_PATH]};
     case "qualify":
       if (request.top50Campaign === true) {
@@ -160,6 +168,15 @@ function commandFor(request) {
       if (request.workerResourceClass === "isolated") {
         return {program: "bash", args: [
           path.join(ROOT, "deploy", "toolforge", "run-fleet-isolated-prepare.sh"),
+          wiki,
+          "--snapshot",
+          request.version,
+          "--rebuild",
+        ]};
+      }
+      if (request.version) {
+        return {program: "bash", args: [
+          path.join(ROOT, "deploy", "toolforge", "run-admin-prepare.sh"),
           wiki,
           "--snapshot",
           request.version,
