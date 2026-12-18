@@ -124,6 +124,59 @@ fi
   --version "$snapshot" \
   --target-data-dir "$stage_data"
 
+# Ready-candidate discovery validates the previously published candidate while
+# preparation uses this isolated data root. Preserve the exact retention
+# authorization there so Rust can validate its source-plan and ready hashes.
+source_retention_root="$data_dir/retention"
+source_retention_wiki="$source_retention_root/$wiki"
+source_retention="$source_retention_wiki/$snapshot.json"
+stage_retention_root="$stage_data/retention"
+stage_retention_wiki="$stage_retention_root/$wiki"
+stage_retention="$stage_retention_wiki/$snapshot.json"
+
+for path in \
+  "$source_retention_root" "$source_retention_wiki" "$source_retention" \
+  "$stage_retention_root" "$stage_retention_wiki" "$stage_retention"; do
+  if [ -L "$path" ]; then
+    echo "Refusing to stage a symlinked retention receipt path: $path" >&2
+    exit 1
+  fi
+done
+
+if [ -e "$source_retention" ]; then
+  if [ ! -f "$source_retention" ]; then
+    echo "Production retention receipt is not a regular file: $source_retention" >&2
+    exit 1
+  fi
+  mkdir -p -- "$stage_retention_wiki"
+  if [ -L "$stage_retention_root" ] || [ -L "$stage_retention_wiki" ] || [ ! -d "$stage_retention_wiki" ]; then
+    echo "Admin candidate retention path is not a regular directory" >&2
+    exit 1
+  fi
+  if [ -e "$stage_retention" ]; then
+    if [ ! -f "$stage_retention" ] || ! cmp -s "$source_retention" "$stage_retention"; then
+      echo "Refusing to overwrite an inconsistent staged retention receipt" >&2
+      exit 1
+    fi
+  else
+    stage_retention_temp="$(mktemp "$stage_retention_wiki/.${snapshot}.receipt.XXXXXX")"
+    if ! cp "$source_retention" "$stage_retention_temp"; then
+      rm -f -- "$stage_retention_temp"
+      echo "Failed to copy the production retention receipt into the candidate data root" >&2
+      exit 1
+    fi
+    if ! cmp -s "$source_retention" "$stage_retention_temp"; then
+      rm -f -- "$stage_retention_temp"
+      echo "Staged retention receipt did not match the production receipt" >&2
+      exit 1
+    fi
+    mv -- "$stage_retention_temp" "$stage_retention"
+  fi
+elif [ -e "$stage_retention" ]; then
+  echo "Refusing to use a staged retention receipt without its production source" >&2
+  exit 1
+fi
+
 export WIKI_ECON_DATA_DIR="$stage_data"
 "$ROOT/deploy/toolforge/run-prepare-wiki.sh" "$wiki"
 
