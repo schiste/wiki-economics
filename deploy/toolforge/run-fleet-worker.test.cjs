@@ -56,7 +56,7 @@ fi
   const prepare = path.join(root, "prepare");
   fs.writeFileSync(prepare, `#!/bin/sh
 set -eu
-printf 'prepare %s %s %s stale=%s\n' "$1" "$WIKI_ECON_PREPARE_SNAPSHOT" "$WIKI_ECON_RUN_ID" "$WIKI_ECON_PREPARE_LOCK_STALE_SECS" >> "${log}"
+printf 'prepare %s %s %s stale=%s rebuild=%s\n' "$1" "$WIKI_ECON_PREPARE_SNAPSHOT" "$WIKI_ECON_RUN_ID" "$WIKI_ECON_PREPARE_LOCK_STALE_SECS" "$WIKI_ECON_PREPARE_REBUILD" >> "${log}"
 exit ${failPrepare ? 1 : prepareExit}
 `, {mode: 0o755});
   const adminDispatcher = path.join(root, "admin-dispatcher");
@@ -121,7 +121,7 @@ test("one-shot worker pins the claimed snapshot and completes independently", ()
   const {result, calls} = runWorker();
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(calls[0], /^fleet-claim small claim-test-pod-[0-9]+\.json$/);
-  assert.match(calls.filter(call => call !== "fleet-heartbeat")[1], /^prepare testwiki 2026-08 fleet-small-test-testwiki-.* stale=137$/);
+  assert.match(calls.filter(call => call !== "fleet-heartbeat")[1], /^prepare testwiki 2026-08 fleet-small-test-testwiki-.* stale=137 rebuild=0$/);
   assert.equal(calls.at(-1), "fleet-complete");
   assert.ok(!calls.includes("fleet-fail"));
 });
@@ -138,7 +138,7 @@ test("an unflagged task lets a validated ready candidate skip reprocessing", () 
 test("stale core receipt work reprocesses even when a ready candidate matches", () => {
   const {result, calls} = runWorker({readySnapshot: "2026-08", forcePrepare: true});
   assert.equal(result.status, 0, result.stderr || result.stdout);
-  assert.match(calls.filter(call => call !== "fleet-heartbeat")[1], /^prepare testwiki 2026-08 fleet-small-test-testwiki-.* stale=137$/);
+  assert.match(calls.filter(call => call !== "fleet-heartbeat")[1], /^prepare testwiki 2026-08 fleet-small-test-testwiki-.* stale=137 rebuild=1$/);
   assert.equal(calls.at(-1), "fleet-complete");
 });
 
@@ -181,7 +181,7 @@ test("upstream readiness waits release the task without consuming a retry", () =
 test("an explicit preparation-lock timeout overrides the fleet lease timeout", () => {
   const {result, calls} = runWorker({prepareLockStaleSecs: "211"});
   assert.equal(result.status, 0, result.stderr || result.stdout);
-  assert.match(calls[1], / stale=211$/);
+  assert.match(calls[1], / stale=211 rebuild=0$/);
 });
 
 test("worker rejects unsupported resource classes before touching the queue", () => {

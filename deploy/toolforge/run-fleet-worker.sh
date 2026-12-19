@@ -174,6 +174,11 @@ process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.tas
 
   export WIKI_ECON_RUN_ID="fleet-$worker_id-$wiki-${task_id:0:12}-$(date -u +%Y%m%dT%H%M%SZ)-$$"
   export WIKI_ECON_PREPARE_SNAPSHOT="$snapshot"
+  if [ "$force_prepare" = true ]; then
+    export WIKI_ECON_PREPARE_REBUILD=1
+  else
+    export WIKI_ECON_PREPARE_REBUILD=0
+  fi
   task_error="candidate preparation failed for $wiki/$snapshot"
   if [ "$force_prepare" != true ] && ready_index_matches "$wiki" "$snapshot"; then
     echo "=== fleet snapshot already has a validated ready candidate; skipping preparation wiki=$wiki snapshot=$snapshot ==="
@@ -197,7 +202,7 @@ process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.tas
     heartbeat_pid=""
     rm -f -- "$claim_receipt"
     trap - EXIT INT TERM
-    unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT
+    unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT WIKI_ECON_PREPARE_REBUILD
     if [ "$once" -eq 1 ]; then
       exit 0
     fi
@@ -217,7 +222,7 @@ process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.tas
   heartbeat_pid=""
   rm -f -- "$claim_receipt"
   trap - EXIT INT TERM
-  unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT
+  unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT WIKI_ECON_PREPARE_REBUILD
   publish_requested
 
   if [ "$once" -eq 1 ]; then
