@@ -2932,6 +2932,25 @@ async function handleRequest(req, res) {
     return;
   }
 
+  if ((req.method === "GET" || req.method === "HEAD") && url.pathname.length > 1 && url.pathname.endsWith("/")) {
+    const canonicalPath = url.pathname.replace(/\/+$/, "");
+    if (canonicalPath) {
+      const pageFile = resolveStaticFile(canonicalPath);
+      if (pageFile) {
+        const decodedPath = decodeURIComponent(canonicalPath).replace(/^\/+/, "");
+        const htmlPageFile = path.resolve(SITE_DIST_DIR, `${decodedPath}.html`);
+        if (pageFile === htmlPageFile) {
+          res.writeHead(308, {
+            Location: `${canonicalPath}${url.search}`,
+            "Cache-Control": "no-store",
+          });
+          res.end();
+          return;
+        }
+      }
+    }
+  }
+
   if ((req.method === "GET" || req.method === "HEAD") && serveStaticAsset(req, res, url.pathname)) {
     return;
   }

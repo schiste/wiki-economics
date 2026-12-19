@@ -466,6 +466,51 @@ test("homepage routes serve the published portfolio without redirects", async (t
   assert.equal(head.text(), "");
 });
 
+test("trailing slashes redirect HTML pages before relative CSS and modules resolve", async (t) => {
+  const { module, host, distDir } = await startServer(t, LOCAL_ENV);
+  fs.writeFileSync(
+    path.join(distDir, "cohorts.html"),
+    '<!doctype html><link rel="stylesheet" href="./_file/style.css"><script type="module">import "./_npm/plot.js";</script>',
+    "utf8",
+  );
+  fs.mkdirSync(path.join(distDir, "_file"), { recursive: true });
+  fs.writeFileSync(path.join(distDir, "_file", "style.css"), "body { color: red; }", "utf8");
+  fs.mkdirSync(path.join(distDir, "_npm"), { recursive: true });
+  fs.writeFileSync(path.join(distDir, "_npm", "plot.js"), "export {};", "utf8");
+  fs.mkdirSync(path.join(distDir, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(distDir, "docs", "index.html"), "<!doctype html><h1>Docs</h1>", "utf8");
+
+  const trailingSlash = await invoke(module, {
+    url: "/cohorts/?edition=2026",
+    headers: { host },
+  });
+  assert.equal(trailingSlash.statusCode, 308);
+  assert.equal(trailingSlash.getHeader("location"), "/cohorts?edition=2026");
+  assert.equal(trailingSlash.getHeader("cache-control"), "no-store");
+
+  const canonicalPage = await invoke(module, {
+    url: trailingSlash.getHeader("location"),
+    headers: { host },
+  });
+  assert.equal(canonicalPage.statusCode, 200);
+  assert.match(canonicalPage.text(), /href="\.\/_file\/style\.css"/);
+  assert.match(canonicalPage.text(), /import "\.\/_npm\/plot\.js"/);
+
+  const cssPath = new URL("./_file/style.css", `http://${host}${trailingSlash.getHeader("location")}`).pathname;
+  const css = await invoke(module, { url: cssPath, headers: { host } });
+  assert.equal(css.statusCode, 200);
+  assert.match(css.text(), /color: red/);
+
+  const modulePath = new URL("./_npm/plot.js", `http://${host}${trailingSlash.getHeader("location")}`).pathname;
+  const plotModule = await invoke(module, { url: modulePath, headers: { host } });
+  assert.equal(plotModule.statusCode, 200);
+  assert.equal(plotModule.getHeader("content-type"), "text/javascript; charset=utf-8");
+
+  const directoryIndex = await invoke(module, { url: "/docs/", headers: { host } });
+  assert.equal(directoryIndex.statusCode, 200);
+  assert.match(directoryIndex.text(), /<h1>Docs<\/h1>/);
+});
+
 test("static fallback serves site assets from SITE_DIST_DIR with per-path cache-control", async (t) => {
   const { module, host, distDir } = await startServer(t, LOCAL_ENV);
   fs.mkdirSync(path.join(distDir, "gdp"), { recursive: true });
