@@ -83,20 +83,27 @@ run. Rebuild after every binary deploy that changes the commit:
 4. On success the script restarts `wiki-econ-admin` and any `continuous*`
    jobs itself — no separate restart needed.
 
-## On-demand stage jobs (ingest / compute / site)
+## On-demand pipeline and site jobs
 
-`wiki-econ-ingest` / `wiki-econ-compute` / `wiki-econ-site` are defined in
-`jobs.yaml` but deliberately **not** kept loaded — `toolforge jobs restart
-<name>` fails with `Job does not exist` if it was never loaded. Always use:
+Pipeline jobs such as `wiki-econ-pipeline-ingest` are not kept loaded. Load
+only the specific pipeline stage needed by the current sequence:
 
 ```sh
-become wiki-economics toolforge jobs load --job <name> /data/project/wiki-economics/jobs.yaml
+become wiki-economics toolforge jobs load --job <pipeline-stage> /workspace/deploy/toolforge/jobs.yaml
 ```
 
-This creates *and* immediately runs it as a one-off. It prints "N job(s)
-loaded successfully" (counting every definition parsed from the manifest),
-but with `--job <name>` only that one job is actually created — verify with
-`toolforge jobs list` if in doubt.
+Loading starts the selected stage; `--job <name>` creates only that job. The
+legacy `wiki-econ-refresh`, `wiki-econ-ingest`, `wiki-econ-compute`, and
+`wiki-econ-site` entries remain compatibility/recovery definitions. Do not
+load those entries for normal pipeline work.
+
+For a frontend-only release, install the verified `wiki-econ-site-source`
+artifact as described in the README, then publish the current data with this
+site-only job. It does not rerun ingest or compute:
+
+```sh
+become wiki-economics toolforge jobs run --command /workspace/deploy/toolforge/run-refresh-site.sh --image tool-wiki-economics/tool-wiki-economics:latest --filelog --mem 2Gi --cpu 1 --mount all wiki-econ-site
+```
 
 Stage order matters: `wiki-econ-site` builds only against whatever a prior
 `wiki-econ-compute` last published — it does **not** regenerate data. If a
