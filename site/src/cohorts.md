@@ -14,7 +14,7 @@ See how Wikipedia's editor population is distributed by the year editors made th
 
 ```js
 import {fmtNum, parseDefaultsMeta} from "./components/filters.js"
-import {allEditorCohortDistribution, summarizeCohortActivity, editionCohorts} from "./components/cohorts.js"
+import {COHORT_ACTIVITY_TIERS, allEditorCohortDistribution, summarizeCohortActivity, editionCohorts} from "./components/cohorts.js"
 import {createCohortFilterBar} from "./components/cohort-filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
@@ -23,7 +23,7 @@ const [meta, editions] = await Promise.all([
   FileAttachment("cohort-data.json").json(),
 ])
 const {wikis, defaultWiki, maxMonth} = parseDefaultsMeta(meta)
-const controls = createCohortFilterBar({wikis, defaultWiki, editions})
+const controls = createCohortFilterBar({wikis, defaultWiki})
 display(controls.container)
 ```
 
@@ -45,12 +45,14 @@ const allPopulationEditors = allPopulationCohorts.reduce((total, row) => total +
 
 ```js
 const cohortSummary = summarizeCohortActivity(cohortActivityData, activityTiers)
+const emptySelection = activityTiers.length === 0
+const allSelected = activityTiers.length === COHORT_ACTIVITY_TIERS.length
 const cohortDistribution = activityAvailable
   ? cohortSummary.cohorts
-  : allPopulationCohorts
+  : allSelected ? allPopulationCohorts : []
 const distributionEditors = activityAvailable
   ? cohortSummary.editors
-  : allPopulationEditors
+  : allSelected ? allPopulationEditors : 0
 const droppedEditors = activityAvailable ? cohortSummary.dropped_editors : 0
 const allDistributionEditors = activityAvailable ? cohortSummary.all_editors : allPopulationEditors
 const activityYear = cohortSummary.activity_year ?? maxMonth?.slice(0, 4) ?? "latest available"
@@ -73,11 +75,12 @@ const cohortSummaryMarkup = visibleCohorts.length > 0
     <div class="kpi-sub">Share is of selected editors</div>
   </div>
 </div>`
+  : emptySelection ? html`<p role="status">Choose at least one edit bucket or select all to show every registered editor.</p>`
   : activityAvailable ? html`<p>No editors match the selected buckets for ${wiki}.</p>` : null
 ```
 
 ```js
-pageExportBar([
+visibleCohorts.length > 0 ? pageExportBar([
   {name: activityAvailable ? "cohort_activity_distribution" : "cohort_population_distribution", data: visibleCohorts},
   {name: activityAvailable ? "cohort_activity_dropped" : "cohort_population_dropped", data: cohortDistribution.map(row => ({
     cohort_year: row.cohort_year,
@@ -85,10 +88,10 @@ pageExportBar([
     selected_editors: row.editors,
     dropped_editors: row.dropped_editors,
   }))},
-])
+]) : null
 ```
 
-${!activityAvailable ? html`<div class="note activity-pending" role="status">${hasHistoricalPopulation ? "Showing all registered editors. Edit-count filters will become available when annual activity is published for " : "No cohort data is available for "}${wiki}.</div>` : null}
+${!activityAvailable && !emptySelection ? html`<div class="note activity-pending" role="status">${!hasHistoricalPopulation ? "No cohort data is available for this edition." : allSelected ? "Showing all registered editors. Annual edit counts are pending for " + wiki + "." : "Annual edit counts for " + wiki + " are pending. Select all to see the full population."}</div>` : null}
 
 ${cohortSummaryMarkup}
 
