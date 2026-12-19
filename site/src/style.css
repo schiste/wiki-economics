@@ -2145,3 +2145,12 @@ body.wk-loading .wk-progress-status {
   cursor: pointer;
 }
 .cohort-filter-actions button:disabled { color: inherit; opacity: .55; cursor: default; }
+
+/* Reserve the measured filter, export, notice and KPI footprint until the
+   summary renders. Never force empty results to keep the loading height. */
+.cohort-overview { display: flow-root; }
+.cohort-overview:has(observablehq-loading) { min-block-size: 23rem; }
+.cohort-overview + .chart-section:has(observablehq-loading) { min-block-size: 48rem; }
+@media (max-width: 760px) {
+  .cohort-overview:has(observablehq-loading) { min-block-size: 36rem; }
+}

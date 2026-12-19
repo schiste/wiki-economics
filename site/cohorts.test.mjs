@@ -90,3 +90,9 @@ test("rapid bucket changes leave the original cohort rows and totals intact", ()
   }
   assert.deepEqual(rows, snapshot);
 });
+
+test("the loading reservation covers filters and totals but excludes the chart", async () => {
+  const css = await readFile(new URL("./src/style.css", import.meta.url), "utf8");
+  assert.match(cohortPage, /class="cohort-overview"[\s\S]*display\(controls.container\)[\s\S]*\$\{cohortSummaryMarkup\}\s*<\/div>\s*<div class="chart-section">/);
+  assert.match(css, /\.cohort-overview:has\(observablehq-loading\)\s*\{\s*min-block-size:/);
+});
