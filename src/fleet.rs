@@ -14,6 +14,8 @@ use crate::publication::READY_INDEX_SCHEMA_VERSION;
 use crate::snapshot_plan::{SnapshotPlan, SourceLayout};
 use crate::workload_profile::{self, WorkloadProfileName};
 
+pub(crate) mod discovery_receipt;
+
 const TASK_SCHEMA_VERSION: u32 = 1;
 const LEASE_SCHEMA_VERSION: u32 = 1;
 const NOTIFICATION_SCHEMA_VERSION: u32 = 1;
@@ -866,13 +868,7 @@ fn recover_stale_at(queue_root: &Path, now: u64, max_attempts: u32) -> Result<us
 impl FleetTask {
     fn validate(&self) -> Result<()> {
         ensure!(
-            self.schema_version == TASK_SCHEMA_VERSION
-                && matches!(
-                    self.queue_algorithm_version.as_str(),
-                    QUEUE_ALGORITHM_VERSION
-                        | PREVIOUS_QUEUE_ALGORITHM_VERSION
-                        | LEGACY_QUEUE_ALGORITHM_VERSION
-                ),
+            self.schema_version == TASK_SCHEMA_VERSION,
             "unsupported fleet task schema"
         );
         validate_component(&self.wiki, "task wiki")?;
@@ -889,7 +885,7 @@ impl FleetTask {
                 previous_task_identity_v2(&self.wiki, &self.snapshot)
             }
             QUEUE_ALGORITHM_VERSION => task_identity(&self.wiki, &self.snapshot),
-            _ => unreachable!("queue algorithm version was checked above"),
+            _ => anyhow::bail!("unsupported fleet queue algorithm"),
         };
         let expected_identity = identity?;
         ensure!(
@@ -1760,6 +1756,9 @@ mod tests {
 
         let mut invalid_task = claim.task.clone();
         invalid_task.schema_version = 99;
+        assert!(invalid_task.validate().is_err());
+        invalid_task = claim.task.clone();
+        invalid_task.queue_algorithm_version = "unknown-fleet-queue-version".to_string();
         assert!(invalid_task.validate().is_err());
         invalid_task = claim.task.clone();
         invalid_task.task_id = "0".repeat(64);

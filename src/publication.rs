@@ -3233,18 +3233,11 @@ pub(crate) fn ready_index_has_current_core_receipts(
             ready.workload_profile.as_ref(),
         )
     };
-    match receipts_current {
-        Ok(current) => Ok(current),
-        Err(error) => {
-            tracing::warn!(
-                wiki,
-                snapshot,
-                error = %format!("{error:#}"),
-                "core receipts are not eligible for a fleet-discovery no-op"
-            );
-            Ok(false)
-        }
-    }
+    Ok(crate::fleet::discovery_receipt::current_or_false(
+        receipts_current,
+        wiki,
+        snapshot,
+    ))
 }
 
 fn ready_candidate_reference(
@@ -11171,6 +11164,12 @@ mod tests {
             migration.migration,
             crate::retained_monthly_migration::MIGRATION_ID
         );
+        assert!(ready_index_has_current_core_receipts(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+        )?);
         fs::write(&generation_manifest_path, stale_generation_manifest)?;
         assert!(
             storage::ensure_generation_manifest(fixture.data.path(), "nlwiki", "2026-03").is_err(),
@@ -12289,12 +12288,122 @@ mod tests {
             "nlwiki",
             "2026-03",
         )?);
+        assert!(!ready_index_has_current_core_receipts(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            "2026-04",
+        )?);
+
+        let queue_dir = fixture.output.path().join("_fleet-discovery");
+        let report = crate::orchestration::handle_fleet_discovery(
+            crate::orchestration::RunContext {
+                paths: crate::orchestration::AppPaths {
+                    data: fixture.data.path(),
+                    output: fixture.output.path(),
+                },
+                run_id: Some("fleet-discovery-current-receipts"),
+                now: chrono::Utc::now(),
+            },
+            &crate::RealOps,
+            crate::orchestration::FleetDiscoveryRequest {
+                lifecycle: &fixture.lifecycle_path,
+                queue_dir: &queue_dir,
+                snapshot: Some("2026-03"),
+            },
+        )?;
+        assert_eq!(report.unchanged, 1);
+        assert!(!queue_dir.join("pending/nlwiki.json").exists());
 
         crate::compute::downgrade_lifecycle_candidate_to_v3_for_test(
             "nlwiki",
             "2026-03",
             fixture.data.path(),
             &candidate_dir,
+        )?;
+
+        assert!(!ready_index_has_current_core_receipts(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn fleet_discovery_receipt_probe_reports_ready_index_read_errors() -> Result<()> {
+        let fixture = Fixture::new()?;
+        fs::write(
+            fixture.output.path().join("_ready-index"),
+            b"not-a-directory",
+        )?;
+
+        let error = ready_index_has_current_core_receipts(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+        )
+        .expect_err("a non-directory ready-index path should fail closed");
+
+        assert!(format!("{error:#}").contains("failed to read"));
+        Ok(())
+    }
+
+    #[test]
+    fn fleet_discovery_receipt_probe_fails_closed_on_corrupt_generation_state() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let ready_path = fixture.ready_candidate("fleet-discovery-corrupt-state")?;
+        let candidate_dir = ready_path
+            .parent()
+            .context("ready candidate should have a parent directory")?
+            .to_path_buf();
+        let ready: ReadyWikiCandidate = read_json(&ready_path)?;
+        write_ready_index(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            &(ready.clone(), candidate_dir),
+        )?;
+        let state_path = crate::generation_lifecycle::state_path(
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+            &ready.run_id,
+        )?;
+        fs::write(state_path, b"not-json")?;
+
+        assert!(!ready_index_has_current_core_receipts(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+        )?);
+        Ok(())
+    }
+
+    #[test]
+    fn fleet_discovery_receipt_probe_skips_retired_candidates() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let ready_path = fixture.ready_candidate("fleet-discovery-retired")?;
+        let candidate_dir = ready_path
+            .parent()
+            .context("ready candidate should have a parent directory")?
+            .to_path_buf();
+        let ready: ReadyWikiCandidate = read_json(&ready_path)?;
+        write_ready_index(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            &(ready.clone(), candidate_dir),
+        )?;
+        crate::generation_lifecycle::retire_ready(
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+            &ready.run_id,
+            "discovery regression test",
         )?;
 
         assert!(!ready_index_has_current_core_receipts(
