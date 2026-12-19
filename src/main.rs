@@ -4281,7 +4281,7 @@ mod tests {
     }
 
     #[test]
-    fn fleet_discovery_does_not_requeue_an_already_ready_snapshot() -> Result<()> {
+    fn fleet_discovery_requeues_a_snapshot_without_current_core_receipts() -> Result<()> {
         let data = TestDir::new()?;
         let output = TestDir::new()?;
         let queue = output.path().join("_fleet-shadow");
@@ -4317,10 +4317,11 @@ mod tests {
                 snapshot: None,
             },
         )
-        .expect("ready snapshots should be skipped during discovery");
+        .expect("a snapshot without current core receipts should be queued");
 
-        assert_eq!(report.unchanged, 1);
-        assert!(!queue.join("pending/testwiki.json").exists());
+        assert_eq!(report.scheduled, 1);
+        assert_eq!(report.unchanged, 0);
+        assert!(queue.join("pending/testwiki.json").is_file());
         Ok(())
     }
 

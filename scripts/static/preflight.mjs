@@ -139,6 +139,56 @@ for (const [wiki, entry] of Object.entries(registry.wikis)) {
   }
 }
 
+const orchestrationPath = "src/orchestration.rs";
+const orchestrationSource = readFileSync(orchestrationPath, "utf8");
+const discoveryStart = orchestrationSource.indexOf("pub(crate) fn handle_fleet_discovery(");
+const discoveryEnd = orchestrationSource.indexOf("\npub(crate) fn ", discoveryStart + 1);
+const discoverySource = discoveryStart < 0 || discoveryEnd < 0
+  ? ""
+  : orchestrationSource.slice(discoveryStart, discoveryEnd);
+if (process.argv.includes("--probe")) {
+  const staleSnapshotOnlyDiscovery = "if fleet::ready_index_contains_snapshot(output, wiki, snapshot) { return unchanged }";
+  if (/ready_index_has_current_core_receipts\s*\(/.test(staleSnapshotOnlyDiscovery)
+      || !/ready_index_contains_snapshot\s*\(/.test(staleSnapshotOnlyDiscovery)) {
+    throw new Error("Missed snapshot-only fleet discovery no-op");
+  }
+  const incompleteReceiptGuard = "if publication::ready_index_has_current_core_receipts(data, output, wiki, snapshot) { return unchanged }";
+  if (!/ready_index_has_current_core_receipts\s*\(/.test(incompleteReceiptGuard)
+      || /ready_index_contains_snapshot\s*\(/.test(incompleteReceiptGuard)) {
+    throw new Error("Missed current-core receipt discovery guard");
+  }
+  const staleCompletionSkip = "if current_receipts_missing { fleet::enqueue(queue, wiki, snapshot) }";
+  const staleCompletionRequeue = "if current_receipts_missing { fleet::enqueue_for_stale_core_receipts(queue, wiki, snapshot) }";
+  if (/enqueue_for_stale_core_receipts\s*\(/.test(staleCompletionSkip)
+      || !/enqueue_for_stale_core_receipts\s*\(/.test(staleCompletionRequeue)) {
+    throw new Error("Missed stale-completion requeue path");
+  }
+}
+if (!/ready_index_has_current_core_receipts\s*\(/.test(discoverySource)
+    || /ready_index_contains_snapshot\s*\(/.test(discoverySource)
+    || !/enqueue_for_stale_core_receipts\s*\(/.test(discoverySource)) {
+  fail(orchestrationPath, "Require current receipts before skipping discovery and bypass stale completion evidence when missing");
+}
+
+const fleetPath = "src/fleet.rs";
+const fleetSource = readFileSync(fleetPath, "utf8");
+const identityStart = fleetSource.indexOf("fn task_identity(");
+const identityEnd = fleetSource.indexOf("\nfn previous_task_identity_v2(", identityStart + 1);
+const taskIdentitySource = identityStart < 0 || identityEnd < 0
+  ? ""
+  : fleetSource.slice(identityStart, identityEnd);
+if (process.argv.includes("--probe")
+    && ("fn task_identity(wiki, snapshot) { hash(wiki, snapshot) }".includes("MetricFamily::CORE")
+      && "fn task_identity(wiki, snapshot) { hash(wiki, snapshot) }".includes("family.base_algorithm_version()")
+      && "fn task_identity(wiki, snapshot) { hash(wiki, snapshot) }".includes("family.metrics()"))) {
+  throw new Error("Missed a synthetic queue identity without core algorithms");
+}
+if (!taskIdentitySource.includes("MetricFamily::CORE")
+    || !taskIdentitySource.includes("family.base_algorithm_version()")
+    || !taskIdentitySource.includes("family.metrics()")) {
+  fail(fleetPath, "Include the core metric set and algorithm versions in queue identity");
+}
+
 const homepage = "site/src/index.md";
 const loadsDetail = /FileAttachment\(\s*["'`].*defaults_/;
 if (process.argv.includes("--probe") && !loadsDetail.test('FileAttachment("data/defaults_gdp.json")')) {
