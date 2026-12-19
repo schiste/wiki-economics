@@ -2129,22 +2129,59 @@ body.wk-loading .wk-progress-status {
   }
 }
 
-.cohort-filters .filters-row { align-items: center; }
+.cohort-filters { container-type: inline-size; }
+.cohort-filters:not(.filters-collapsed) .filters-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .75rem .5rem;
+}
 .cohort-filters .filters-row form { max-width: 100% !important; }
-.cohort-filters form div { display: flex; flex-wrap: wrap; gap: .25rem; }
-.cohort-filters form div > label:has(input:disabled) { opacity: .55; cursor: default; }
-.cohort-filter-actions { display: flex; gap: .35rem; }
+.cohort-filters .filters-row form select { min-height: 44px; margin: 0; }
+.cohort-filters .cohort-buckets { grid-column: 1 / -1; align-items: stretch; }
+.cohort-filters .cohort-buckets > div {
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: .4rem;
+  width: 100%;
+}
+.cohort-filters .cohort-buckets > div > label:has(input[type="checkbox"]),
 .cohort-filter-actions button {
-  font: inherit;
-  font-size: .78rem;
-  padding: .35rem .55rem;
-  color: var(--wk-blue);
-  background: transparent;
-  border: 1px solid var(--wk-border-accent);
-  border-radius: .4rem;
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: 0;
+  padding: .35rem;
+  border-radius: .5rem;
+  font: 600 .8rem/1.2 var(--wk-sans);
   cursor: pointer;
 }
-.cohort-filter-actions button:disabled { color: inherit; opacity: .55; cursor: default; }
+.cohort-filter-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: .4rem;
+}
+.cohort-filter-actions button {
+  min-width: 5.5rem;
+  color: var(--wk-blue);
+  background: var(--wk-surface, var(--theme-background));
+  border: 1px solid var(--wk-border-accent, var(--theme-foreground-fainter));
+}
+.cohort-filter-actions button:is(:hover, :focus-visible) {
+  border-color: var(--wk-blue);
+  background: color-mix(in srgb, var(--wk-blue) 10%, transparent);
+}
+@container (max-width: 52rem) {
+  .cohort-filters .cohort-buckets > div { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 27rem) {
+  .cohort-filters .cohort-buckets > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 19rem) {
+  .cohort-filters:not(.filters-collapsed) .filters-row { grid-template-columns: 1fr; }
+}
 
 /* Reserve the measured filter, export, notice and KPI footprint until the
    summary renders. Never force empty results to keep the loading height. */

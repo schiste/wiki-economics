@@ -96,3 +96,10 @@ test("the loading reservation covers filters and totals but excludes the chart",
   assert.match(cohortPage, /class="cohort-overview"[\s\S]*display\(controls.container\)[\s\S]*\$\{cohortSummaryMarkup\}\s*<\/div>\s*<div class="chart-section">/);
   assert.match(css, /\.cohort-overview:has\(observablehq-loading\)\s*\{\s*min-block-size:/);
 });
+
+test("selection remains interactive before publication and cannot substitute unfiltered totals", async () => {
+  const controls = await readFile(new URL("./src/components/cohort-filters.js", import.meta.url), "utf8");
+  assert.doesNotMatch(controls, /\.disabled\s*=|\bdisabled\b/);
+  assert.match(cohortPage, /allSelected \? allPopulationCohorts : \[\]/);
+  assert.match(cohortPage, /visibleCohorts.length > 0 \? pageExportBar/);
+});
