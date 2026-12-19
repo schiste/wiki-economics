@@ -1284,7 +1284,11 @@ mod tests {
         fs::write(
             &ready_receipt,
             serde_json::to_vec(&serde_json::json!({
-                "schema_version": READY_INDEX_SCHEMA_VERSION
+                "schema_version": READY_INDEX_SCHEMA_VERSION,
+                "wiki": task.wiki,
+                "newest_valid_ready": {
+                    "snapshot": task.snapshot
+                }
             }))?,
         )?;
         fs::write(

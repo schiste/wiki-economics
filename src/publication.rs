@@ -12290,13 +12290,11 @@ mod tests {
             "2026-03",
         )?);
 
-        fixture.rewrite_candidate_lifecycle_to_v3("fleet-discovery-current")?;
-        let ready: ReadyWikiCandidate = read_json(&ready_path)?;
-        write_ready_index(
-            fixture.data.path(),
-            fixture.output.path(),
+        crate::compute::downgrade_lifecycle_candidate_to_v3_for_test(
             "nlwiki",
-            &(ready, candidate_dir),
+            "2026-03",
+            fixture.data.path(),
+            &candidate_dir,
         )?;
 
         assert!(!ready_index_has_current_core_receipts(
