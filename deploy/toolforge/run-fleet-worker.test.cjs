@@ -13,15 +13,15 @@ afterEach(() => {
   while (roots.length) fs.rmSync(roots.pop(), {recursive: true, force: true});
 });
 
-function fixture({idle = false, prepareExit = 0, failPrepare = false, readySnapshot = null} = {}) {
+function fixture({idle = false, prepareExit = 0, failPrepare = false, readySnapshot = null, forcePrepare} = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-fleet-worker-"));
   roots.push(root);
   const log = path.join(root, "calls.log");
   const claim = path.join(root, "claim.json");
   const outputDir = path.join(root, "output");
-  fs.writeFileSync(claim, JSON.stringify({
-    task: {wiki: "testwiki", snapshot: "2026-08", task_id: "a".repeat(64)},
-  }));
+  const task = {wiki: "testwiki", snapshot: "2026-08", task_id: "a".repeat(64)};
+  if (forcePrepare !== undefined) task.force_prepare = forcePrepare;
+  fs.writeFileSync(claim, JSON.stringify({task}));
   if (readySnapshot) {
     const indexDir = path.join(outputDir, "_ready-index");
     fs.mkdirSync(indexDir, {recursive: true});
@@ -126,13 +126,20 @@ test("one-shot worker pins the claimed snapshot and completes independently", ()
   assert.ok(!calls.includes("fleet-fail"));
 });
 
-test("a validated ready candidate lets a stale task complete without reprocessing", () => {
+test("an unflagged task lets a validated ready candidate skip reprocessing", () => {
   const {result, calls} = runWorker({readySnapshot: "2026-08"});
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(calls.length, 2);
   assert.match(calls[0], /^fleet-claim small claim-test-pod-[0-9]+\.json$/);
   assert.equal(calls[1], "fleet-complete");
   assert.ok(!calls.some(call => call.startsWith("prepare ")));
+});
+
+test("stale core receipt work reprocesses even when a ready candidate matches", () => {
+  const {result, calls} = runWorker({readySnapshot: "2026-08", forcePrepare: true});
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(calls.filter(call => call !== "fleet-heartbeat")[1], /^prepare testwiki 2026-08 fleet-small-test-testwiki-.* stale=137$/);
+  assert.equal(calls.at(-1), "fleet-complete");
 });
 
 test("medium worker translates the queue resource class to Clap's CLI spelling", () => {

@@ -130,10 +130,10 @@ while true; do
     continue
   fi
 
-  read -r wiki snapshot task_id < <(node -e '
+  read -r wiki snapshot task_id force_prepare < <(node -e '
 const fs = require("node:fs");
 const claim = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.task_id}\n`);
+process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.task_id} ${claim.task.force_prepare === true ? "true" : "false"}\n`);
 ' "$claim_receipt")
   heartbeat_pid=""
   task_finished=0
@@ -175,7 +175,7 @@ process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.tas
   export WIKI_ECON_RUN_ID="fleet-$worker_id-$wiki-${task_id:0:12}-$(date -u +%Y%m%dT%H%M%SZ)-$$"
   export WIKI_ECON_PREPARE_SNAPSHOT="$snapshot"
   task_error="candidate preparation failed for $wiki/$snapshot"
-  if ready_index_matches "$wiki" "$snapshot"; then
+  if [ "$force_prepare" != true ] && ready_index_matches "$wiki" "$snapshot"; then
     echo "=== fleet snapshot already has a validated ready candidate; skipping preparation wiki=$wiki snapshot=$snapshot ==="
     prepare_status=0
   else

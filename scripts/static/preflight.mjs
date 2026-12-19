@@ -189,6 +189,19 @@ if (!taskIdentitySource.includes("MetricFamily::CORE")
   fail(fleetPath, "Include the core metric set and algorithm versions in queue identity");
 }
 
+const fleetWorkerPath = "deploy/toolforge/run-fleet-worker.sh";
+const forcePrepareReadySkip = /if\s+\[\s*"\$force_prepare"\s*!=\s*true\s*\]\s*&&\s*ready_index_matches\s+"\$wiki"\s+"\$snapshot"\s*;\s*then/;
+if (process.argv.includes("--probe")) {
+  const guardedSkip = 'if [ "$force_prepare" != true ] && ready_index_matches "$wiki" "$snapshot"; then';
+  const unguardedSkip = 'if ready_index_matches "$wiki" "$snapshot"; then';
+  if (!forcePrepareReadySkip.test(guardedSkip) || forcePrepareReadySkip.test(unguardedSkip)) {
+    throw new Error("Missed a synthetic worker ready-index force-prepare regression");
+  }
+}
+if (!forcePrepareReadySkip.test(readFileSync(fleetWorkerPath, "utf8"))) {
+  fail(fleetWorkerPath, "Force recomputation for stale core receipts before honoring a matching ready index");
+}
+
 const homepage = "site/src/index.md";
 const loadsDetail = /FileAttachment\(\s*["'`].*defaults_/;
 if (process.argv.includes("--probe") && !loadsDetail.test('FileAttachment("data/defaults_gdp.json")')) {
