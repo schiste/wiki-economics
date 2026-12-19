@@ -190,16 +190,26 @@ if (!taskIdentitySource.includes("MetricFamily::CORE")
 }
 
 const fleetWorkerPath = "deploy/toolforge/run-fleet-worker.sh";
+const fleetWorkerSource = readFileSync(fleetWorkerPath, "utf8");
 const forcePrepareReadySkip = /if\s+\[\s*"\$force_prepare"\s*!=\s*true\s*\]\s*&&\s*ready_index_matches\s+"\$wiki"\s+"\$snapshot"\s*;\s*then/;
+const forcePrepareRebuild = /if\s+\[\s*"\$force_prepare"\s*=\s*true\s*\];\s*then\s+export\s+WIKI_ECON_PREPARE_REBUILD=1\s+else\s+export\s+WIKI_ECON_PREPARE_REBUILD=0\s+fi/;
 if (process.argv.includes("--probe")) {
   const guardedSkip = 'if [ "$force_prepare" != true ] && ready_index_matches "$wiki" "$snapshot"; then';
   const unguardedSkip = 'if ready_index_matches "$wiki" "$snapshot"; then';
   if (!forcePrepareReadySkip.test(guardedSkip) || forcePrepareReadySkip.test(unguardedSkip)) {
     throw new Error("Missed a synthetic worker ready-index force-prepare regression");
   }
+  const rebuildMarker = 'if [ "$force_prepare" = true ]; then\n    export WIKI_ECON_PREPARE_REBUILD=1\n  else\n    export WIKI_ECON_PREPARE_REBUILD=0\n  fi';
+  const missingRebuildMarker = 'if [ "$force_prepare" = true ]; then\n    echo forced\n  fi';
+  if (!forcePrepareRebuild.test(rebuildMarker) || forcePrepareRebuild.test(missingRebuildMarker)) {
+    throw new Error("Missed a synthetic worker forced-rebuild marker regression");
+  }
 }
-if (!forcePrepareReadySkip.test(readFileSync(fleetWorkerPath, "utf8"))) {
+if (!forcePrepareReadySkip.test(fleetWorkerSource)) {
   fail(fleetWorkerPath, "Force recomputation for stale core receipts before honoring a matching ready index");
+}
+if (!forcePrepareRebuild.test(fleetWorkerSource)) {
+  fail(fleetWorkerPath, "Pass forced stale-receipt work to prepare-wiki --rebuild");
 }
 
 const homepage = "site/src/index.md";
