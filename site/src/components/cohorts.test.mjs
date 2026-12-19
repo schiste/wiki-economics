@@ -66,3 +66,10 @@ test("numeric-looking cohort years use categorical band scales", () => {
   assert.match(cohortPage, /x:\s*\{\s*label:\s*"Activity year"[^}]*type:\s*"band"/);
   assert.match(cohortPage, /y:\s*\{\s*label:\s*"Cohort year"[^}]*type:\s*"band"/);
 });
+
+
+test("cohort summary markup is precomputed outside Markdown", () => {
+  assert.match(cohortPage, /const cohortSummaryMarkup = visibleCohorts\.length > 0/);
+  assert.match(cohortPage, /\$\{cohortSummaryMarkup\}/);
+  assert.doesNotMatch(cohortPage, /\$\{visibleCohorts\.length > 0/);
+});
