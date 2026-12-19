@@ -3152,6 +3152,101 @@ fn ready_index_path(output_dir: &Path, wiki: &str) -> PathBuf {
         .join(format!("{wiki}.json"))
 }
 
+/// A ready index is a discovery no-op only while its core compute receipts
+/// still match the algorithms and outputs shipped by this binary.
+pub(crate) fn ready_index_has_current_core_receipts(
+    data_dir: &Path,
+    output_dir: &Path,
+    wiki: &str,
+    snapshot: &str,
+) -> Result<bool> {
+    storage::validate_snapshot_version(snapshot)?;
+    let path = ready_index_path(output_dir, wiki);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("failed to read {}", path.display()));
+        }
+    };
+    let index: ReadyCandidateIndex = match serde_json::from_slice(&bytes) {
+        Ok(index) => index,
+        Err(error) => {
+            tracing::warn!(
+                wiki,
+                path = %path.display(),
+                error = %format!("{error:#}"),
+                "ready index is not eligible for a fleet-discovery no-op"
+            );
+            return Ok(false);
+        }
+    };
+    if index.schema_version != READY_INDEX_SCHEMA_VERSION
+        || index.wiki != wiki
+        || index.newest_valid_ready.snapshot != snapshot
+    {
+        return Ok(false);
+    }
+
+    let (ready, candidate_dir) =
+        match ready_from_reference(data_dir, output_dir, wiki, &index.newest_valid_ready) {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                tracing::warn!(
+                    wiki,
+                    snapshot,
+                    path = %path.display(),
+                    error = %format!("{error:#}"),
+                    "ready candidate is not eligible for a fleet-discovery no-op"
+                );
+                return Ok(false);
+            }
+        };
+    let generation_state = match reconcile_ready_generation_state(output_dir, &ready) {
+        Ok(state) => state,
+        Err(error) => {
+            tracing::warn!(
+                wiki,
+                snapshot,
+                error = %format!("{error:#}"),
+                "ready candidate generation is not eligible for a fleet-discovery no-op"
+            );
+            return Ok(false);
+        }
+    };
+    if matches!(generation_state.state, GState::Superseded | GState::Retired) {
+        return Ok(false);
+    }
+
+    let receipts_current = if ready.migrated_from_retained_candidate.is_some() {
+        crate::compute::retained_candidate_receipts_current_without_inputs(
+            wiki,
+            snapshot,
+            &candidate_dir,
+            ready.workload_profile.as_ref(),
+        )
+    } else {
+        crate::compute::candidate_receipts_current_without_inputs(
+            wiki,
+            snapshot,
+            &candidate_dir,
+            ready.workload_profile.as_ref(),
+        )
+    };
+    match receipts_current {
+        Ok(current) => Ok(current),
+        Err(error) => {
+            tracing::warn!(
+                wiki,
+                snapshot,
+                error = %format!("{error:#}"),
+                "core receipts are not eligible for a fleet-discovery no-op"
+            );
+            Ok(false)
+        }
+    }
+}
+
 fn ready_candidate_reference(
     data_dir: &Path,
     output_dir: &Path,
@@ -12169,6 +12264,47 @@ mod tests {
         )
         .expect("a damaged family receipt should be a clean cache miss");
         assert!(!damaged_receipt);
+        Ok(())
+    }
+
+    #[test]
+    fn fleet_discovery_requires_current_core_family_receipts() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let ready_path = fixture.ready_candidate("fleet-discovery-current")?;
+        let candidate_dir = ready_path
+            .parent()
+            .context("ready candidate should have a parent directory")?
+            .to_path_buf();
+        let ready: ReadyWikiCandidate = read_json(&ready_path)?;
+        write_ready_index(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            &(ready, candidate_dir.clone()),
+        )?;
+
+        assert!(ready_index_has_current_core_receipts(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+        )?);
+
+        fixture.rewrite_candidate_lifecycle_to_v3("fleet-discovery-current")?;
+        let ready: ReadyWikiCandidate = read_json(&ready_path)?;
+        write_ready_index(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            &(ready, candidate_dir),
+        )?;
+
+        assert!(!ready_index_has_current_core_receipts(
+            fixture.data.path(),
+            fixture.output.path(),
+            "nlwiki",
+            "2026-03",
+        )?);
         Ok(())
     }
 

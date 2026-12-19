@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::metric_registry::MetricFamily;
 use crate::publication::READY_INDEX_SCHEMA_VERSION;
 use crate::snapshot_plan::{SnapshotPlan, SourceLayout};
 use crate::workload_profile::{self, WorkloadProfileName};
@@ -16,7 +17,8 @@ use crate::workload_profile::{self, WorkloadProfileName};
 const TASK_SCHEMA_VERSION: u32 = 1;
 const LEASE_SCHEMA_VERSION: u32 = 1;
 const NOTIFICATION_SCHEMA_VERSION: u32 = 1;
-const QUEUE_ALGORITHM_VERSION: &str = "fleet-queue-v2";
+const QUEUE_ALGORITHM_VERSION: &str = "fleet-queue-v3";
+const PREVIOUS_QUEUE_ALGORITHM_VERSION: &str = "fleet-queue-v2";
 const LEGACY_QUEUE_ALGORITHM_VERSION: &str = "fleet-queue-v1";
 const DEFAULT_MAX_ATTEMPTS: u32 = 3;
 const MEDIUM_MEMORY_THRESHOLD_BYTES: u64 = 3 * 512 * 1024 * 1024;
@@ -286,6 +288,28 @@ pub(crate) fn enqueue(
     )
 }
 
+/// Discovery calls this only after checking that the current core receipts are
+/// missing or stale; old completion evidence must not hide that missing work.
+pub(crate) fn enqueue_for_stale_core_receipts(
+    queue_root: &Path,
+    wiki: &str,
+    snapshot: &str,
+    resource_class: ResourceClass,
+    signals: SchedulingSignals,
+    controller_run_id: &str,
+) -> Result<DiscoveryReport> {
+    enqueue_at_inner(
+        queue_root,
+        wiki,
+        snapshot,
+        resource_class,
+        signals,
+        controller_run_id,
+        now_unix()?,
+        false,
+    )
+}
+
 fn enqueue_at(
     queue_root: &Path,
     wiki: &str,
@@ -294,6 +318,28 @@ fn enqueue_at(
     signals: SchedulingSignals,
     controller_run_id: &str,
     now: u64,
+) -> Result<DiscoveryReport> {
+    enqueue_at_inner(
+        queue_root,
+        wiki,
+        snapshot,
+        resource_class,
+        signals,
+        controller_run_id,
+        now,
+        true,
+    )
+}
+
+fn enqueue_at_inner(
+    queue_root: &Path,
+    wiki: &str,
+    snapshot: &str,
+    resource_class: ResourceClass,
+    signals: SchedulingSignals,
+    controller_run_id: &str,
+    now: u64,
+    check_completed_evidence: bool,
 ) -> Result<DiscoveryReport> {
     validate_component(wiki, "wiki")?;
     crate::storage::validate_snapshot_version(snapshot)?;
@@ -322,7 +368,7 @@ fn enqueue_at(
         controller_run_id: controller_run_id.to_string(),
     };
     task.validate()?;
-    if completed_evidence_valid(queue_root, &task)? {
+    if check_completed_evidence && completed_evidence_valid(queue_root, &task)? {
         report.unchanged = 1;
         return Ok(report);
     }
@@ -552,35 +598,6 @@ pub(crate) fn complete(queue_root: &Path, claim_path: &Path, output_dir: &Path) 
     fs::remove_dir_all(lease_dir(queue_root, &claim.task.wiki))?;
     sync_dir(queue_root)?;
     Ok(notification_path)
-}
-
-/// Whether publication already has a fully validated candidate for this
-/// exact wiki snapshot. This lets scheduled discovery avoid re-queuing an
-/// admin-promoted snapshot that predates fleet completion receipts.
-pub(crate) fn ready_index_contains_snapshot(
-    output_dir: &Path,
-    wiki: &str,
-    snapshot: &str,
-) -> Result<bool> {
-    validate_component(wiki, "wiki")?;
-    crate::storage::validate_snapshot_version(snapshot)?;
-    let path = output_dir.join("_ready-index").join(format!("{wiki}.json"));
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", path.display()));
-        }
-    };
-    let ready: Value = serde_json::from_slice(&bytes)
-        .with_context(|| format!("invalid ready index {}", path.display()))?;
-    Ok(ready.get("schema_version").and_then(Value::as_u64)
-        == Some(u64::from(READY_INDEX_SCHEMA_VERSION))
-        && ready.get("wiki").and_then(Value::as_str) == Some(wiki)
-        && ready
-            .pointer("/newest_valid_ready/snapshot")
-            .and_then(Value::as_str)
-            == Some(snapshot))
 }
 
 pub(crate) fn fail(
@@ -837,22 +854,27 @@ impl FleetTask {
             self.schema_version == TASK_SCHEMA_VERSION
                 && matches!(
                     self.queue_algorithm_version.as_str(),
-                    QUEUE_ALGORITHM_VERSION | LEGACY_QUEUE_ALGORITHM_VERSION
+                    QUEUE_ALGORITHM_VERSION
+                        | PREVIOUS_QUEUE_ALGORITHM_VERSION
+                        | LEGACY_QUEUE_ALGORITHM_VERSION
                 ),
             "unsupported fleet task schema"
         );
         validate_component(&self.wiki, "task wiki")?;
         crate::storage::validate_snapshot_version(&self.snapshot)?;
         validate_component(&self.controller_run_id, "controller run ID")?;
-        let identity = if self.queue_algorithm_version == LEGACY_QUEUE_ALGORITHM_VERSION {
-            legacy_task_identity(
+        let identity = match self.queue_algorithm_version.as_str() {
+            LEGACY_QUEUE_ALGORITHM_VERSION => legacy_task_identity(
                 &self.wiki,
                 &self.snapshot,
                 self.resource_class,
                 &self.signals,
-            )
-        } else {
-            task_identity(&self.wiki, &self.snapshot)
+            ),
+            PREVIOUS_QUEUE_ALGORITHM_VERSION => {
+                previous_task_identity_v2(&self.wiki, &self.snapshot)
+            }
+            QUEUE_ALGORITHM_VERSION => task_identity(&self.wiki, &self.snapshot),
+            _ => unreachable!("queue algorithm version was checked above"),
         };
         let expected_identity = identity?;
         ensure!(
@@ -924,13 +946,43 @@ fn pending_tasks(root: &Path) -> Result<Vec<FleetTask>> {
 
 fn task_identity(wiki: &str, snapshot: &str) -> Result<String> {
     #[derive(Serialize)]
+    struct CoreFamilyIdentity {
+        family: &'static str,
+        metrics: &'static [&'static str],
+        algorithm_version: &'static str,
+    }
+    #[derive(Serialize)]
+    struct Seed<'a> {
+        algorithm: &'static str,
+        wiki: &'a str,
+        snapshot: &'a str,
+        core_families: Vec<CoreFamilyIdentity>,
+    }
+    let core_families = MetricFamily::CORE
+        .into_iter()
+        .map(|family| CoreFamilyIdentity {
+            family: family.as_str(),
+            metrics: family.metrics(),
+            algorithm_version: family.base_algorithm_version(),
+        })
+        .collect();
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(&Seed {
+        algorithm: QUEUE_ALGORITHM_VERSION,
+        wiki,
+        snapshot,
+        core_families,
+    })?)))
+}
+
+fn previous_task_identity_v2(wiki: &str, snapshot: &str) -> Result<String> {
+    #[derive(Serialize)]
     struct Seed<'a> {
         algorithm: &'static str,
         wiki: &'a str,
         snapshot: &'a str,
     }
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(&Seed {
-        algorithm: QUEUE_ALGORITHM_VERSION,
+        algorithm: PREVIOUS_QUEUE_ALGORITHM_VERSION,
         wiki,
         snapshot,
     })?)))
@@ -1208,16 +1260,35 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ready_index_lookup_reports_non_not_found_read_errors() {
-        let output = TestDir::new().expect("output fixture should be created");
-        fs::write(output.path().join("_ready-index"), b"not a directory")
-            .expect("blocking ready-index path should be written");
-
-        let error = ready_index_contains_snapshot(output.path(), "testwiki", "2026-07")
-            .expect_err("a non-directory ready-index path should fail");
-
-        assert!(format!("{error:#}").contains("failed to read"));
+    fn write_completed_evidence(root: &Path, task: &FleetTask, worker_id: &str) -> Result<()> {
+        let completed_dir = root.join("completed");
+        let notification_dir = root.join("notifications/ready");
+        fs::create_dir_all(&completed_dir)?;
+        fs::create_dir_all(&notification_dir)?;
+        let ready_receipt = root.join(format!("{}-{}-ready.json", task.wiki, task.task_id));
+        fs::write(
+            &ready_receipt,
+            serde_json::to_vec(&serde_json::json!({
+                "schema_version": READY_INDEX_SCHEMA_VERSION
+            }))?,
+        )?;
+        fs::write(
+            completed_dir.join(format!("{}-{}.json", task.wiki, task.task_id)),
+            serde_json::to_vec(task)?,
+        )?;
+        fs::write(
+            notification_dir.join(format!("{}-{}.json", task.wiki, task.task_id)),
+            serde_json::to_vec(&ReadyNotification {
+                schema_version: NOTIFICATION_SCHEMA_VERSION,
+                task_id: task.task_id.clone(),
+                wiki: task.wiki.clone(),
+                snapshot: task.snapshot.clone(),
+                worker_id: worker_id.to_string(),
+                ready_receipt: ready_receipt.display().to_string(),
+                completed_at_unix: 101,
+            })?,
+        )?;
+        Ok(())
     }
 
     fn enqueue_fixture(
@@ -1440,7 +1511,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_tasks_remain_valid_during_queue_v2_rollout() -> Result<()> {
+    fn legacy_v1_tasks_remain_valid_during_queue_v3_rollout() -> Result<()> {
         let task_signals = signals(SourceLayout::Yearly);
         let task_id =
             legacy_task_identity("nlwiki", "2026-08", ResourceClass::Small, &task_signals);
@@ -1459,6 +1530,90 @@ mod tests {
             controller_run_id: "controller-v1".to_string(),
         };
         task.validate()
+    }
+
+    #[test]
+    fn a_completed_v2_snapshot_does_not_suppress_current_core_work() -> Result<()> {
+        let root = TestDir::new()?;
+        let task_signals = signals(SourceLayout::Yearly);
+        let old_task_id = previous_task_identity_v2("nlwiki", "2026-08")?;
+        let old_task = FleetTask {
+            schema_version: TASK_SCHEMA_VERSION,
+            queue_algorithm_version: PREVIOUS_QUEUE_ALGORITHM_VERSION.to_string(),
+            task_id: old_task_id.clone(),
+            wiki: "nlwiki".to_string(),
+            snapshot: "2026-08".to_string(),
+            resource_class: ResourceClass::Small,
+            signals: task_signals.clone(),
+            attempt: 1,
+            not_before_unix: 100,
+            discovered_at_unix: 100,
+            controller_run_id: "controller-v2".to_string(),
+        };
+        old_task.validate()?;
+        assert_ne!(old_task_id, task_identity("nlwiki", "2026-08")?);
+
+        write_completed_evidence(root.path(), &old_task, "worker-v2")?;
+
+        let report = enqueue_at(
+            root.path(),
+            "nlwiki",
+            "2026-08",
+            ResourceClass::Small,
+            task_signals,
+            "controller-v3",
+            200,
+        )?;
+
+        assert_eq!(report.scheduled, 1);
+        assert!(pending_path(root.path(), "nlwiki").is_file());
+        Ok(())
+    }
+
+    #[test]
+    fn stale_core_requeue_ignores_matching_completion_evidence() -> Result<()> {
+        let root = TestDir::new()?;
+        let task_signals = signals(SourceLayout::Yearly);
+        let task = FleetTask {
+            schema_version: TASK_SCHEMA_VERSION,
+            queue_algorithm_version: QUEUE_ALGORITHM_VERSION.to_string(),
+            task_id: task_identity("nlwiki", "2026-08")?,
+            wiki: "nlwiki".to_string(),
+            snapshot: "2026-08".to_string(),
+            resource_class: ResourceClass::Small,
+            signals: task_signals.clone(),
+            attempt: 1,
+            not_before_unix: 100,
+            discovered_at_unix: 100,
+            controller_run_id: "controller-v3".to_string(),
+        };
+        write_completed_evidence(root.path(), &task, "worker-v3")?;
+        assert!(completed_evidence_valid(root.path(), &task)?);
+
+        let unchanged = enqueue_at(
+            root.path(),
+            "nlwiki",
+            "2026-08",
+            ResourceClass::Small,
+            task_signals.clone(),
+            "controller-v3",
+            200,
+        )?;
+        assert_eq!(unchanged.unchanged, 1);
+
+        let queued = enqueue_at_inner(
+            root.path(),
+            "nlwiki",
+            "2026-08",
+            ResourceClass::Small,
+            task_signals,
+            "controller-v3",
+            201,
+            false,
+        )?;
+        assert_eq!(queued.scheduled, 1);
+        assert!(pending_path(root.path(), "nlwiki").is_file());
+        Ok(())
     }
 
     #[test]

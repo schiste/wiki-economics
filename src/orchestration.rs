@@ -498,7 +498,12 @@ pub(crate) fn handle_fleet_discovery(
             ops.persist_snapshot_plans(std::slice::from_ref(&wiki), &version, context.paths.data)?;
             let (plan, _) =
                 snapshot_plan::SnapshotPlan::load_or_resolve(context.paths.data, &wiki, &version)?;
-            if fleet::ready_index_contains_snapshot(context.paths.output, &wiki, &version)? {
+            if crate::publication::ready_index_has_current_core_receipts(
+                context.paths.data,
+                context.paths.output,
+                &wiki,
+                &version,
+            )? {
                 return Ok(fleet::DiscoveryReport {
                     unchanged: 1,
                     ..fleet::DiscoveryReport::default()
@@ -510,7 +515,7 @@ pub(crate) fn handle_fleet_discovery(
                 &plan,
                 overrides.get(&wiki).copied(),
             )?;
-            fleet::enqueue(
+            fleet::enqueue_for_stale_core_receipts(
                 request.queue_dir,
                 &wiki,
                 &version,
