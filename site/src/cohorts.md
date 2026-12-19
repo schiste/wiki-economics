@@ -10,6 +10,8 @@ See how Wikipedia's editor population is distributed by the year editors made th
 
 </div>
 
+<div class="cohort-overview">
+
 ```js
 import {fmtNum, parseDefaultsMeta} from "./components/filters.js"
 import {allEditorCohortDistribution, summarizeCohortActivity, editionCohorts} from "./components/cohorts.js"
@@ -89,6 +91,8 @@ pageExportBar([
 ${!activityAvailable ? html`<div class="note activity-pending" role="status">${hasHistoricalPopulation ? "Showing all registered editors. Edit-count filters will become available when annual activity is published for " : "No cohort data is available for "}${wiki}.</div>` : null}
 
 ${cohortSummaryMarkup}
+
+</div>
 
 <div class="chart-section">
 
