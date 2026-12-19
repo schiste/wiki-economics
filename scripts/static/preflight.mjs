@@ -190,17 +190,15 @@ if (!taskIdentitySource.includes("MetricFamily::CORE")
 }
 
 const fleetWorkerPath = "deploy/toolforge/run-fleet-worker.sh";
-function forcePrepareGuardsReadySkip(source) {
-  return /if\s+\[\s*"\$force_prepare"\s*!=\s*true\s*\]\s*&&\s*ready_index_matches\s+"\$wiki"\s+"\$snapshot"\s*;\s*then/.test(source);
-}
+const forcePrepareReadySkip = /if\s+\[\s*"\$force_prepare"\s*!=\s*true\s*\]\s*&&\s*ready_index_matches\s+"\$wiki"\s+"\$snapshot"\s*;\s*then/;
 if (process.argv.includes("--probe")) {
   const guardedSkip = 'if [ "$force_prepare" != true ] && ready_index_matches "$wiki" "$snapshot"; then';
   const unguardedSkip = 'if ready_index_matches "$wiki" "$snapshot"; then';
-  if (!forcePrepareGuardsReadySkip(guardedSkip) || forcePrepareGuardsReadySkip(unguardedSkip)) {
+  if (!forcePrepareReadySkip.test(guardedSkip) || forcePrepareReadySkip.test(unguardedSkip)) {
     throw new Error("Missed a synthetic worker ready-index force-prepare regression");
   }
 }
-if (!forcePrepareGuardsReadySkip(readFileSync(fleetWorkerPath, "utf8"))) {
+if (!forcePrepareReadySkip.test(readFileSync(fleetWorkerPath, "utf8"))) {
   fail(fleetWorkerPath, "Force recomputation for stale core receipts before honoring a matching ready index");
 }
 
