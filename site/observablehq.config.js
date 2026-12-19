@@ -1,3 +1,5 @@
+import {statSync, utimesSync, writeFileSync} from "node:fs";
+import {cohortData} from "./data-build/cohort-data.js";
 import path from "node:path";
 import { siteFooter } from "./site-footer.js";
 
@@ -9,6 +11,14 @@ const distDir = process.env.WIKI_ECON_SITE_DIST_DIR
 const sourceDir = process.env.WIKI_ECON_SITE_SOURCE_DIR
   ? path.resolve(process.env.WIKI_ECON_SITE_SOURCE_DIR)
   : "src";
+// Only write into the disposable, immutable-input build workspace.
+if (process.env.WIKI_ECON_SITE_SOURCE_DIR && !adminStandalone) {
+  const inputs = path.join(sourceDir, "data");
+  const attachment = path.join(sourceDir, "cohort-data.json");
+  const {mtime} = statSync(path.join(inputs, "manifest.json"));
+  writeFileSync(attachment, cohortData(process.env.WIKI_ECON_OUTPUT_DIR || inputs));
+  utimesSync(attachment, mtime, mtime);
+}
 const adminPort = process.env.WIKI_ECON_ADMIN_PORT || "3001";
 const adminApiBase = process.env.WIKI_ECON_ADMIN_API_BASE
   ? process.env.WIKI_ECON_ADMIN_API_BASE

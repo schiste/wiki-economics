@@ -18,3 +18,14 @@ const cohortPageSource = readFileSync(cohortPage, "utf8");
 if (unsafeCohortSummaryInterpolation(cohortPageSource) || !cohortSummaryReference.test(cohortPageSource)) {
   throw new Error(cohortPage + ": Compute conditional summary markup in a JavaScript cell before Markdown interpolation");
 }
+
+function localBucketChanges(source) {
+  const cells = source.split("```js").map(block => block.split("```")[0]);
+  return !/makeRowsLoader|loadCohortRows/.test(source)
+    && cells.some(cell => cell.includes("editionCohorts(editions, wiki)") && !cell.includes("activityTiers"))
+    && cells.some(cell => cell.includes("Generators.input(controls.tierInput)") && !cell.includes("wikiInput"));
+}
+if (!localBucketChanges(cohortPageSource)) throw new Error("Keep cohort bucket changes independent of edition loading");
+if (process.argv.includes("--probe") && localBucketChanges(cohortPageSource.replace(
+  "editionCohorts(editions, wiki)", "editionCohorts(editions, wiki, activityTiers)"
+))) throw new Error("Missed cohort filter recomputation");
