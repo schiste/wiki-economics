@@ -142,6 +142,17 @@ Preserve existing publication floors unless an authenticated admin review
 explicitly approves per-edition minima, then promote through the lifecycle
 workflow.
 
+## Verify a newly added dashboard metric
+
+A fleet completion only proves candidate preparation. For forced work, check
+the pinned snapshot and actual `prepare-wiki --rebuild` invocation, including
+the isolated worker. Compare the candidate's `ready.json` with
+`output/publication-gate.json` at `wiki_proofs[wiki].artifacts[metric]`.
+Confirm the selected run, rows and file SHA-256, then check the live browser
+partition and filtered totals. If publication stops, inspect that run's
+`.preflight.json`. Compare the complete family's file hashes before assuming
+changed receipt identifiers mean changed values. Keep integrity checks enabled.
+
 ## Checking job state and logs
 
 - `become wiki-economics toolforge jobs list` — state (`Running for Ns`,
