@@ -1,3 +1,4 @@
+import "./cohort-summary.mjs";
 // Cheap, conservative checks before Knip and Clippy resolve full graphs.
 import {sources} from "./boundaries.mjs";
 import {globSync, readFileSync} from "node:fs";
