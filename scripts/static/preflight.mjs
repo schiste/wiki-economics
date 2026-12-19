@@ -223,6 +223,16 @@ if (loadsDetail.test(readFileSync(homepage, "utf8"))) fail(homepage, "Use the co
 // A reusable generation must participate in the lookup before a worker can
 // declare a no-op. A valid older index alone cannot establish freshness.
 const publication = readFileSync("src/publication.rs", "utf8");
+const driftPath = "src/publication/drift.rs";
+const driftSource = readFileSync(driftPath, "utf8");
+const requiredComparisons = ["sha256", "path", "bytes", "rows"].map(field => `a.${field} == b.${field}`);
+if (process.argv.includes("--probe")) {
+  const missingHash = driftSource.replace("a.sha256 == b.sha256", "true");
+  if (requiredComparisons.every(check => missingHash.includes(check))) throw new Error("Missed unchecked rebuild");
+}
+if (!driftSource.includes("f.metrics().iter().all(") || !requiredComparisons.every(check => driftSource.includes(check))) {
+  fail(driftPath, "Require identical verified files for every metric in a rebuilt family");
+}
 const planner = publication.slice(publication.indexOf("pub(crate) fn plan_wiki_preparation("),
   publication.indexOf("pub(crate) fn plan_wiki_qualification_preparation("));
 const indexOnly = /indexed_latest_ready_candidate\s*\(|lookup_ready_candidate\s*\([^)]*\bNone\b/;
