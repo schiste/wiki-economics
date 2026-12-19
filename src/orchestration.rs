@@ -498,12 +498,13 @@ pub(crate) fn handle_fleet_discovery(
             ops.persist_snapshot_plans(std::slice::from_ref(&wiki), &version, context.paths.data)?;
             let (plan, _) =
                 snapshot_plan::SnapshotPlan::load_or_resolve(context.paths.data, &wiki, &version)?;
-            if crate::publication::ready_index_has_current_core_receipts(
+            let receipts_current = crate::publication::ready_index_has_current_core_receipts(
                 context.paths.data,
                 context.paths.output,
                 &wiki,
                 &version,
-            )? {
+            )?;
+            if receipts_current {
                 return Ok(fleet::DiscoveryReport {
                     unchanged: 1,
                     ..fleet::DiscoveryReport::default()
