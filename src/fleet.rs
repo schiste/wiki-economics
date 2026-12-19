@@ -269,6 +269,7 @@ pub(crate) fn classify(
     Ok((class, signals))
 }
 
+#[cfg(any(test, coverage))]
 pub(crate) fn enqueue(
     queue_root: &Path,
     wiki: &str,
@@ -284,7 +285,10 @@ pub(crate) fn enqueue(
         resource_class,
         signals,
         controller_run_id,
-        now_unix()?,
+        EnqueueOptions {
+            now: now_unix()?,
+            check_completed_evidence: true,
+        },
     )
 }
 
@@ -305,11 +309,20 @@ pub(crate) fn enqueue_for_stale_core_receipts(
         resource_class,
         signals,
         controller_run_id,
-        now_unix()?,
-        false,
+        EnqueueOptions {
+            now: now_unix()?,
+            check_completed_evidence: false,
+        },
     )
 }
 
+#[derive(Clone, Copy)]
+struct EnqueueOptions {
+    now: u64,
+    check_completed_evidence: bool,
+}
+
+#[cfg(any(test, coverage))]
 fn enqueue_at(
     queue_root: &Path,
     wiki: &str,
@@ -326,8 +339,10 @@ fn enqueue_at(
         resource_class,
         signals,
         controller_run_id,
-        now,
-        true,
+        EnqueueOptions {
+            now,
+            check_completed_evidence: true,
+        },
     )
 }
 
@@ -338,9 +353,12 @@ fn enqueue_at_inner(
     resource_class: ResourceClass,
     signals: SchedulingSignals,
     controller_run_id: &str,
-    now: u64,
-    check_completed_evidence: bool,
+    options: EnqueueOptions,
 ) -> Result<DiscoveryReport> {
+    let EnqueueOptions {
+        now,
+        check_completed_evidence,
+    } = options;
     validate_component(wiki, "wiki")?;
     crate::storage::validate_snapshot_version(snapshot)?;
     validate_component(controller_run_id, "controller run ID")?;
@@ -1608,8 +1626,10 @@ mod tests {
             ResourceClass::Small,
             task_signals,
             "controller-v3",
-            201,
-            false,
+            EnqueueOptions {
+                now: 201,
+                check_completed_evidence: false,
+            },
         )?;
         assert_eq!(queued.scheduled, 1);
         assert!(pending_path(root.path(), "nlwiki").is_file());
