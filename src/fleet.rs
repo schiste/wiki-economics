@@ -285,10 +285,7 @@ pub(crate) fn enqueue(
         resource_class,
         signals,
         controller_run_id,
-        EnqueueOptions {
-            now: now_unix()?,
-            check_completed_evidence: true,
-        },
+        now_unix()?,
     )
 }
 
