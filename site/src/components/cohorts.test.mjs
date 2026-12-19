@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity} from "./cohorts.js";
+import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity, usesDefaultCohortData} from "./cohorts.js";
 
 const cohortPage = await readFile(new URL("../cohorts.md", import.meta.url), "utf8");
 
@@ -23,6 +23,12 @@ test("the all-editor fallback counts each first-edit cohort once", () => {
     {cohort_year: "2010", all_editors: 80, editors: 80, dropped_editors: 0, share: 0.8},
     {cohort_year: "2015", all_editors: 20, editors: 20, dropped_editors: 0, share: 0.2},
   ]);
+});
+
+test("global defaults are not reused for the first concrete wiki in the picker", () => {
+  assert.equal(usesDefaultCohortData("afwiki", "all"), false);
+  assert.equal(usesDefaultCohortData("enwiki", "enwiki"), true);
+  assert.match(cohortPage, /usesDefaultCohortData\(wiki,\s*meta\.defaultWiki\)/);
 });
 
 test("the unfiltered cohort distribution includes every editor", () => {

@@ -12,7 +12,7 @@ See how Wikipedia's editor population is distributed by the year editors made th
 
 ```js
 import {aggregateCohorts, makeJsonLoader, makeRowsLoader, fmtNum, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
-import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity} from "./components/cohorts.js"
+import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity, usesDefaultCohortData} from "./components/cohorts.js"
 import {createCohortFilterBar} from "./components/cohort-filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
@@ -34,7 +34,7 @@ const filters = view(createCohortFilterBar({wikis, defaultWiki}))
 
 ```js
 const {wiki, activityTiers} = filters
-const useDefaults = wiki === defaultWiki
+const useDefaults = usesDefaultCohortData(wiki, meta.defaultWiki)
 startLoading(useDefaults)
 let cohortData, cohortActivityData
 try {
