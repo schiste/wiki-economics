@@ -51,6 +51,10 @@ test("isolated worker prepares one pinned candidate and forwards deferrals", t =
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), "enwiki 2026-11 isolated-run 268435456000 8 2 0");
   assert.equal(fs.readFileSync(run.adminArgsFile, "utf8").trim(), "enwiki --snapshot 2026-11");
+  const forced = run("enwiki", {WIKI_ECON_PREPARE_REBUILD: "1"});
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.equal(fs.readFileSync(run.adminArgsFile, "utf8").trim(), "enwiki --snapshot 2026-11 --rebuild");
+  assert.equal(run("enwiki", {WIKI_ECON_PREPARE_REBUILD: "true"}).status, 2);
   const rebuilt = run("enwiki", {args: ["--rebuild"]});
   assert.equal(rebuilt.status, 0, rebuilt.stderr);
   assert.equal(rebuilt.stdout.trim(), "enwiki 2026-11 isolated-run 268435456000 8 2 1");

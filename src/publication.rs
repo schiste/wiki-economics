@@ -1,4 +1,6 @@
+mod drift;
 use anyhow::{Context, Result, ensure};
+use drift::stable_version_value_drift_messages;
 use polars::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -3532,6 +3534,12 @@ fn artifact_backed_family_proofs(
             Some(&artifact.receipt_sha256),
             artifact_receipt::VerificationMode::Fast,
         )?;
+        ensure!(
+            document.receipt.artifact_sha256 == artifact.sha256
+                && document.receipt.bytes == artifact.bytes
+                && document.receipt.rows == artifact.rows,
+            "candidate artifact differs from its verified receipt"
+        );
         identities
             .entry(family.clone())
             .or_default()
@@ -3840,47 +3848,6 @@ fn derive_publication_change_plan(
         changed,
         reused,
     }
-}
-
-fn stable_version_value_drift_messages(
-    current: &BTreeMap<String, WikiPublicationProof>,
-    previous: Option<&BTreeMap<String, WikiPublicationProof>>,
-) -> Vec<String> {
-    let Some(previous) = previous else {
-        return Vec::new();
-    };
-    let mut messages = Vec::new();
-    for (wiki, proof) in current {
-        let Some(previous_proof) = previous.get(wiki) else {
-            continue;
-        };
-        if previous_proof.snapshot != proof.snapshot {
-            continue;
-        }
-        for (family, family_proof) in &proof.families {
-            let Some(previous_family) = previous_proof.families.get(family) else {
-                continue;
-            };
-            if previous_family.algorithm_version == family_proof.algorithm_version
-                && previous_family.receipt_identity != family_proof.receipt_identity
-                && !previous_proof.matches_retained_family(
-                    &proof.ready_receipt_sha256,
-                    family,
-                    &family_proof.receipt_identity,
-                )
-            {
-                messages.push(format!(
-                    "{wiki}/{family} snapshot {} changed its value fingerprint from {} to {} while algorithm_version {} remained stable; bump the algorithm version before publishing",
-                    proof.snapshot,
-                    previous_family.receipt_identity,
-                    family_proof.receipt_identity,
-                    family_proof.algorithm_version,
-                ));
-            }
-        }
-    }
-    messages.sort();
-    messages
 }
 
 /// Re-read the active publication proofs on a schedule without publishing.
@@ -4981,11 +4948,24 @@ fn record_candidate_fingerprint_drift(
     wiki: &str,
     reference: &ReadyCandidateReference,
     previous: &WikiPublicationProof,
+    artifacts: &[PreparedArtifact],
     candidate_proofs: Result<BTreeMap<String, FamilyPublicationProof>>,
     blockers: &mut Vec<String>,
 ) {
-    match candidate_proofs {
-        Ok(candidate_proofs) => {
+    let verified = candidate_proofs.and_then(|proofs| {
+        let mut metrics = BTreeMap::new();
+        for artifact in artifacts {
+            ensure!(
+                metrics
+                    .insert(prepared_metric_name(artifact)?, artifact.clone())
+                    .is_none(),
+                "duplicate candidate metric"
+            );
+        }
+        Ok((proofs, metrics))
+    });
+    match verified {
+        Ok((candidate_proofs, metrics)) => {
             let drift = stable_version_value_drift_messages(
                 &BTreeMap::from([(
                     wiki.to_string(),
@@ -4996,7 +4976,7 @@ fn record_candidate_fingerprint_drift(
                         ready_receipt_sha256: reference.ready_receipt_sha256.clone(),
                         retention_source_ready_sha256: None,
                         families: candidate_proofs,
-                        artifacts: BTreeMap::new(),
+                        artifacts: metrics,
                         quality_signals: None,
                     },
                 )]),
@@ -5182,6 +5162,7 @@ pub(crate) fn publication_preflight_with_mode(
                 wiki,
                 reference,
                 previous,
+                &ready.artifacts,
                 artifact_backed_family_proofs(&candidate_dir, &ready.artifacts),
                 &mut blockers,
             );
@@ -9981,6 +9962,7 @@ mod tests {
             "nlwiki",
             &reference,
             &previous,
+            &[],
             Err(anyhow::anyhow!("receipt changed")),
             &mut blockers,
         );

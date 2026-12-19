@@ -7,7 +7,11 @@ if [ "$#" -lt 1 ]; then
 fi
 wiki=$1
 shift
-rebuild=0
+rebuild=${WIKI_ECON_PREPARE_REBUILD:-0}
+case "$rebuild" in
+  0|1) ;;
+  *) echo "Invalid isolated rebuild marker" >&2; exit 2 ;;
+esac
 selected_snapshot="${WIKI_ECON_PREPARE_SNAPSHOT:-}"
 while [ "$#" -gt 0 ]; do
   case "$1" in
