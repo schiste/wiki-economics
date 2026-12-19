@@ -121,7 +121,7 @@ visibleCohorts.length > 0 ? withExport(Plot.plot({
   width: Math.min(width, 1000),
   height: 390,
   marginBottom: 55,
-  x: {label: "Year of first edit", tickRotate: -45},
+  x: {label: "Year of first edit", tickRotate: -45, type: "band"},
   y: {label: activityAvailable ? "Editors in selected buckets" : "Registered editors", grid: true},
   marks: [
     Plot.barY(visibleCohorts, {x: "cohort_year", y: "editors", fill: "#2674a6"}),
@@ -190,8 +190,8 @@ withExport(Plot.plot({
     label: "Survival rate",
     legend: true,
   },
-  x: {label: "Activity year", tickRotate: -45},
-  y: {label: "Cohort year"},
+  x: {label: "Activity year", tickRotate: -45, type: "band"},
+  y: {label: "Cohort year", type: "band"},
   marks: [
     Plot.cell(heatmap.filter(d => !d.is_partial), {x: "year", y: "cohort_year", fill: "retention", inset: 0.5}),
     Plot.cell(heatmap.filter(d => d.is_partial), {x: "year", y: "cohort_year", fill: "#ddd", inset: 0.5}),

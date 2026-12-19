@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity} from "./cohorts.js";
+
+const cohortPage = await readFile(new URL("../cohorts.md", import.meta.url), "utf8");
 
 const rows = [
   {cohort_year: "2010", activity_year: "2026", activity_tier: "0 edits", editors: 5},
@@ -50,4 +53,10 @@ test("clearing every bucket drops the whole population", () => {
   assert.equal(summary.editors, 0);
   assert.equal(summary.dropped_editors, 10);
   assert.ok(summary.cohorts.every(row => row.editors === 0));
+});
+
+test("numeric-looking cohort years use categorical band scales", () => {
+  assert.match(cohortPage, /x:\s*\{\s*label:\s*"Year of first edit"[^}]*type:\s*"band"/);
+  assert.match(cohortPage, /x:\s*\{\s*label:\s*"Activity year"[^}]*type:\s*"band"/);
+  assert.match(cohortPage, /y:\s*\{\s*label:\s*"Cohort year"[^}]*type:\s*"band"/);
 });
