@@ -190,6 +190,11 @@ if (!taskIdentitySource.includes("MetricFamily::CORE")
   fail(fleetPath, "Include the core metric set and algorithm versions in queue identity");
 }
 
+const isolatedPath = "deploy/toolforge/run-fleet-isolated-prepare.sh";
+const isolatedRebuild = /^rebuild=\$\{WIKI_ECON_PREPARE_REBUILD:-0\}$/m;
+if (process.argv.includes("--probe") && isolatedRebuild.test("rebuild=0")) throw new Error("Missed discarded rebuild marker");
+if (!isolatedRebuild.test(readFileSync(isolatedPath, "utf8"))) fail(isolatedPath, "Forward the isolated worker rebuild marker");
+
 const fleetWorkerPath = "deploy/toolforge/run-fleet-worker.sh";
 const fleetWorkerSource = readFileSync(fleetWorkerPath, "utf8");
 const forcePrepareReadySkip = /if\s+\[\s*"\$force_prepare"\s*!=\s*true\s*\]\s*&&\s*ready_index_matches\s+"\$wiki"\s+"\$snapshot"\s*;\s*then/;
