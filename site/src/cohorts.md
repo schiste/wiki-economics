@@ -11,61 +11,44 @@ See how Wikipedia's editor population is distributed by the year editors made th
 </div>
 
 ```js
-import {aggregateCohorts, makeJsonLoader, makeRowsLoader, fmtNum, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
-import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity, usesDefaultCohortData} from "./components/cohorts.js"
+import {fmtNum, parseDefaultsMeta} from "./components/filters.js"
+import {allEditorCohortDistribution, summarizeCohortActivity, editionCohorts} from "./components/cohorts.js"
 import {createCohortFilterBar} from "./components/cohort-filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
-const meta = await FileAttachment("data/meta_labor.json").json()
+const [meta, editions] = await Promise.all([
+  FileAttachment("data/meta_labor.json").json(),
+  FileAttachment("cohort-data.json").json(),
+])
 const {wikis, defaultWiki, maxMonth} = parseDefaultsMeta(meta)
-const loadDefaults = makeJsonLoader(FileAttachment("data/defaults_labor.json"))
-const loadCohortRows = makeRowsLoader({
-  cohorts: "labor_cohorts",
-  activity: "labor_cohort_activity",
-}, {optionalMetrics: ["labor_cohort_activity"]})
-const loadCohortActivityRows = makeRowsLoader({
-  activity: "labor_cohort_activity",
-}, {optionalMetrics: ["labor_cohort_activity"]})
+const controls = createCohortFilterBar({wikis, defaultWiki, editions})
+display(controls.container)
 ```
 
 ```js
-const filters = view(createCohortFilterBar({wikis, defaultWiki}))
+const wiki = Generators.input(controls.wikiInput)
 ```
 
 ```js
-const {wiki, activityTiers} = filters
-const useDefaults = usesDefaultCohortData(wiki, meta.defaultWiki)
-startLoading(useDefaults)
-let cohortData, cohortActivityData
-try {
-  if (useDefaults) {
-    const defaults = await loadDefaults()
-    cohortData = defaults.cohorts
-    cohortActivityData = defaults.cohortActivity ?? []
-    if (cohortActivityData.length === 0) {
-      const {activity} = await loadCohortActivityRows(wiki)
-      cohortActivityData = activity.filter(row => wikiMatches(row, wiki))
-    }
-  } else {
-    const {cohorts, activity} = await loadCohortRows(wiki)
-    cohortData = aggregateCohorts(cohorts.filter(row => wikiMatches(row, wiki)))
-    cohortActivityData = activity.filter(row => wikiMatches(row, wiki))
-  }
-} finally {
-  doneLoading()
-}
-const cohortSummary = summarizeCohortActivity(cohortActivityData, activityTiers)
+const activityTiers = Generators.input(controls.tierInput)
+```
+
+```js
+const {cohortData, cohortActivityData} = editionCohorts(editions, wiki)
 const activityAvailable = cohortActivityData.length > 0
-const allBucketsSelected = COHORT_ACTIVITY_TIERS.every(tier => activityTiers.includes(tier))
 const allPopulationCohorts = allEditorCohortDistribution(cohortData)
 const hasHistoricalPopulation = allPopulationCohorts.length > 0
 const allPopulationEditors = allPopulationCohorts.reduce((total, row) => total + row.editors, 0)
+```
+
+```js
+const cohortSummary = summarizeCohortActivity(cohortActivityData, activityTiers)
 const cohortDistribution = activityAvailable
   ? cohortSummary.cohorts
-  : allBucketsSelected && hasHistoricalPopulation ? allPopulationCohorts : []
+  : allPopulationCohorts
 const distributionEditors = activityAvailable
   ? cohortSummary.editors
-  : allBucketsSelected && hasHistoricalPopulation ? allPopulationEditors : 0
+  : allPopulationEditors
 const droppedEditors = activityAvailable ? cohortSummary.dropped_editors : 0
 const allDistributionEditors = activityAvailable ? cohortSummary.all_editors : allPopulationEditors
 const activityYear = cohortSummary.activity_year ?? maxMonth?.slice(0, 4) ?? "latest available"
@@ -103,7 +86,7 @@ pageExportBar([
 ])
 ```
 
-${!activityAvailable ? html`<div class="note activity-pending" role="status"><strong>Current-year activity data is not available for ${wiki} yet.</strong> ${allBucketsSelected && hasHistoricalPopulation ? "The full population is shown from the historical cohort data; edit-count subsets will work when activity data is published." : allBucketsSelected ? "Historical cohort population data is also unavailable for this edition." : "Select all edit-count buckets to see the full population while this edition's activity data is processed and published."}</div>` : null}
+${!activityAvailable ? html`<div class="note activity-pending" role="status">${hasHistoricalPopulation ? "Showing all registered editors. Edit-count filters will become available when annual activity is published for " : "No cohort data is available for "}${wiki}.</div>` : null}
 
 ${cohortSummaryMarkup}
 

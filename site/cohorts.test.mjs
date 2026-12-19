@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity, usesDefaultCohortData} from "./cohorts.js";
+import {allEditorCohortDistribution, COHORT_ACTIVITY_TIERS, summarizeCohortActivity, editionCohorts} from "./src/components/cohorts.js";
 
-const cohortPage = await readFile(new URL("../cohorts.md", import.meta.url), "utf8");
+const cohortPage = await readFile(new URL("./src/cohorts.md", import.meta.url), "utf8");
 
 const rows = [
   {cohort_year: "2010", activity_year: "2026", activity_tier: "0 edits", editors: 5},
@@ -25,10 +25,17 @@ test("the all-editor fallback counts each first-edit cohort once", () => {
   ]);
 });
 
-test("global defaults are not reused for the first concrete wiki in the picker", () => {
-  assert.equal(usesDefaultCohortData("afwiki", "all"), false);
-  assert.equal(usesDefaultCohortData("enwiki", "enwiki"), true);
-  assert.match(cohortPage, /usesDefaultCohortData\(wiki,\s*meta\.defaultWiki\)/);
+test("switching editions cannot leak portfolio counts or reuse another wiki's activity", () => {
+  const editions = {
+    all: {history: [["2010", "2010", 999, 999]], activity: []},
+    afwiki: {history: [["2010", "2010", 7, 7]], activity: []},
+    enwiki: {history: [], activity: [["2010", "2026", 5, 2]]},
+  };
+  assert.equal(editionCohorts(editions, "enwiki").cohortActivityData[0].activity_tier, "1200+ edits");
+  const {cohortData, cohortActivityData} = editionCohorts(editions, "afwiki");
+  assert.equal(cohortData[0].initial_editors, 7);
+  assert.deepEqual(cohortActivityData, []);
+  assert.throws(() => editionCohorts(editions, "dewiki"), /Missing cohort/);
 });
 
 test("the unfiltered cohort distribution includes every editor", () => {
@@ -72,4 +79,14 @@ test("cohort summary markup is precomputed outside Markdown", () => {
   assert.match(cohortPage, /const cohortSummaryMarkup = visibleCohorts\.length > 0/);
   assert.match(cohortPage, /\$\{cohortSummaryMarkup\}/);
   assert.doesNotMatch(cohortPage, /\$\{visibleCohorts\.length > 0/);
+});
+
+test("rapid bucket changes leave the original cohort rows and totals intact", () => {
+  const snapshot = structuredClone(rows);
+  for (let i = 0; i < 100; ++i) {
+    assert.equal(summarizeCohortActivity(rows, []).editors, 0);
+    assert.equal(summarizeCohortActivity(rows, ["1200+ edits"]).editors, 2);
+    assert.equal(summarizeCohortActivity(rows).editors, 10);
+  }
+  assert.deepEqual(rows, snapshot);
 });

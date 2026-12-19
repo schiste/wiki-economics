@@ -1,16 +1,20 @@
 import {activityTierLabels} from "./activity-tiers.js";
-import {isAllWikis} from "./wiki-scope.js";
+import {aggregateCohorts} from "./wiki-scope.js";
 
 export const COHORT_ACTIVITY_TIERS = Object.freeze([
   "0 edits",
   ...activityTierLabels("year"),
 ]);
 
-/** Global defaults must not be reused for a concrete wiki that became the UI fallback. */
-export function usesDefaultCohortData(wiki, defaultDataWiki) {
-  return typeof defaultDataWiki === "string"
-    && !isAllWikis(defaultDataWiki)
-    && wiki === defaultDataWiki;
+export function editionCohorts(editions, wiki) {
+  const edition = editions[wiki];
+  if (!edition) throw new Error("Missing cohort data for " + wiki);
+  return {
+    cohortData: aggregateCohorts(edition.history.map(([cohort_year, year, initial_editors, survived_editors]) =>
+      ({cohort_year, year, initial_editors, survived_editors}))),
+    cohortActivityData: edition.activity.map(([cohort_year, activity_year, tier, editors]) =>
+      ({cohort_year, activity_year, activity_tier: COHORT_ACTIVITY_TIERS[tier], editors})),
+  };
 }
 
 /** Use the first observed year of each cohort to show the full population. */

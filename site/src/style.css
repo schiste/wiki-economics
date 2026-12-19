@@ -2128,3 +2128,20 @@ body.wk-loading .wk-progress-status {
     display: block !important;
   }
 }
+
+.cohort-filters .filters-row { align-items: center; }
+.cohort-filters .filters-row form { max-width: 100% !important; }
+.cohort-filters form div { display: flex; flex-wrap: wrap; gap: .25rem; }
+.cohort-filters form div > label:has(input:disabled) { opacity: .55; cursor: default; }
+.cohort-filter-actions { display: flex; gap: .35rem; }
+.cohort-filter-actions button {
+  font: inherit;
+  font-size: .78rem;
+  padding: .35rem .55rem;
+  color: var(--wk-blue);
+  background: transparent;
+  border: 1px solid var(--wk-border-accent);
+  border-radius: .4rem;
+  cursor: pointer;
+}
+.cohort-filter-actions button:disabled { color: inherit; opacity: .55; cursor: default; }
