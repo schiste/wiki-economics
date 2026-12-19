@@ -67,6 +67,8 @@ pub(crate) struct FleetTask {
     pub(crate) task_id: String,
     pub(crate) wiki: String,
     pub(crate) snapshot: String,
+    #[serde(default)]
+    pub(crate) force_prepare: bool,
     pub(crate) resource_class: ResourceClass,
     pub(crate) signals: SchedulingSignals,
     pub(crate) attempt: u32,
@@ -311,6 +313,7 @@ pub(crate) fn enqueue_for_stale_core_receipts(
         EnqueueOptions {
             now: now_unix()?,
             check_completed_evidence: false,
+            force_prepare: true,
         },
     )
 }
@@ -319,6 +322,7 @@ pub(crate) fn enqueue_for_stale_core_receipts(
 struct EnqueueOptions {
     now: u64,
     check_completed_evidence: bool,
+    force_prepare: bool,
 }
 
 #[cfg(any(test, coverage))]
@@ -341,6 +345,7 @@ fn enqueue_at(
         EnqueueOptions {
             now,
             check_completed_evidence: true,
+            force_prepare: false,
         },
     )
 }
@@ -357,6 +362,7 @@ fn enqueue_at_inner(
     let EnqueueOptions {
         now,
         check_completed_evidence,
+        force_prepare,
     } = options;
     validate_component(wiki, "wiki")?;
     crate::storage::validate_snapshot_version(snapshot)?;
@@ -377,6 +383,7 @@ fn enqueue_at_inner(
         task_id: task_identity(wiki, snapshot)?,
         wiki: wiki.to_string(),
         snapshot: snapshot.to_string(),
+        force_prepare,
         resource_class,
         signals,
         attempt: 0,
@@ -410,6 +417,7 @@ fn enqueue_at_inner(
             task.attempt = existing.attempt;
             task.not_before_unix = existing.not_before_unix;
             task.discovered_at_unix = existing.discovered_at_unix;
+            task.force_prepare |= existing.force_prepare;
             atomic_write_json(&pending, &task)?;
             report.unchanged = 1;
             return Ok(report);
@@ -1537,6 +1545,7 @@ mod tests {
             task_id,
             wiki: "nlwiki".to_string(),
             snapshot: "2026-08".to_string(),
+            force_prepare: false,
             resource_class: ResourceClass::Small,
             signals: task_signals,
             attempt: 0,
@@ -1558,6 +1567,7 @@ mod tests {
             task_id: old_task_id.clone(),
             wiki: "nlwiki".to_string(),
             snapshot: "2026-08".to_string(),
+            force_prepare: false,
             resource_class: ResourceClass::Small,
             signals: task_signals.clone(),
             attempt: 1,
@@ -1595,6 +1605,7 @@ mod tests {
             task_id: task_identity("nlwiki", "2026-08")?,
             wiki: "nlwiki".to_string(),
             snapshot: "2026-08".to_string(),
+            force_prepare: false,
             resource_class: ResourceClass::Small,
             signals: task_signals.clone(),
             attempt: 1,
@@ -1626,10 +1637,83 @@ mod tests {
             EnqueueOptions {
                 now: 201,
                 check_completed_evidence: false,
+                force_prepare: true,
             },
         )?;
         assert_eq!(queued.scheduled, 1);
-        assert!(pending_path(root.path(), "nlwiki").is_file());
+        let pending: FleetTask = read_json(&pending_path(root.path(), "nlwiki"))?;
+        assert!(pending.force_prepare);
+        Ok(())
+    }
+
+    #[test]
+    fn stale_recompute_intent_survives_duplicate_discovery() -> Result<()> {
+        let root = TestDir::new()?;
+        let task_signals = signals(SourceLayout::Yearly);
+        let first = enqueue_at(
+            root.path(),
+            "nlwiki",
+            "2026-08",
+            ResourceClass::Small,
+            task_signals.clone(),
+            "controller-v1",
+            100,
+        )?;
+        assert_eq!(first.scheduled, 1);
+
+        let stale = enqueue_at_inner(
+            root.path(),
+            "nlwiki",
+            "2026-08",
+            ResourceClass::Small,
+            task_signals.clone(),
+            "controller-v2",
+            EnqueueOptions {
+                now: 200,
+                check_completed_evidence: false,
+                force_prepare: true,
+            },
+        )?;
+        assert_eq!(stale.unchanged, 1);
+
+        let ordinary = enqueue_at(
+            root.path(),
+            "nlwiki",
+            "2026-08",
+            ResourceClass::Small,
+            task_signals,
+            "controller-v3",
+            300,
+        )?;
+        assert_eq!(ordinary.unchanged, 1);
+
+        let pending: FleetTask = read_json(&pending_path(root.path(), "nlwiki"))?;
+        assert!(pending.force_prepare);
+        Ok(())
+    }
+
+    #[test]
+    fn task_payloads_without_recompute_flag_remain_compatible() -> Result<()> {
+        let root = TestDir::new()?;
+        enqueue_at(
+            root.path(),
+            "nlwiki",
+            "2026-08",
+            ResourceClass::Small,
+            signals(SourceLayout::Yearly),
+            "controller-v1",
+            100,
+        )?;
+        let path = pending_path(root.path(), "nlwiki");
+        let mut payload: serde_json::Value = read_json(&path)?;
+        payload
+            .as_object_mut()
+            .expect("task JSON object")
+            .remove("force_prepare");
+        atomic_write_json(&path, &payload)?;
+
+        let task: FleetTask = read_json(&path)?;
+        assert!(!task.force_prepare);
         Ok(())
     }
 
