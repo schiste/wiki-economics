@@ -1,9 +1,17 @@
 import {activityTierLabels} from "./activity-tiers.js";
+import {isAllWikis} from "./wiki-scope.js";
 
 export const COHORT_ACTIVITY_TIERS = Object.freeze([
   "0 edits",
   ...activityTierLabels("year"),
 ]);
+
+/** Global defaults must not be reused for a concrete wiki that became the UI fallback. */
+export function usesDefaultCohortData(wiki, defaultDataWiki) {
+  return typeof defaultDataWiki === "string"
+    && !isAllWikis(defaultDataWiki)
+    && wiki === defaultDataWiki;
+}
 
 /** Use the first observed year of each cohort to show the full population. */
 export function allEditorCohortDistribution(rows) {
