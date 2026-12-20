@@ -864,6 +864,27 @@ fn site_source_inputs(site_dir: &Path) -> Result<Vec<TrackedPath>> {
     Ok(inputs)
 }
 
+// A registration refresh can arrive without a new Parquet publication. Both
+// cache levels must see it before the site builder decides to skip defaults.
+fn registration_inputs(
+    output_dir: &Path,
+    dashboard_wikis: &std::collections::BTreeSet<String>,
+) -> Result<Vec<TrackedPath>> {
+    let mut inputs = Vec::new();
+    for wiki in dashboard_wikis
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once("svwiki").filter(|wiki| !dashboard_wikis.contains(*wiki)))
+    {
+        let relative = format!("_staging/account-creations/{wiki}.json");
+        let account_report = output_dir.join(&relative);
+        if account_report.try_exists()? {
+            inputs.push(TrackedPath::new(format!("data/{relative}"), account_report));
+        }
+    }
+    Ok(inputs)
+}
+
 fn dashboard_defaults_inputs(output_dir: &Path, workspace_dir: &Path) -> Result<Vec<TrackedPath>> {
     let mut inputs = Vec::new();
     for name in dashboard_default_metric_inputs() {
@@ -892,17 +913,7 @@ fn dashboard_defaults_inputs(output_dir: &Path, workspace_dir: &Path) -> Result<
             output_dir.join(wiki).join("page_weekly_edits.parquet"),
         ));
     }
-    for wiki in dashboard_wikis
-        .iter()
-        .map(String::as_str)
-        .chain(std::iter::once("svwiki").filter(|wiki| !dashboard_wikis.contains(*wiki)))
-    {
-        let relative = format!("_staging/account-creations/{wiki}.json");
-        let account_report = output_dir.join(&relative);
-        if account_report.try_exists()? {
-            inputs.push(TrackedPath::new(format!("data/{relative}"), account_report));
-        }
-    }
+    inputs.extend(registration_inputs(output_dir, &dashboard_wikis)?);
     inputs.push(TrackedPath::new(
         "workspace/Cargo.toml",
         workspace_dir.join("Cargo.toml"),
@@ -1018,6 +1029,11 @@ fn site_stage_inputs(output_dir: &Path, site_dir: &Path) -> Result<Vec<TrackedPa
             dashboard_defaults_receipt_path(output_dir),
         ),
     ];
+    let selected = site_selected_snapshot_versions(output_dir)?
+        .into_iter()
+        .map(|(wiki, _)| wiki)
+        .collect();
+    inputs.extend(registration_inputs(output_dir, &selected)?);
     inputs.extend(site_source_inputs(site_dir)?);
     inputs.sort_by(|left, right| left.identity.cmp(&right.identity));
     Ok(inputs)
@@ -1955,6 +1971,21 @@ mod tests {
         fs::write(&receipt_path, original_receipt)?;
         fs::remove_dir_all(site.join("src/.observablehq"))?;
         assert!(site_is_reusable(&output, &site, &dist)?);
+
+        let reports = output.join("_staging/account-creations");
+        fs::create_dir_all(&reports)?;
+        fs::write(reports.join("frwiki.json"), "{}")?;
+        assert!(site_is_reusable(&output, &site, &dist)?);
+        let report = reports.join("nlwiki.json");
+        fs::write(&report, r#"{"rows":[1]}"#)?;
+        assert!(!site_is_reusable(&output, &site, &dist)?);
+        record_site(&output, &site, &dist)?;
+        assert!(site_is_reusable(&output, &site, &dist)?);
+        fs::write(&report, r#"{"rows":[2]}"#)?;
+        assert!(!site_is_reusable(&output, &site, &dist)?);
+        fs::remove_file(report)?;
+        assert!(!site_is_reusable(&output, &site, &dist)?);
+        record_site(&output, &site, &dist)?;
 
         let defaults_receipt = output.join("_stages/dashboard-defaults.json");
         let original_defaults_receipt = fs::read(&defaults_receipt)?;
