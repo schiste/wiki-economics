@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {relatedView} from "./src/components/view-links.js";
+
+function link(source, target) {
+  const base = "https://example.test";
+  return relatedView(new URL(source, base), new URL(target, base));
+}
+
+test("navigation carries compatible filters and respects explicit edition links", () => {
+  const src = "/gdp?wiki=frwiki&gran=year&start=2020-01&types=registered&ns=0&activityTiers=1200%2B+edits&breakdown=true";
+  const cohort = link(src, "/cohorts?retention=age#curves");
+  assert.equal(cohort.searchParams.get("wiki"), "frwiki");
+  assert.equal(cohort.searchParams.get("activityTiers"), "1200+ edits");
+  assert.equal(cohort.searchParams.get("retention"), "age");
+  assert.equal(cohort.hash, "#curves");
+  assert.equal(cohort.searchParams.has("ns"), false);
+  assert.equal(link(src, "/labor").searchParams.get("start"), "2020-01");
+  assert.equal(link(src, "/labor").searchParams.has("ns"), false);
+  assert.equal(link(src, "/labor?wiki=svwiki").search, "?wiki=svwiki");
+  assert.equal(link(src, "https://elsewhere.test/labor").search, "");
+  assert.equal(link(src.replace("year", "month"), "/cohorts").searchParams.has("activityTiers"), false);
+  assert.equal(link("/cohorts?wiki=frwiki&activityTiers=", "/labor").searchParams.get("activityTiers"), "");
+  assert.equal(link("/compare?wikis=enwiki,frwiki", "/cohorts").search, "?wiki=enwiki");
+});
+
+test("discovery routes are linked and built from tracked dashboard sources", async () => {
+  const config = await readFile(new URL("./observablehq.config.js", import.meta.url), "utf8");
+  for (const route of ["compare", "cohorts", "coverage", "saved", "learn", "edit-variation"]) {
+    assert.ok(config.includes('path: "/' + route + '"'));
+    assert.match(await readFile(new URL("./src/" + route + ".md", import.meta.url), "utf8"), /^# /m);
+  }
+  const filters = await readFile(new URL("./src/components/filters.js", import.meta.url), "utf8");
+  assert.doesNotMatch(filters, /!(namespaces|userTypes)\?\.length\s*\|\|/);
+});

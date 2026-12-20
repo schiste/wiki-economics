@@ -22,6 +22,14 @@ export {
   wikiMatches,
 } from "./wiki-scope.js";
 
+import {installExploration} from "./explore.js";
+
+installExploration();
+
+import {readPersistedFilters, writePersistedFilters} from "./filter-storage.js";
+import {editionName, createWikiPicker, bucketActions, rangeActions} from "./filter-controls.js";
+export {editionName, createWikiPicker, bucketActions};
+
 /**
  * Convert a YYYY-MM string to a period key based on granularity.
  */
@@ -83,17 +91,17 @@ export function makeJsonLoader(file) {
 
 /**
  * Filter rows by wiki, user types, namespaces, and period range, then add a
- * `period` key. A null/empty userTypes or namespaces skips that filter
+ * `period` key. A null userTypes or namespaces skips that filter
  * (shows everything); wiki is always matched exactly when provided.
  */
 export function filterRows(rows, {wiki, userTypes, namespaces, startPeriod, endPeriod, granularity}) {
   return rows
     .filter(d =>
       (wiki == null || wikiMatches(d, wiki)) &&
-      (!userTypes?.length || userTypes.includes(d.user_type)) &&
+      (userTypes == null || userTypes.includes(d.user_type)) &&
       d.year_month >= startPeriod &&
       d.year_month <= endPeriod &&
-      (!namespaces?.length || namespaces.includes(d.page_namespace))
+      (namespaces == null || namespaces.includes(d.page_namespace))
     )
     .map(d => ({...d, period: toPeriod(d.year_month, granularity)}));
 }
@@ -225,39 +233,9 @@ export function fmtBytes(n) {
   return sign + abs + " B";
 }
 
-const FILTER_STATE_STORAGE_KEY = "wiki-econ.filters.v1";
 const USER_TYPE_OPTIONS = ["registered", "temporary", "anonymous", "bot"];
 const GRANULARITY_OPTIONS = ["month", "quarter", "year"];
-const PERIOD_RE = /^\d{4}-\d{2}$/;
-
-function getFilterStorage() {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function readPersistedFilters(storageKey = FILTER_STATE_STORAGE_KEY) {
-  const storage = getFilterStorage();
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(storageKey);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writePersistedFilters(state, storageKey = FILTER_STATE_STORAGE_KEY) {
-  const storage = getFilterStorage();
-  if (!storage) return;
-  try {
-    storage.setItem(storageKey, JSON.stringify(state));
-  } catch {
-    // Ignore storage failures so filters keep working in private mode.
-  }
-}
+const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /**
  * Read filter overrides from the page's URL query string, so a shared link
@@ -296,6 +274,12 @@ export function readUrlFilters(extraKeys = []) {
 function mergeFilterSources(base, override) {
   if (!override) return base ?? {};
   const merged = {...(base ?? {}), ...override};
+  if (override.wiki && (override.startPeriod || override.endPeriod)) {
+    merged.rangeByWiki = {...base?.rangeByWiki, [override.wiki]: {startPeriod: override.startPeriod, endPeriod: override.endPeriod}};
+  }
+  if (override.wiki && override.namespaces) {
+    merged.namespacesByWiki = {...base?.namespacesByWiki, [override.wiki]: override.namespaces};
+  }
   if (override.extra) merged.extra = {...(base?.extra ?? {}), ...override.extra};
   return merged;
 }
@@ -406,12 +390,12 @@ function persistedNamespacesForWiki(persisted, wiki) {
  * Build a human-readable description of the active filters.
  */
 function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, activityTiers}) {
-  const wikiName = wiki == null ? "all wikis" : formatWiki(wiki);
+  const wikiName = wiki == null ? "all wikis" : editionName(wiki);
   const types = userTypes == null ? null : (userTypes.length ? userTypes.join(", ") : "no user types");
   const gran = granularity ?? "month";
   const period = `${startPeriod ?? "start"} to ${endPeriod ?? "end"}`;
   const nsPart = namespaces
-    ? (namespaces.length <= 3
+    ? (!namespaces.length ? "no namespaces" : namespaces.length <= 3
       ? namespaces.map(n => nsLabel(n)).join(", ")
       : `${namespaces.length} namespaces`)
     : "all namespaces";
@@ -434,7 +418,7 @@ function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, 
  * @param {string[]} [opts.avgCols] - Columns to AVG (e.g. gini, theil)
  * @param {string} opts.wiki
  * @param {string[]} opts.userTypes
- * @param {number[]|null} opts.namespaces - null/empty to skip namespace filter
+ * @param {number[]|null} opts.namespaces - null to skip namespace filter
  * @param {string} opts.startPeriod
  * @param {string} opts.endPeriod
  * @param {string} opts.granularity - "month" | "quarter" | "year"
@@ -561,7 +545,7 @@ export function createFilterBar({
     ? persisted.granularity
     : defaultGranularity;
 
-  const wikiInput = Inputs.select(wikis, {label: "Wiki", value: initWiki, format: formatWiki});
+  const wikiInput = createWikiPicker(wikis, initWiki, false);
   const userTypesInput = showUserTypes ? Inputs.checkbox(
     USER_TYPE_OPTIONS,
     {label: "User types", value: initialUserTypes}
@@ -578,7 +562,8 @@ export function createFilterBar({
   if (showActivityTiers) {
     activityTierOptions = activityTierLabels(initialGranularity);
     const selectedActivityTiers = normalizeAllowedSelection(
-      persisted?.extra?.activityTiers,
+      persisted?.extra?.activityTiers?.every?.(tier => activityTierOptions.includes(tier))
+        ? persisted.extra.activityTiers : undefined,
       activityTierOptions,
       activityTierOptions
     );
@@ -586,6 +571,7 @@ export function createFilterBar({
       label: "Edit count buckets",
       value: selectedActivityTiers,
     });
+    bucketActions(activityTierInput, activityTierOptions);
     activityTierEntry = {key: "activityTiers", input: activityTierInput};
     resolvedExtraInputs.push(activityTierEntry);
   }
@@ -646,8 +632,10 @@ export function createFilterBar({
 
   // Filter description (updated on every change)
   const descEl = html`<p class="filter-desc"></p>`;
+  const description = document.createElement("span");
+  descEl.append(description);
   function updateDesc() {
-    descEl.textContent = describeFilters(getValue());
+    description.textContent = describeFilters(getValue());
   }
 
   // Namespace row: accordion + select/clear buttons
@@ -689,6 +677,10 @@ export function createFilterBar({
   Object.defineProperty(container, "value", {get: getValue, enumerable: true});
 
   const dispatch = () => {
+    if (!isValidPeriod(startInput.value) || !isValidPeriod(endInput.value) || startInput.value > endInput.value) {
+      description.textContent = "Enter a valid range in YYYY-MM order. Charts still show the last valid range.";
+      return;
+    }
     updateDesc();
     const value = getValue();
     const existing = readPersistedFilters() ?? {};
@@ -716,9 +708,24 @@ export function createFilterBar({
       namespacesByWiki: persistedNamespaces,
       extra
     });
-    writeUrlFilters(value, extraKeys);
+    writeUrlFilters(value, extraKeys, new URLSearchParams(location.search));
     container.dispatchEvent(new Event("input", {bubbles: true}));
   };
+
+  const presets = rangeActions(startInput, endInput, () =>
+    rangeByWiki.get(wikiInput.value) ?? fallbackRange(rangeByWiki, derivedMaxMonth), dispatch);
+  dateRange.after(presets);
+  const reset = html`<button type="button" class="view-action">Reset filters</button>`;
+  reset.onclick = () => {
+    const wiki = wikiInput.value;
+    writePersistedFilters({wiki});
+    location.assign(location.pathname + "?wiki=" + encodeURIComponent(wiki) + location.hash);
+  };
+  presets.append(reset);
+  // Only dispatch compound values once, after dependent inputs have updated.
+  container.addEventListener("input", event => {
+    if (event.target !== container) event.stopImmediatePropagation();
+  });
 
   // Forward sub-input events to compound dispatch. The From/To fields are
   // free-text typing (not a click), so each keystroke would otherwise trigger
@@ -736,6 +743,7 @@ export function createFilterBar({
         label: "Edit count buckets",
         value: nextSelection,
       });
+      bucketActions(nextInput, nextOptions);
       activityTierInput.replaceWith(nextInput);
       activityTierInput = nextInput;
       activityTierOptions = nextOptions;
@@ -810,7 +818,7 @@ export function createFilterBar({
 
   // Set initial description and make the first-paint state shareable
   updateDesc();
-  writeUrlFilters(getValue(), extraKeys);
+  writeUrlFilters(getValue(), extraKeys, new URLSearchParams(location.search));
 
   // Reparent into <main> so position:sticky works (Observable wraps each
   // cell in a small .observablehq--block div; sticky only sticks within its parent).

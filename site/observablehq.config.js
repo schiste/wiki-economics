@@ -246,24 +246,27 @@ document.addEventListener("DOMContentLoaded",function(){
 });
 </script>`,
   pages: adminStandalone ? [] : [
-    { name: "Portfolio", path: "/" },
-    {
-      name: "Indicators",
-      pages: [
-        { name: "Edit Distribution", path: "/inequality" },
-        { name: "Edit Variation", path: "/edit-variation" },
-        { name: "Community", path: "/labor" },
-        { name: "Content Production", path: "/gdp" },
-        { name: "Patrol", path: "/patrol" },
-      ],
-    },
-    {
-      name: "Staging",
-      pages: [
-        { name: "Account Creation", path: "/account-creations" },
-        { name: "Business Health", path: "/business" },
-      ],
-    },
+    { name: "Overview", path: "/" },
+    { name: "Compare editions", path: "/compare" },
+    { name: "People", pages: [
+      { name: "Community", path: "/labor" },
+      { name: "Editor cohorts", path: "/cohorts" },
+      { name: "Account creation", path: "/account-creations" },
+    ] },
+    { name: "Content", pages: [
+      { name: "Content production", path: "/gdp" },
+      { name: "Edit variation", path: "/edit-variation" },
+    ] },
+    { name: "Sustainability", pages: [
+      { name: "Edit distribution", path: "/inequality" },
+      { name: "Community health", path: "/business" },
+    ] },
+    { name: "Quality", pages: [{ name: "Patrol", path: "/patrol" }] },
+    { name: "Learn", pages: [
+      { name: "Guide and glossary", path: "/learn" },
+      { name: "Data coverage", path: "/coverage" },
+      { name: "Saved views", path: "/saved" },
+    ] },
     ...(isDev ? [{
       name: "System",
       pages: [

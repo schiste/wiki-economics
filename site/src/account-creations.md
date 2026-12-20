@@ -6,7 +6,7 @@ title: Account Creation
 
 <div class="page-intro">
 
-How many permanent local accounts are created on Swedish Wikipedia, how many ever make a publicly attributable edit, and how many remain indefinitely locally blocked? This staging metric follows each monthly registration cohort through the complete selected history snapshot.
+How many people who create an account go on to edit? Explore registration cohorts and the share that ever make a publicly attributable edit.
 
 </div>
 
@@ -18,20 +18,37 @@ import {withExport, pageExportBar} from "./components/exports.js"
 import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope} from "./components/account-cohorts.js"
 
 const report = await FileAttachment("data/_staging/account-creations/svwiki.json").json()
+const coverageStart = d3.min(report.rows, d => d.year_month)
+const coverageEnd = d3.max(report.rows, d => d.year_month)
+```
+
+<div class="note"><strong>Experimental · Swedish Wikipedia (svwiki) only.</strong> Registration cohorts ${coverageStart ?? "—"} to ${coverageEnd ?? "—"}. Edits observed through history snapshot ${report.snapshot}. Coverage is determined by the available source logs.</div>
+
+```js
+function shareAccountSelection(input, key) {
+  input.addEventListener("input", () => {
+    const url = new URL(location.href)
+    url.searchParams.set(key, input.value)
+    history.replaceState(history.state, "", url)
+  })
+  return input
+}
 ```
 
 ```js
-const granularity = view(Inputs.select(
+const requestedGranularity = new URLSearchParams(location.search).get("gran")
+const granularity = view(shareAccountSelection(Inputs.select(
   new Map([["Monthly", "month"], ["Quarterly", "quarter"], ["Yearly", "year"]]),
-  {label: "Group registrations by", value: "month"}
-))
+  {label: "Group registrations by", value: ["month", "quarter", "year"].includes(requestedGranularity) ? requestedGranularity : "month"}
+), "gran"))
 ```
 
 ```js
-const accountScope = view(Inputs.radio(new Map([
+const requestedScope = new URLSearchParams(location.search).get("accountScope")
+const accountScope = view(shareAccountSelection(Inputs.radio(new Map([
   ["Include indefinitely blocked", ACCOUNT_SCOPE_ALL],
   ["Exclude indefinitely blocked", ACCOUNT_SCOPE_EXCLUDE_INDEFINITE],
-]), {label: "Account scope", value: ACCOUNT_SCOPE_ALL}))
+]), {label: "Account scope", value: requestedScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? requestedScope : ACCOUNT_SCOPE_ALL}), "accountScope"))
 ```
 
 ```js
@@ -104,7 +121,7 @@ pageExportBar([
 
 <div class="chart-section">
 
-## Account creations across time
+## How many accounts are created?
 
 ```js
 withExport(Plot.plot({
@@ -125,12 +142,12 @@ withExport(Plot.plot({
 
 <div class="chart-section">
 
-## Indefinitely locally blocked accounts
+## How many accounts remain indefinitely locally blocked?
 
-<div class="note">${accountScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? "The selected account scope excludes this entire cohort, so this graph is intentionally empty." : "Blocked accounts remain split by whether a public edit can be attributed to them."}</div>
+<div class="note">${accountScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? "Indefinitely blocked accounts are excluded by the current account scope. Include them to view their counts." : "Blocked accounts remain split by whether a public edit can be attributed to them."}</div>
 
 ```js
-withExport(Plot.plot({
+accountScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? "" : withExport(Plot.plot({
   width,
   height: 400,
   color: {legend: true, domain: ["Made at least one edit", "No edits in the snapshot"], range: ["#7f1d1d", "#fca5a5"]},
@@ -148,7 +165,40 @@ withExport(Plot.plot({
 
 <div class="chart-section">
 
-## Created accounts with and without edits
+## How many new accounts start editing?
+
+<div class="note">Swedish Wikipedia · Selected permanent-account scope · Through ${report.snapshot}. All cohorts have the same observation cutoff. Recent accounts have had less time to make a first edit.</div>
+
+```js
+const registrationOutcomes = [
+  {outcome: "Ever edited", accounts: totalWithEdits},
+  {outcome: "No observed edit", accounts: totalCreated - totalWithEdits},
+].map(d => ({...d, share: totalCreated > 0 ? d.accounts / totalCreated : null}))
+```
+
+```js
+totalCreated > 0 ? withExport(Plot.plot({
+  width,
+  height: 180,
+  marginLeft: 130,
+  y: {label: null, domain: ["Ever edited", "No observed edit"]},
+  x: {label: "Share of permanent accounts", domain: [0, 100], tickFormat: d => d + "%"},
+  color: {legend: true, domain: ["Ever edited", "No observed edit"], range: ["#258b80", "#858c95"]},
+  marks: [
+    Plot.barX(registrationOutcomes, {x: d => d.share * 100, y: "outcome", fill: "outcome"}),
+    Plot.tip(registrationOutcomes, Plot.pointer({x: d => d.share * 100, y: "outcome", title: d => `${d.outcome}\n${fmtNum(d.accounts)} of ${fmtNum(totalCreated)} accounts\n${(d.share * 100).toFixed(1)}%`})),
+  ],
+}), registrationOutcomes, "registration_outcomes") : ""
+```
+
+```js
+Inputs.table(registrationOutcomes, {
+  header: {outcome: "After registration", accounts: "Accounts", share: "Share of all created"},
+  format: {share: d => d === null ? "—" : (100 * d).toFixed(1) + "%"},
+})
+```
+
+### Registrations and first-edit outcomes over time
 
 ```js
 withExport(Plot.plot({
@@ -164,6 +214,28 @@ withExport(Plot.plot({
   ]
 }), split, "account_creation_edit_split")
 ```
+
+### Share of each cohort that ever edits
+
+```js
+const firstEditShares = data.map(d => ({...d, share: d.accounts_created ? d.accounts_with_edits / d.accounts_created : null}))
+```
+
+```js
+withExport(Plot.plot({
+  width,
+  height: 320,
+  marginLeft: 55,
+  x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  y: {grid: true, tickFormat: d => (100 * d).toFixed(0) + "%", label: "Ever edited", domain: [0, 1]},
+  marks: [
+    Plot.lineY(firstEditShares, {x: "period", y: "share", stroke: "#258b80", strokeWidth: 2}),
+    Plot.tip(firstEditShares.filter(d => d.share !== null), Plot.pointerX({x: "period", y: "share", title: d => `${d.period}\n${(d.share * 100).toFixed(1)}% ever edited\n${fmtNum(d.accounts_with_edits)} of ${fmtNum(d.accounts_created)} accounts`})),
+  ],
+}), firstEditShares, "account_creation_first_edit_share")
+```
+
+The account-creation report tracks whether registrants ever edit. Subsequent activity is explored in the [Swedish editor cohorts dashboard](/cohorts?wiki=svwiki), which groups editors by first edit year rather than registration date.
 
 <details class="methodology"><summary>Definition and limitations</summary>
 

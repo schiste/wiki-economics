@@ -97,3 +97,5 @@ export function retentionGrid(heatmap, byAge) {
   const years = [...new Set(cells.map(row => row[column]))].sort((a, b) => a - b);
   return {cells, column, domain: ["n=", ...years]};
 }
+
+export {RETENTION_BENCHMARK_YEARS, cohortRetentionComparison, representativeCohortYears} from "./retention.js";

@@ -1,3 +1,4 @@
+import {addChartTools} from "./chart-tools.js";
 import {html} from "npm:htl@1.0.0";
 
 /**
@@ -77,7 +78,7 @@ async function svgToPNG(svgEl) {
     canvas.height = rect.height * scale;
     const ctx = canvas.getContext("2d");
     ctx.scale(scale, scale);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--theme-background").trim() || "#fff";
     ctx.fillRect(0, 0, rect.width, rect.height);
     ctx.drawImage(img, 0, 0, rect.width, rect.height);
     return await new Promise((resolve, reject) => canvas.toBlob(blob => {
@@ -130,6 +131,28 @@ export function withExport(plot, data, name) {
     <button class="export-btn" data-type="png" title="Download chart as PNG">PNG</button>
     <button class="export-btn" data-type="pdf" title="Print chart with methodology as PDF">PDF</button>
   </div>`;
+  const scopes = {
+    workforce: "All namespaces · selected activity buckets",
+    workforce_by_type: "All namespaces · selected activity buckets",
+    community_editor_rates: "Registered editors · all activity levels",
+    community_participation: "Registered editors · all activity levels",
+    cohort_retention: "Registered editors · all edit counts",
+    cohort_retention_by_age: "Registered editors · all edit counts",
+    cohort_retention_comparison: "Registered editors · all edit counts",
+    output: "Selected namespaces · all edit counts",
+    revert_rate: "Selected namespaces · all edit counts",
+    productivity: "Selected namespaces · all edit counts",
+    activity_tiers: "All namespaces · selected activity buckets",
+    tier_share: "All namespaces · selected activity buckets",
+    community_composition: "All namespaces · selected activity buckets",
+    acquisition_funnel: "Registered editors · all activity levels",
+    ltv: "Registered editors · all activity levels",
+    equilibrium: "Discussion and article edits · all activity levels",
+    net_knowledge_retention: "All namespaces · selected activity buckets",
+    productivity_by_tier: "All namespaces · selected activity buckets",
+  };
+  if (scopes[name]) wrap.append(html`<p class="chart-scope">${scopes[name]}</p>`);
+  if (!data?.length) wrap.append(html`<p role="status">No data for this selection. Try another period or broaden the filters.</p>`);
   wrap.appendChild(plot);
   wrap.appendChild(bar);
 
@@ -139,12 +162,13 @@ export function withExport(plot, data, name) {
   const png = bar.querySelector('[data-type="png"]');
   const message = html`<span role="status"></span>`;
   bar.appendChild(message);
+  addChartTools(wrap, bar, plot, data, message);
   png.onclick = async () => {
     if (png.disabled) return;
     png.disabled = true;
     message.textContent = "";
     try {
-      const svg = wrap.querySelector("svg");
+      const svg = plot.matches("svg") ? plot : plot.querySelector("svg:last-child[viewBox]");
       if (!svg) throw new Error("Missing chart");
       triggerDownload(await svgToPNG(svg), name + ".png");
     } catch (error) {
@@ -183,5 +207,5 @@ export function pageExportBar(datasets) {
     };
   });
 
-  return bar;
+  return html`<details class="download-page"><summary>Download page data</summary>${bar}</details>`;
 }

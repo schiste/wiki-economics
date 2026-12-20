@@ -1,7 +1,6 @@
-import * as Inputs from "npm:@observablehq/inputs";
 import {html} from "npm:htl@1.0.0";
 import {COHORT_ACTIVITY_TIERS} from "./cohorts.js";
-import {readUrlFilters, writeUrlFilters} from "./filters.js";
+import {readUrlFilters, writeUrlFilters, createWikiPicker, bucketActions} from "./filters.js";
 
 const extraKeys = ["activityTiers"];
 
@@ -13,11 +12,7 @@ export function createCohortFilterBar({wikis, defaultWiki}) {
   const tiers = requested?.every(tier => COHORT_ACTIVITY_TIERS.includes(tier))
     ? requested : COHORT_ACTIVITY_TIERS;
   const wiki = wikis.includes(shared?.wiki) ? shared.wiki : defaultWiki;
-  const wikiInput = Inputs.select(wikis, {
-    label: "Wiki",
-    value: wikis.includes(wiki) ? wiki : wikis[0],
-    format: wiki => wiki.replace(/wiki$/, ""),
-  });
+  const wikiInput = createWikiPicker(wikis, wiki);
   const boxes = COHORT_ACTIVITY_TIERS.map(tier =>
     html`<input type="checkbox" value=${tier} checked=${tiers.includes(tier)}>`);
   const tierInput = html`<form class="cohort-buckets" aria-label="Annual edit count">
@@ -27,6 +22,7 @@ export function createCohortFilterBar({wikis, defaultWiki}) {
   Object.defineProperty(tierInput, "value", {
     get: () => boxes.filter(box => box.checked).map(box => box.value),
   });
+  bucketActions(tierInput, COHORT_ACTIVITY_TIERS, false);
   const selectionSummary = html`<span class="cohort-filter-selection" role="status"></span>`;
   const selectAll = html`<button type="button">Select all</button>`;
   const clearAll = html`<button type="button">Clear all</button>`;
