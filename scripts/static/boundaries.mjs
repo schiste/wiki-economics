@@ -137,3 +137,10 @@ check("Release chart Blob URLs on failure", ["site/src/components/exports.js"],
 check("Reuse the operator number formatter", admin,
   source => /new Intl\.NumberFormat|\.toLocaleDateString\(/.test(source),
   "new Intl.NumberFormat()");
+
+const fingerprint = "src/fingerprint.rs";
+sources.set(fingerprint, readFileSync(fingerprint, "utf8"));
+check("Track registrations in both site and dashboard caches", [fingerprint],
+  source => ["site_stage_inputs", "dashboard_defaults_inputs"].some(name =>
+    !source.split(`fn ${name}(`)[1]?.split("\n}")[0].includes("registration_inputs(")),
+  "fn site_stage_inputs() {\n}\nfn dashboard_defaults_inputs() { registration_inputs()\n}");
