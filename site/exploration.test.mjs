@@ -36,3 +36,11 @@ test("discovery routes are linked and built from tracked dashboard sources", asy
   const filters = await readFile(new URL("./src/components/filters.js", import.meta.url), "utf8");
   assert.doesNotMatch(filters, /!(namespaces|userTypes)\?\.length\s*\|\|/);
 });
+
+test("edition labels match the roster when browsers omit language names", async () => {
+  const roster = JSON.parse(await readFile(new URL("./src/top-wikipedias.json", import.meta.url), "utf8"));
+  const controls = await readFile(new URL("./src/components/filter-controls.js", import.meta.url), "utf8");
+  for (const {code, name} of roster.editions.filter(d => ["war", "ceb", "arz", "zh-min-nan", "simple"].includes(d.code))) {
+    assert.ok(controls.includes('wiki === "' + code.replaceAll("-", "_") + 'wiki") return "' + name + '"'));
+  }
+});
