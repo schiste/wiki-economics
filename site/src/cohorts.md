@@ -14,7 +14,7 @@ See how Wikipedia's editor population is distributed by the year editors made th
 
 ```js
 import {fmtNum, parseDefaultsMeta} from "./components/filters.js"
-import {COHORT_ACTIVITY_TIERS, allEditorCohortDistribution, summarizeCohortActivity, editionCohorts} from "./components/cohorts.js"
+import {COHORT_ACTIVITY_TIERS, allEditorCohortDistribution, summarizeCohortActivity, editionCohorts, retentionGrid} from "./components/cohorts.js"
 import {createCohortFilterBar} from "./components/cohort-filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
@@ -150,7 +150,31 @@ Each registered editor is assigned to their first observed editing year. Their a
 
 ## Historical Cohort Retention (all edit counts)
 
-<div class="note"><a href="https://en.wikipedia.org/wiki/Survival_analysis">Survival</a> heatmap for registered editors. Each row is a cohort (year of first edit). Colors show what fraction of that cohort was still contributing in each subsequent year. The last column is partial data. The “n=” column shows initial cohort size; small cohorts can produce misleading stability.</div>
+```js
+const retentionInput = Inputs.radio(new Map([
+  ["Calendar year", "calendar"],
+  ["Years since first edit", "age"],
+]), {
+  label: "Compare by",
+  value: new URLSearchParams(location.search).get("retention") === "age" ? "age" : "calendar",
+})
+retentionInput.classList.add("retention-mode")
+retentionInput.addEventListener("input", () => {
+  const url = new URL(location.href)
+  if (retentionInput.value === "age") url.searchParams.set("retention", "age")
+  else url.searchParams.delete("retention")
+  history.replaceState(history.state, "", url)
+})
+const retentionMode = view(retentionInput)
+```
+
+```js
+const byAge = retentionMode === "age"
+const explanation = byAge
+  ? "Year 1 is the calendar year after the first edit. For example, Year 2 compares the 2020 cohort in 2022 with the 2021 cohort in 2023."
+  : "Each column shows the same calendar year across cohorts."
+display(html`<div class="note">${explanation} Each row starts with the original cohort size (n). Percentages count editors whose last edit was in the indicated year or later. Gray cells with * show partial data. Blank cells have no observation. Edit buckets above do not affect this chart.</div>`)
+```
 
 ```js
 const latestYear = d3.max(cohortData, d => d.year)
@@ -168,12 +192,25 @@ const cohortSizes = Array.from(d3.rollup(heatmap, v => v[0].initial_editors, d =
 ```
 
 ```js
-withExport(Plot.plot({
-  width: Math.min(width, 900),
-  height: Math.max(300, heatmap.filter(d => d.years_since === 0).length * 18 + 60),
+const {cells, column, domain} = retentionGrid(heatmap, byAge)
+const complete = cells.filter(d => !d.is_partial)
+const partial = cells.filter(d => d.is_partial)
+const percent = d => d.retention > 0 && d.retention < 0.01 ? "<1%" : Math.round(d.retention * 100) + "%"
+const axis = byAge
+  ? {label: "Years since first edit", tickFormat: d => d === "n=" ? d : "Year " + d, tickRotate: -55, type: "band", domain}
+  : {label: "Activity year", tickRotate: -45, type: "band", domain}
+```
+
+<div class="retention-grid">
+
+```js
+cells.length ? withExport(Plot.plot({
+  width: Math.max(Math.min(width, 950), domain.length * 38 + 86),
+  height: Math.max(300, cohortSizes.length * 21 + 100),
   padding: 0,
-  marginLeft: 60,
-  marginBottom: 40,
+  marginLeft: 52,
+  marginBottom: 76,
+  marginRight: 20,
   color: {
     scheme: "YlOrRd",
     reverse: true,
@@ -181,34 +218,38 @@ withExport(Plot.plot({
     label: "Survival rate",
     legend: true,
   },
-  x: {label: "Activity year", tickRotate: -45, type: "band"},
+  x: axis,
   y: {label: "Cohort year", type: "band"},
   marks: [
-    Plot.cell(heatmap.filter(d => !d.is_partial), {x: "year", y: "cohort_year", fill: "retention", inset: 0.5}),
-    Plot.cell(heatmap.filter(d => d.is_partial), {x: "year", y: "cohort_year", fill: "#ddd", inset: 0.5}),
+    Plot.cell(complete, {x: column, y: "cohort_year", fill: "retention", inset: 0.5}),
+    Plot.cell(partial, {x: column, y: "cohort_year", fill: "#ddd", inset: 0.5}),
     Plot.cell(cohortSizes, {x: "year", y: "cohort_year", fill: "#f5f5f5", inset: 0.5}),
-    Plot.text(heatmap.filter(d => !d.is_partial), {
-      x: "year", y: "cohort_year",
-      text: d => d.retention >= 0.01 ? (d.retention * 100).toFixed(0) + "%" : "<1%",
-      fontSize: 9,
+    Plot.text(complete, {
+      x: column, y: "cohort_year",
+      text: percent,
+      fontSize: 10,
       fill: d => d.retention > 0.5 ? "black" : "white",
     }),
-    Plot.text(heatmap.filter(d => d.is_partial), {
-      x: "year", y: "cohort_year",
-      text: d => (d.retention * 100).toFixed(0) + "%*",
-      fontSize: 9,
-      fill: "#999",
+    Plot.text(partial, {
+      x: column, y: "cohort_year",
+      text: d => percent(d) + "*",
+      fontSize: 10,
+      fill: "#444",
     }),
     Plot.text(cohortSizes, {
       x: "year", y: "cohort_year",
-      text: d => d.initial_editors.toLocaleString(),
-      fontSize: 9,
+      text: d => fmtNum(d.initial_editors),
+      title: d => d.initial_editors.toLocaleString() + " editors",
+      fontSize: 10,
       fontWeight: "bold",
       fill: "black",
     }),
   ],
-}), heatmap, "cohort_retention")
+}), cells, byAge ? "cohort_retention_by_age" : "cohort_retention")
+  : html`<p>No retention observations yet for this view.</p>`
 ```
+
+</div>
 
 <details class="methodology">
 <summary>How is this calculated?</summary>

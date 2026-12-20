@@ -70,7 +70,9 @@ test("clearing every bucket drops the whole population", () => {
 
 test("numeric-looking cohort years use categorical band scales", () => {
   assert.match(cohortPage, /x:\s*\{\s*label:\s*"Year of first edit"[^}]*type:\s*"band"/);
-  assert.match(cohortPage, /x:\s*\{\s*label:\s*"Activity year"[^}]*type:\s*"band"/);
+  assert.match(cohortPage, /x: axis,/);
+  assert.match(cohortPage, /label: "Activity year"[^}]*type: "band"/);
+  assert.match(cohortPage, /label: "Years since first edit"[^}]*type: "band"/);
   assert.match(cohortPage, /y:\s*\{\s*label:\s*"Cohort year"[^}]*type:\s*"band"/);
 });
 
@@ -112,4 +114,23 @@ test("cohort links restore and synchronize both controls without reloading", asy
   assert.match(controls, /wikiInput\.addEventListener\("input", syncSelection\)/);
   assert.match(controls, /tierInput\.addEventListener\("input", syncSelection\)/);
   assert.match(controls, /writeUrlFilters\(\{\s*wiki: wikiInput.value,\s*activityTiers: count === boxes.length \? undefined : selected,/);
+});
+
+test("relative retention aligns first follow-up years and keeps missing years blank", async () => {
+  const {retentionGrid} = await import("./src/components/cohorts.js");
+  const history = [
+    {cohort_year: "2010", year: "2010", years_since: 0},
+    {cohort_year: "2010", year: "2011", years_since: 1},
+    {cohort_year: "2010", year: "2020", years_since: 10, is_partial: true},
+    {cohort_year: "2018", year: "2019", years_since: 1},
+    {cohort_year: "2018", year: "2020", years_since: 2, is_partial: true},
+  ];
+  const grid = retentionGrid(history, true);
+  assert.deepEqual(grid.domain, ["n=", 1, 2, 10]);
+  assert.deepEqual(grid.cells.filter(d => d[grid.column] === 1), [history[1], history[3]]);
+  assert.deepEqual(grid.cells.filter(d => d.is_partial), [history[2], history[4]]);
+  assert.deepEqual(retentionGrid([history[0]], true).cells, []);
+  assert.equal(retentionGrid(history, false).cells, history);
+  assert.match(cohortPage, /retentionGrid\(heatmap, byAge\)/);
+  assert.match(cohortPage, /Plot.cell\(complete, \{x: column,/);
 });

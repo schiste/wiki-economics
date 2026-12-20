@@ -2191,3 +2191,10 @@ body.wk-loading .wk-progress-status {
 @media (max-width: 760px) {
   .cohort-overview:has(observablehq-loading) { min-block-size: 36rem; }
 }
+
+.retention-mode label { min-block-size: 44px; display: inline-flex; align-items: center; }
+@media screen {
+  .retention-grid figure { overflow-x: auto; margin-inline: 0; }
+  .retention-grid figure > svg[aria-label="plot"],
+  .retention-grid figure > svg:last-child { max-width: none; }
+}
