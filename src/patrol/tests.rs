@@ -1481,8 +1481,7 @@ fn typed_logging_consumers_propagate_invalid_event_dates() -> Result<()> {
     let error = parse_account_creation_events(
         &invalid_creation,
         "2026-08",
-        &mut HashMap::new(),
-        &mut HashMap::new(),
+        &mut AccountIndex::default(),
         &mut HashMap::new(),
         &mut HashMap::new(),
         &mut BTreeMap::new(),
@@ -2131,8 +2130,7 @@ fn account_creation_parser_propagates_conflicting_block_transitions() -> Result<
     let error = parse_account_creation_events(
         &path,
         "2026-08",
-        &mut HashMap::new(),
-        &mut HashMap::new(),
+        &mut AccountIndex::default(),
         &mut HashMap::new(),
         &mut HashMap::new(),
         &mut BTreeMap::new(),
@@ -2301,10 +2299,9 @@ fn account_creation_history_fallback_scans_and_reclaims_source_windows() -> Resu
     let source_bytes = fs::metadata(&source_path)?.len();
     let plan = crate::snapshot_plan::SnapshotPlan::resolve("simplewiki", "2026-08")?;
     assert_eq!(plan.sources.len(), 1);
-    let mut accounts = HashMap::from([
-        (101_i64, ("2025-01".to_string(), false)),
-        (102_i64, ("2025-01".to_string(), false)),
-    ]);
+    let mut accounts = AccountIndex::default();
+    accounts.record(101, "2025-01", None)?;
+    accounts.record(102, "2025-01", None)?;
     let mut fallback_accounts =
         HashMap::from([(1_i64, ("2025-01".to_string(), false, Some("A".to_string())))]);
     let block_transitions = HashMap::new();
@@ -2324,8 +2321,12 @@ fn account_creation_history_fallback_scans_and_reclaims_source_windows() -> Resu
     assert_eq!(scan.sources, 1);
     assert_eq!(scan.bytes, source_bytes);
     assert_eq!(scan.revision_rows, 2);
-    assert!(accounts[&101].1);
-    assert!(!accounts[&102].1);
+    let edits = accounts
+        .entries()
+        .map(|(id, _, edited)| (id, edited))
+        .collect::<HashMap<_, _>>();
+    assert!(edits[&101]);
+    assert!(!edits[&102]);
     assert!(fallback_accounts[&1].1);
     assert!(!source_path.exists());
     Ok(())
@@ -2339,7 +2340,7 @@ fn account_creation_coverage_build_rejects_uninjected_source_scan() -> Result<()
         "simplewiki",
         "2026-08",
         directory.path(),
-        &mut HashMap::new(),
+        &mut AccountIndex::default(),
         &mut HashMap::new(),
         &HashMap::new(),
         &mut HashMap::new(),

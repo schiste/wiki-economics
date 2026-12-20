@@ -144,3 +144,9 @@ check("Track registrations in both site and dashboard caches", [fingerprint],
   source => ["site_stage_inputs", "dashboard_defaults_inputs"].some(name =>
     !source.split(`fn ${name}(`)[1]?.split("\n}")[0].includes("registration_inputs(")),
   "fn site_stage_inputs() {\n}\nfn dashboard_defaults_inputs() { registration_inputs()\n}");
+
+const patrol = "src/patrol.rs";
+sources.set(patrol, readFileSync(patrol, "utf8"));
+check("Keep registration names and months out of per-account hash maps", [patrol],
+  source => /let\s+mut\s+(?:accounts|account_names)\s*=\s*HashMap\b/.test(source),
+  "let mut account_names = HashMap::<i64, String>::new();");

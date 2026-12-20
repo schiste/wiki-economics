@@ -618,9 +618,8 @@ fn build_account_creation_staging_report_with_transport<T: PatrolTransport + ?Si
         .as_nanos();
     let staging = staging_parent.join(format!(".{snapshot}.{}.{}.tmp", std::process::id(), nonce));
     fs::create_dir(&staging)?;
-    let mut accounts = HashMap::<i64, (String, bool)>::new();
+    let mut accounts = AccountIndex::default();
     let mut fallback_accounts = HashMap::<i64, (String, bool, Option<String>)>::new();
-    let mut account_names = HashMap::<i64, String>::new();
     let mut block_transitions = HashMap::<String, AccountBlockTransition>::new();
     let mut temporary_by_month = BTreeMap::<String, u32>::new();
     let mut parse_stats = AccountCreationParseStats::default();
@@ -637,7 +636,6 @@ fn build_account_creation_staging_report_with_transport<T: PatrolTransport + ?Si
                 snapshot,
                 &mut accounts,
                 &mut fallback_accounts,
-                &mut account_names,
                 &mut block_transitions,
                 &mut temporary_by_month,
             )?;
@@ -662,12 +660,7 @@ fn build_account_creation_staging_report_with_transport<T: PatrolTransport + ?Si
         "{wiki}/{snapshot} has no permanent account creations in logging coverage"
     );
 
-    let mut account_block_transitions = HashMap::<i64, AccountBlockTransition>::new();
-    for (user_id, name) in &account_names {
-        if let Some(transition) = block_transition_for_name(&block_transitions, name) {
-            account_block_transitions.insert(*user_id, transition.clone());
-        }
-    }
+    let mut account_block_transitions = accounts.resolve_names(&block_transitions);
     let history_scan = mark_accounts_with_revisions(
         wiki,
         snapshot,
@@ -680,7 +673,8 @@ fn build_account_creation_staging_report_with_transport<T: PatrolTransport + ?Si
     let history_scan = history_scan?;
 
     let mut monthly = BTreeMap::<String, AccountCreationCounts>::new();
-    for (user_id, (month, edited)) in accounts {
+    for (user_id, month, edited) in accounts.entries() {
+        let month = std::str::from_utf8(&month)?.to_owned();
         let indefinitely_blocked =
             resolve_indefinite_block_state(account_block_transitions.get(&user_id))?;
         accumulate_account_month(&mut monthly, month, edited, indefinitely_blocked)?;
@@ -897,7 +891,7 @@ fn mark_accounts_with_revisions(
     wiki: &str,
     snapshot: &str,
     data_dir: &Path,
-    accounts: &mut HashMap<i64, (String, bool)>,
+    accounts: &mut AccountIndex,
     fallback_accounts: &mut HashMap<i64, (String, bool, Option<String>)>,
     block_transitions: &HashMap<String, AccountBlockTransition>,
     account_block_transitions: &mut HashMap<i64, AccountBlockTransition>,
@@ -1082,7 +1076,7 @@ fn fallback_name_index(
 }
 
 struct AccountRevisionMatcher<'a> {
-    accounts: &'a mut HashMap<i64, (String, bool)>,
+    accounts: &'a mut AccountIndex,
     fallback_accounts: &'a mut HashMap<i64, (String, bool, Option<String>)>,
     fallback_by_name: HashMap<String, Vec<i64>>,
     block_transitions: &'a HashMap<String, AccountBlockTransition>,
@@ -1097,9 +1091,8 @@ impl AccountRevisionMatcher<'_> {
         current_name: Option<&str>,
     ) {
         if let Some(user_id) = user_id
-            && let Some((_, edited)) = self.accounts.get_mut(&user_id)
+            && self.accounts.mark_edited(user_id)
         {
-            *edited = true;
             for name in [historical_name, current_name].into_iter().flatten() {
                 if let Some(transition) = block_transition_for_name(self.block_transitions, name) {
                     update_account_block_transition(
@@ -2059,9 +2052,8 @@ fn parse_logging_events_with_blocks<P: PatrolSink + ?Sized, R: RightsSink + ?Siz
 fn parse_account_creation_events(
     xml_path: &Path,
     snapshot: &str,
-    accounts: &mut HashMap<i64, (String, bool)>,
+    accounts: &mut AccountIndex,
     fallback_accounts: &mut HashMap<i64, (String, bool, Option<String>)>,
-    account_names: &mut HashMap<i64, String>,
     block_transitions: &mut HashMap<String, AccountBlockTransition>,
     temporary_by_month: &mut BTreeMap<String, u32>,
 ) -> Result<AccountCreationParseStats> {
@@ -2073,7 +2065,6 @@ fn parse_account_creation_events(
                 snapshot,
                 accounts,
                 fallback_accounts,
-                account_names,
                 temporary_by_month,
                 &mut stats,
             )?,
@@ -2092,9 +2083,8 @@ fn parse_account_creation_events(
 fn record_account_creation_event(
     row: NewUserRow,
     snapshot: &str,
-    accounts: &mut HashMap<i64, (String, bool)>,
+    accounts: &mut AccountIndex,
     fallback_accounts: &mut HashMap<i64, (String, bool, Option<String>)>,
-    account_names: &mut HashMap<i64, String>,
     temporary_by_month: &mut BTreeMap<String, u32>,
     stats: &mut AccountCreationParseStats,
 ) -> Result<()> {
@@ -2119,20 +2109,8 @@ fn record_account_creation_event(
 
     checked_increment(&mut stats.permanent_creation_events, "permanent account")?;
     if let Some(user_id) = row.target_user_id {
-        if let Some(name) = row.target_user.as_deref() {
-            account_names
-                .entry(user_id)
-                .or_insert_with(|| normalize_account_name(name));
-        }
-        if let Some((existing_month, _)) = accounts.get_mut(&user_id) {
-            if existing_month != &month {
-                stats.record_cross_month_duplicate()?;
-                if month < *existing_month {
-                    *existing_month = month;
-                }
-            }
-        } else {
-            accounts.insert(user_id, (month, false));
+        if accounts.record(user_id, &month, row.target_user.as_deref())? {
+            stats.record_cross_month_duplicate()?;
         }
     } else if let Some(log_id) = row.log_id {
         if let Some((existing_month, _, existing_user)) = fallback_accounts.get(&log_id) {
@@ -3736,7 +3714,9 @@ fn round1(value: f64) -> f64 {
 
 mod generation;
 pub(crate) use generation::generation_dir;
+mod account_index;
 mod incremental;
+use account_index::AccountIndex;
 mod plan;
 
 #[cfg(test)]
