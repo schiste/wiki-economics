@@ -265,7 +265,7 @@ function writePersistedFilters(state, storageKey = FILTER_STATE_STORAGE_KEY) {
  * in the URL are returned (sparse), so callers can layer this over persisted
  * localStorage state without clobbering fields the link didn't specify.
  */
-function readUrlFilters(extraKeys = []) {
+export function readUrlFilters(extraKeys = []) {
   if (typeof location === "undefined") return null;
   const params = new URLSearchParams(location.search);
   if (![...params.keys()].length) return null;
@@ -307,9 +307,8 @@ function mergeFilterSources(base, override) {
  * Uses replaceState (not pushState) so every filter tweak doesn't pollute
  * browser history.
  */
-function writeUrlFilters(value, extraKeys = []) {
+export function writeUrlFilters(value, extraKeys = [], params = new URLSearchParams()) {
   if (typeof history === "undefined" || typeof location === "undefined") return;
-  const params = new URLSearchParams();
   if (value.wiki != null) params.set("wiki", value.wiki);
   if (value.userTypes != null) params.set("types", value.userTypes.join(","));
   if (value.granularity != null) params.set("gran", value.granularity);

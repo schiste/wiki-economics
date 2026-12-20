@@ -1,16 +1,25 @@
 import * as Inputs from "npm:@observablehq/inputs";
 import {html} from "npm:htl@1.0.0";
 import {COHORT_ACTIVITY_TIERS} from "./cohorts.js";
+import {readUrlFilters, writeUrlFilters} from "./filters.js";
+
+const extraKeys = ["activityTiers"];
 
 /** A wiki and annual activity filter with no unrelated date-range controls. */
 export function createCohortFilterBar({wikis, defaultWiki}) {
+  const shared = readUrlFilters(extraKeys);
+  const requested = shared?.extra?.activityTiers;
+  // A missing or malformed selection defaults to all. An explicit empty list means Clear all.
+  const tiers = requested?.every(tier => COHORT_ACTIVITY_TIERS.includes(tier))
+    ? requested : COHORT_ACTIVITY_TIERS;
+  const wiki = wikis.includes(shared?.wiki) ? shared.wiki : defaultWiki;
   const wikiInput = Inputs.select(wikis, {
     label: "Wiki",
-    value: wikis.includes(defaultWiki) ? defaultWiki : wikis[0],
+    value: wikis.includes(wiki) ? wiki : wikis[0],
     format: wiki => wiki.replace(/wiki$/, ""),
   });
   const boxes = COHORT_ACTIVITY_TIERS.map(tier =>
-    html`<input type="checkbox" value=${tier} checked>`);
+    html`<input type="checkbox" value=${tier} checked=${tiers.includes(tier)}>`);
   const tierInput = html`<form class="cohort-buckets" aria-label="Annual edit count">
     <label>Edit count buckets</label>
     <div>${boxes.map(box => html`<label>${box}${box.value}</label>`)}</div>
@@ -27,17 +36,26 @@ export function createCohortFilterBar({wikis, defaultWiki}) {
     <p class="filter-desc">${selectionSummary}</p>
   </div>`;
 
-  function updateSummary() {
-    const count = tierInput.value.length;
+  function syncSelection() {
+    const selected = tierInput.value;
+    const count = selected.length;
+    const params = new URLSearchParams(location.search);
+    // Keep the all-editors link short and preserve unrelated query parameters.
+    params.delete("activityTiers");
+    writeUrlFilters({
+      wiki: wikiInput.value,
+      activityTiers: count === boxes.length ? undefined : selected,
+    }, extraKeys, params);
     selectionSummary.textContent = `${count} of ${boxes.length} edit buckets selected`;
   }
-  tierInput.addEventListener("input", updateSummary);
+  wikiInput.addEventListener("input", syncSelection);
+  tierInput.addEventListener("input", syncSelection);
   for (const [button, selected] of [[selectAll, true], [clearAll, false]]) {
     button.addEventListener("click", () => {
       for (const box of boxes) box.checked = selected;
       tierInput.dispatchEvent(new Event("input", {bubbles: true}));
     });
   }
-  updateSummary();
+  syncSelection();
   return {container, wikiInput, tierInput};
 }
