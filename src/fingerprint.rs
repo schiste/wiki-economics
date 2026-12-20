@@ -886,18 +886,22 @@ fn dashboard_defaults_inputs(output_dir: &Path, workspace_dir: &Path) -> Result<
         dashboard_wikis == selected_wikis,
         "dashboard GDP wiki set does not match the publication receipt"
     );
-    for wiki in dashboard_wikis {
+    for wiki in &dashboard_wikis {
         inputs.push(TrackedPath::new(
             format!("data/{wiki}/page_weekly_edits.parquet"),
-            output_dir.join(&wiki).join("page_weekly_edits.parquet"),
+            output_dir.join(wiki).join("page_weekly_edits.parquet"),
         ));
     }
-    let account_report = output_dir.join(crate::dashboard::ACCOUNT_CREATION_STAGING_PATH);
-    if account_report.try_exists()? {
-        inputs.push(TrackedPath::new(
-            format!("data/{}", crate::dashboard::ACCOUNT_CREATION_STAGING_PATH),
-            account_report,
-        ));
+    for wiki in dashboard_wikis
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once("svwiki").filter(|wiki| !dashboard_wikis.contains(*wiki)))
+    {
+        let relative = format!("_staging/account-creations/{wiki}.json");
+        let account_report = output_dir.join(&relative);
+        if account_report.try_exists()? {
+            inputs.push(TrackedPath::new(format!("data/{relative}"), account_report));
+        }
     }
     inputs.push(TrackedPath::new(
         "workspace/Cargo.toml",
@@ -1679,6 +1683,12 @@ mod tests {
             "operational manifest changes must not regenerate Rust defaults"
         );
 
+        let additional = output.join("_staging/account-creations/nlwiki.json");
+        fs::write(&additional, r#"{"schema_version":2}"#)?;
+        assert!(!dashboard_defaults_are_reusable(
+            &output, &workspace, &defaults
+        )?);
+        fs::remove_file(additional)?;
         fs::write(
             output.join(crate::dashboard::ACCOUNT_CREATION_STAGING_PATH),
             r#"{"schema_version":1,"changed":true}"#,

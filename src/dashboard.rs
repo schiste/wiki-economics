@@ -16,6 +16,7 @@ const LARGE_METRIC_BATCH_ROWS: usize = 250_000;
 const VARIATION_SCAN_CHUNK_ROWS: usize = 16_384;
 const ALL_WIKIS_SCOPE: &str = "all";
 const INEQUALITY_DEFAULT_START_MONTH: &str = "2001-06";
+#[cfg(test)]
 pub(crate) const ACCOUNT_CREATION_STAGING_PATH: &str = "_staging/account-creations/svwiki.json";
 
 pub const ARTIFACTS: [&str; 12] = [
@@ -101,7 +102,14 @@ pub fn materialize_into(input_dir: &Path, destination_dir: &Path) -> Result<()> 
         "Rust dashboard generator did not produce the complete artifact set"
     );
     publish_json_set(destination_dir, &artifacts)?;
-    publish_account_creation_staging_report(input_dir, destination_dir)?;
+    // Include the historical Swedish standalone report even in older fixtures.
+    for wiki in dashboard_wikis
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once("svwiki").filter(|wiki| !dashboard_wikis.contains(*wiki)))
+    {
+        publish_account_creation_staging_report(input_dir, destination_dir, wiki)?;
+    }
     let retired = destination_dir.join("defaults_overview.json");
     if retired.is_file() {
         fs::remove_file(&retired)?;
@@ -110,8 +118,14 @@ pub fn materialize_into(input_dir: &Path, destination_dir: &Path) -> Result<()> 
     Ok(())
 }
 
-fn publish_account_creation_staging_report(input_dir: &Path, destination_dir: &Path) -> Result<()> {
-    let source = input_dir.join(ACCOUNT_CREATION_STAGING_PATH);
+fn publish_account_creation_staging_report(
+    input_dir: &Path,
+    destination_dir: &Path,
+    wiki: &str,
+) -> Result<()> {
+    crate::snapshot_plan::WikiId::new(wiki)?;
+    let relative = format!("_staging/account-creations/{wiki}.json");
+    let source = input_dir.join(&relative);
     if !source.try_exists()? {
         return Ok(());
     }
@@ -120,9 +134,13 @@ fn publish_account_creation_staging_report(input_dir: &Path, destination_dir: &P
             .with_context(|| format!("missing account-creation staging report {source:?}"))?,
     )
     .with_context(|| format!("invalid account-creation staging report {source:?}"))?;
+    ensure!(
+        value["wiki"] == wiki,
+        "account-creation report does not match {wiki}"
+    );
     validate_account_creation_staging_report(&value)?;
 
-    let destination = destination_dir.join(ACCOUNT_CREATION_STAGING_PATH);
+    let destination = destination_dir.join(relative);
     if source == destination {
         return Ok(());
     }
@@ -130,7 +148,7 @@ fn publish_account_creation_staging_report(input_dir: &Path, destination_dir: &P
         .parent()
         .context("account-creation staging destination has no parent")?;
     fs::create_dir_all(parent)?;
-    let temporary = parent.join(format!(".svwiki.json.{}.tmp", std::process::id()));
+    let temporary = parent.join(format!(".{wiki}.json.{}.tmp", std::process::id()));
     let bytes = serde_json::to_vec(&value)?;
     let mut file = File::create(&temporary)?;
     file.write_all(&bytes)?;
@@ -156,10 +174,7 @@ fn validate_account_creation_staging_report(report: &Value) -> Result<()> {
         report["license_spdx"] == "MIT",
         "account-creation report has no MIT license"
     );
-    ensure!(
-        report["wiki"] == "svwiki",
-        "account-creation report is not for svwiki"
-    );
+    crate::snapshot_plan::WikiId::new(report["wiki"].as_str().context("missing account wiki")?)?;
     let snapshot = report["snapshot"]
         .as_str()
         .context("account-creation report has no snapshot")?;
@@ -2283,6 +2298,26 @@ mod tests {
 
         let report_path = input.path().join(ACCOUNT_CREATION_STAGING_PATH);
         let mut report: Value = serde_json::from_slice(&fs::read(&report_path)?)?;
+        let dutch = report_path.with_file_name("nlwiki.json");
+        fs::write(&dutch, serde_json::to_vec(&report)?)?;
+        assert!(
+            materialize_into(input.path(), destination.path())
+                .unwrap_err()
+                .to_string()
+                .contains("does not match nlwiki")
+        );
+        let mut localized = report.clone();
+        localized["wiki"] = json!("nlwiki");
+        fs::write(&dutch, serde_json::to_vec(&localized)?)?;
+        materialize_into(input.path(), destination.path())?;
+        assert_eq!(
+            fs::read(
+                destination
+                    .path()
+                    .join("_staging/account-creations/nlwiki.json")
+            )?,
+            fs::read(dutch)?
+        );
         report["rows"][0]["accounts_without_edits"] = json!(11);
         fs::write(&report_path, serde_json::to_vec(&report)?)?;
         let rejected = TestDir::new()?;
