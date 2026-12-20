@@ -6,40 +6,37 @@ title: Community
 
 <div class="page-intro">
 
-Wikipedia's **[labor market](https://en.wikipedia.org/wiki/Labour_economics)** is the pool of editors who contribute their time and expertise.
-Like a real economy, the wiki has hiring (new arrivals), attrition (departures), and a workforce
-whose size and composition shift over time. This page tracks active editor identities, their user types,
-[churn](https://en.wikipedia.org/wiki/Churn_rate) dynamics: the vital signs of the community's labor supply. See the [editor cohorts page](/cohorts) for first-edit distributions and retention.
+How many editors contribute, who is joining, and how is the workforce changing? Explore editing activity and newcomers over time, then compare [editor generations](/cohorts).
 
 </div>
 
 ```js
 import {makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, filterActivityTiers, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateActivityByPeriod, aggregateChurn, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
+import {communityActivity} from "./components/community.js"
 import {identityTransition} from "./components/editor-identities.js"
 
 const meta = await FileAttachment("data/meta_labor.json").json()
-const {wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth} = parseDefaultsMeta(meta)
+const {wikis, rangeByWiki, defaultWiki, maxMonth} = parseDefaultsMeta(meta)
 const loadDefaults = makeJsonLoader(FileAttachment("data/defaults_labor.json"))
 const identityTransitions = await FileAttachment("data/editor_identity_transitions.json").json()
 ```
 
 ```js
-const filters = view(createFilterBar({wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth, showActivityTiers: true}))
+const filters = view(createFilterBar({wikis, rangeByWiki, defaultWiki, maxMonth, showActivityTiers: true}))
 ```
 
 ```js
-const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, activityTiers} = filters
+const {wiki, userTypes, granularity, startPeriod, endPeriod, activityTiers} = filters
 ```
 
 ```js
 const loadLaborRows = makeRowsLoader({
-  labor: "labor_monthly",
   tiers: "gdp_activity_tiers",
   churn: "labor_churn",
 })
 
-const useDefaults = isDefaultView(filters, meta)
+const useDefaults = isDefaultView(filters, meta, {defaultNamespaces: null})
 const useTierDefaults = activityTiers.length === activityTierLabels(granularity).length
 const startP = toPeriod(startPeriod, granularity)
 const endP = toPeriod(endPeriod, granularity)
@@ -76,7 +73,10 @@ const editorIdentityTransition = identityTransition(identityTransitions, wiki, g
 
 ```js
 const latestWf = workforce.length > 0 ? workforce[workforce.length - 1] : null
-const latestChurn = churnData.length > 0 ? churnData[churnData.length - 1] : null
+const sourceCutoff = toPeriod(rangeByWiki.get(wiki)?.mx ?? maxMonth ?? endPeriod, granularity)
+const observedActivity = communityActivity(churnData, sourceCutoff)
+const latestChurn = observedActivity.at(-1)
+const latestObservedDeparture = observedActivity.findLast(d => d.last_observed_edit_rate !== null && d.active_editors > 0)
 ```
 
 ```js
@@ -89,33 +89,35 @@ pageExportBar([
 <div class="kpi-row">
   <div class="kpi-card">
     <div class="kpi-value">${fmtNum(latestWf?.unique_editors)}</div>
-    <div class="kpi-label">Active Editor Identities</div>
-    <div class="kpi-sub">${latestWf ? latestWf.period : "—"}</div>
+    <div class="kpi-label">Active editor identities</div>
+    <div class="kpi-sub">${latestWf?.period ?? "—"} · all namespaces ${latestWf?.period === sourceCutoff ? "· through cutoff" : ""}</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${fmtNum(latestWf?.total_edits)}</div>
-    <div class="kpi-label">Total Edits</div>
-    <div class="kpi-sub">${latestWf ? latestWf.period : "—"}</div>
+    <div class="kpi-label">Edits across all namespaces</div>
+    <div class="kpi-sub">${latestWf?.period ?? "—"} · all namespaces ${latestWf?.period === sourceCutoff ? "· through cutoff" : ""}</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${latestChurn ? (latestChurn.arrival_rate * 100).toFixed(1) + "%" : "—"}</div>
-    <div class="kpi-label">Arrival Rate</div>
-    <div class="kpi-sub">${latestChurn ? latestChurn.period : "—"}</div>
+    <div class="kpi-label">First-time editor share</div>
+    <div class="kpi-sub">${latestChurn?.period ?? "—"} · registered editors</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-value">${latestChurn ? (latestChurn.departure_rate * 100).toFixed(1) + "%" : "—"}</div>
-    <div class="kpi-label">Departure Rate</div>
-    <div class="kpi-sub">${latestChurn ? latestChurn.period : "—"}</div>
+    <div class="kpi-value">${latestObservedDeparture ? (latestObservedDeparture.last_observed_edit_rate * 100).toFixed(1) + "%" : "—"}</div>
+    <div class="kpi-label">Last observed edit rate</div>
+    <div class="kpi-sub">${latestObservedDeparture?.period ?? "No earlier observation"} · registered editors</div>
   </div>
 </div>
 
 <div class="chart-section">
 
-## Workforce Over Time
+## How many editors are active?
 
 <div class="note">
 
-**Active editor identities** per period. This is an exact wiki-wide distinct count for the selected month, quarter, or year; it is not a sum of namespace or monthly counts. The namespace filter therefore does not apply to this chart. The edit count bucket selection filters this chart and the user-type breakdown below; churn and cohort charts are not bucket-filtered because their published metrics do not retain activity buckets.
+**Scope:** All namespaces · Selected editor types and edit-count buckets · Snapshot through ${rangeByWiki.get(wiki)?.mx ?? maxMonth ?? "latest available period"}.
+
+The chart counts each active identity once per month, quarter or year.
 
 ${editorIdentityTransition ? html`<strong>Measurement boundary:</strong> temporary accounts were enabled on ${editorIdentityTransition.effective_date}. The dashed line marks the first full affected period; compare identity classes across it with care.` : ""}
 
@@ -150,11 +152,13 @@ An identity is counted once per wiki and selected period even if it edits in mul
 
 <div class="chart-section">
 
-## Workforce by User Type
+## Who contributes?
 
 <div class="note">
 
-Same metric broken down by editor classification. The **temporary accounts** category reflects Wikimedia's migration of logged-out editors from public IP actors to temporary accounts, not by itself a real change in editing behavior.
+**Scope:** All namespaces · All editor types · Selected edit-count buckets.
+
+Temporary accounts reflect a change in how Wikimedia identifies logged-out contributors. Compare trends across this change with care.
 
 </div>
 
@@ -191,7 +195,7 @@ if (useDefaults) {
 withExport(Plot.plot({
   width,
   height: 400,
-  color: {legend: true, domain: ["registered", "temporary", "anonymous", "bot"], range: ["steelblue", "orange", "gold", "tomato"]},
+  color: {legend: true, domain: ["registered", "temporary", "anonymous", "bot"], range: ["#397fbd", "#9674cb", "#87919e", "#d49a37"]},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
   y: {grid: true, label: "Editor identities"},
   marks: [
@@ -216,51 +220,70 @@ Same exact wiki-wide identity count broken down by classification: **registered*
 
 <div class="chart-section">
 
-## Churn Rate
+## How are new and experienced editors contributing?
 
 <div class="note">
 
-Churn measures the **flow** of editors in and out of the community. A healthy wiki maintains a balance between arrivals and departures. When departures consistently exceed arrivals, the workforce is shrinking.
+**Scope:** Registered editors · All edit counts · All namespaces.
+
+Each period separates first-time editors from editors who had contributed before. The last-observed-edit measure uses the final edit visible in the snapshot. Editors may return later, so the latest source period is excluded from that measure and its headline rate.
 
 </div>
 
 ```js
-const churnTick = Math.max(1, Math.floor(churnData.length / 20))
-
-const churnLong = churnData.flatMap(d => [
-  {period: d.period, metric: "Arrival rate", rate: d.arrival_rate, active_editors: d.active_editors, arrivals: d.arrivals, departures: d.departures, arrival_rate: d.arrival_rate, departure_rate: d.departure_rate},
-  {period: d.period, metric: "Departure rate", rate: d.departure_rate, active_editors: d.active_editors, arrivals: d.arrivals, departures: d.departures, arrival_rate: d.arrival_rate, departure_rate: d.departure_rate},
+const churnTick = Math.max(1, Math.floor(observedActivity.length / 20))
+const churnLong = observedActivity.flatMap(d => [
+  {...d, metric: "First-time editors", rate: d.arrival_rate},
+  {...d, metric: "Last observed edit", rate: d.last_observed_edit_rate},
+])
+const activeMix = observedActivity.flatMap(d => [
+  {...d, group: "New editors", count: d.arrivals},
+  {...d, group: "Previously active editors", count: d.previously_active_editors},
 ])
 ```
 
 ```js
 withExport(Plot.plot({
   width,
-  height: 400,
-  color: {legend: true, domain: ["Arrival rate", "Departure rate"], range: ["seagreen", "tomato"]},
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % churnTick === 0},
-  y: {grid: true, label: "Rate", percent: true},
+  height: 330,
+  color: {legend: true, domain: ["New editors", "Previously active editors"], range: ["#258b80", "#2674a6"]},
+  x: {type: "band", label: "Period", tickRotate: -45, tickFilter: (d, i) => i % churnTick === 0},
+  y: {grid: true, label: "Active registered editors"},
+  marks: [
+    Plot.barY(activeMix, {x: "period", y: "count", fill: "group"}),
+    Plot.tip(activeMix, Plot.pointer({x: "period", y: "count", title: d => `${d.period}\n${d.group}: ${fmtNum(d.count)}\nTotal active: ${fmtNum(d.active_editors)}`})),
+  ],
+}), activeMix, "community_participation")
+```
+
+### First-time and last-observed-edit rates
+
+```js
+withExport(Plot.plot({
+  width,
+  height: 320,
+  color: {legend: true, domain: ["First-time editors", "Last observed edit"], range: ["#258b80", "#d3614d"]},
+  x: {type: "band", label: "Period", tickRotate: -45, tickFilter: (d, i) => i % churnTick === 0},
+  y: {grid: true, label: "Share of active registered editors", percent: true},
   marks: [
     Plot.lineY(churnLong, {x: "period", y: "rate", stroke: "metric", strokeWidth: 1.5}),
     Plot.ruleY([0]),
-    Plot.tip(churnLong, Plot.pointerX({x: "period", y: "rate", stroke: "metric",
-      title: d => `${d.period}\nActive: ${fmtNum(d.active_editors)}\nArrivals: ${fmtNum(d.arrivals)} (${(d.arrival_rate * 100).toFixed(1)}%)\nDepartures: ${fmtNum(d.departures)} (${(d.departure_rate * 100).toFixed(1)}%)`
+    Plot.tip(churnLong.filter(d => d.rate !== null), Plot.pointerX({x: "period", y: "rate", stroke: "metric",
+      title: d => `${d.period}\n${d.metric}: ${(d.rate * 100).toFixed(1)}%\nActive: ${fmtNum(d.active_editors)}`
     })),
   ]
-}), churnData, "churn")
+}), churnLong, "community_editor_rates")
 ```
-
-<div class="note"><strong>Caveat:</strong> The last period's departure rate is artificially high, since editors whose last edit is recent aren't necessarily gone. Registered editors only.</div>
 
 <details class="methodology">
 <summary>How is this calculated?</summary>
 
 `Arrival Rate = New Editors (first edit in period) / Active Editors × 100%`
-`Departure Rate = Departing Editors (last edit in period) / Active Editors × 100%`
+`Last Observed Edit Rate = Editors whose final observed edit falls in period / Active Editors × 100%`
 
-**Arrival rate** = editors whose first-ever edit falls in this period / total active editors. **Departure rate** = editors whose last-ever edit falls in this period / total active editors. Registered editors only. Computed separately per granularity in Rust to avoid invalid cross-granularity aggregation.
+**First-time editor share** divides arrivals by active registered editors. **Last observed edit rate** divides editors whose final recorded edit is in the period by the same denominator. The latter is a snapshot-based indicator, and can decline when editors return. Previously active editors are active editors minus first-time editors. It includes editors returning after a gap. Each measure uses counts computed separately for the selected granularity.
 
 </details>
 </div>
 
-<div class="note"><a href="/cohorts">Explore first-edit cohorts and historical retention →</a></div>
+${html`<div class="note"><a href=${"/cohorts?wiki=" + encodeURIComponent(wiki)}>Explore first-edit cohorts and historical retention →</a></div>`}

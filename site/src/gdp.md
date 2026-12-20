@@ -6,7 +6,7 @@ title: Content Production
 
 <div class="page-intro">
 
-In national economics, **[GDP](https://en.wikipedia.org/wiki/Gross_domestic_product)** (Gross Domestic Product) measures the total value of goods and services produced. On Wikipedia, we borrow that metaphor: **output** is the content produced by editors, measured in bytes and edits. *Gross output* counts every byte added; *net output* subtracts deletions and reverts, showing what actually remains in the encyclopedia. Together these metrics reveal how productive the wiki economy is -- and how much of its labor goes to churn rather than lasting growth.
+Explore how much content editors add and remove, how many edits they make, and how activity is distributed across contributor groups. Gross bytes count additions, and net bytes measure additions minus removals.
 
 </div>
 
@@ -74,40 +74,44 @@ if (useDefaults) {
 }
 
 const tickStep = Math.max(1, Math.floor(output.length / 20))
-const typeColor = {legend: true, domain: ["registered", "temporary", "anonymous", "bot"], range: ["steelblue", "orange", "gold", "tomato"]}
+const typeColor = {legend: true, domain: ["registered", "temporary", "anonymous", "bot"], range: ["#397fbd", "#9674cb", "#87919e", "#d49a37"]}
 ```
 
 <!-- ── KPI row ────────────────────────────────────────────────── -->
 
 ```js
 const latest = output.at(-1) ?? {}
-const revertRate = latest.total_edits > 0 ? latest.reverted_edits / latest.total_edits : 0
+const revertRate = latest.total_edits > 0 ? latest.reverted_edits / latest.total_edits : null
+const selectedNamespaces = namespaces.map(nsLabel).join(", ") || "No namespaces selected"
+const latestOutputPeriod = latest.period ?? "No observations"
 ```
 
 ```js
 pageExportBar([{name: "content_production", data: output}])
 ```
 
+<div class="note">Headline figures and the output, revert and productivity charts use ${selectedNamespaces} and the selected editor types and dates. Activity buckets apply to Activity Tiers only. Latest observations may cover part of the selected calendar period.</div>
+
 <div class="kpi-row">
   <div class="kpi-card">
     <div class="kpi-value">${fmtBytes(latest.gross_bytes_added)}</div>
     <div class="kpi-label">Gross Output</div>
-    <div class="kpi-sub">latest period</div>
+    <div class="kpi-sub">${latestOutputPeriod} · selected namespaces</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${fmtBytes(latest.net_bytes)}</div>
     <div class="kpi-label">Net Output</div>
-    <div class="kpi-sub">latest period</div>
+    <div class="kpi-sub">${latestOutputPeriod} · selected namespaces</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${fmtNum(latest.total_edits)}</div>
     <div class="kpi-label">Total Edits</div>
-    <div class="kpi-sub">latest period</div>
+    <div class="kpi-sub">${latestOutputPeriod} · selected namespaces</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-value">${(revertRate * 100).toFixed(1)}%</div>
+    <div class="kpi-value">${revertRate == null ? "—" : (revertRate * 100).toFixed(1) + "%"}</div>
     <div class="kpi-label">Revert Rate</div>
-    <div class="kpi-sub">latest period</div>
+    <div class="kpi-sub">${latestOutputPeriod} · selected namespaces</div>
   </div>
 </div>
 
@@ -117,35 +121,69 @@ pageExportBar([{name: "content_production", data: output}])
 
 ## Gross vs Net Output
 
+How much editing activity produces lasting net growth?
+
 ```js
-withExport(breakdown
-  ? Plot.plot({
-      width,
-      height: 400,
-      color: typeColor,
-      x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-      y: {grid: true, label: "Net bytes"},
-      marks: [
-        Plot.lineY(byType, {x: "period", y: "net_bytes", stroke: "user_type", strokeWidth: 1.5}),
-        Plot.tip(byType, Plot.pointerX({x: "period", y: "net_bytes", stroke: "user_type", title: d => `${d.period}\n${d.user_type}\nNet: ${fmtBytes(d.net_bytes)}`})),
-        Plot.ruleY([0]),
-      ]
-    })
-  : Plot.plot({
-      width,
-      height: 400,
-      x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-      y: {grid: true, label: "Bytes"},
-      marks: [
-        Plot.lineY(output, {x: "period", y: "gross_bytes_added", stroke: "steelblue", strokeWidth: 1, strokeOpacity: 0.5}),
-        Plot.lineY(output, {x: "period", y: "net_bytes", stroke: "seagreen", strokeWidth: 1.5}),
-        Plot.tip(output, Plot.pointerX({x: "period", y: "gross_bytes_added", title: d => `${d.period}\nGross: ${fmtBytes(d.gross_bytes_added)}\nNet: ${fmtBytes(d.net_bytes)}`})),
-        Plot.ruleY([0]),
-      ]
-    }), breakdown ? byType : output, "output")
+const outputMetrics = new Map([
+  ["Gross and net bytes", "both"],
+  ["Gross bytes", "gross_bytes_added"],
+  ["Net bytes", "net_bytes"],
+  ["Edits", "total_edits"],
+  ["Revert rate", "revert_rate"],
+])
+const outputMetricInput = Inputs.select(outputMetrics, {
+  label: "Measure",
+  value: [...outputMetrics.values()].includes(new URLSearchParams(location.search).get("outputMeasure"))
+    ? new URLSearchParams(location.search).get("outputMeasure") : "both",
+})
+outputMetricInput.addEventListener("input", () => {
+  const url = new URL(location.href)
+  if (outputMetricInput.value === "both") url.searchParams.delete("outputMeasure")
+  else url.searchParams.set("outputMeasure", outputMetricInput.value)
+  history.replaceState(history.state, "", url)
+})
+const outputMeasure = view(outputMetricInput)
 ```
 
-<div class="note">Blue (faint) = gross bytes added. Green = net bytes (after deletions). Toggle "Break down by user type" to see per-type output.</div>
+```js
+const metricLabels = {gross_bytes_added: "Gross bytes", net_bytes: "Net bytes", total_edits: "Edits", revert_rate: "Revert rate"}
+const outputKeys = outputMeasure === "both" ? (breakdown ? ["net_bytes"] : ["gross_bytes_added", "net_bytes"]) : [outputMeasure]
+const outputSeries = (breakdown ? byType : output).flatMap(d => outputKeys.map(key => ({
+  ...d,
+  metric: metricLabels[key],
+  value: key === "revert_rate" ? (d.total_edits > 0 ? d.reverted_edits / d.total_edits : null) : d[key]
+})))
+const outputFormat = outputMeasure === "revert_rate" ? v => (v * 100).toFixed(1) + "%"
+  : outputMeasure === "total_edits" ? fmtNum : fmtBytes
+const outputAxis = outputMeasure === "total_edits" ? "Edits"
+  : outputMeasure === "revert_rate" ? "Revert rate" : "Bytes"
+const outputColor = breakdown ? typeColor : {
+  legend: true, domain: outputKeys.map(key => metricLabels[key]),
+  range: outputKeys.map(key => key === "net_bytes" ? "#248b75" : "#397fbd")
+}
+```
+
+```js
+withExport(Plot.plot({
+  width,
+  height: 400,
+  color: outputColor,
+  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  y: {grid: true, label: outputAxis, percent: outputMeasure === "revert_rate"},
+  marks: [
+    Plot.lineY(outputSeries, {x: "period", y: "value", stroke: breakdown ? "user_type" : "metric", strokeWidth: 1.5}),
+    Plot.ruleY([0]),
+    Plot.tip(outputSeries, Plot.pointerX({
+      x: "period", y: "value", stroke: breakdown ? "user_type" : "metric",
+      title: d => `${d.period}
+${d.user_type ? d.user_type + " · " : ""}${d.metric}
+${outputFormat(d.value)}`
+    })),
+  ]
+}), outputSeries, "output")
+```
+
+<div class="note">Gross bytes are additions. Net bytes include removals and can be negative. When the combined gross and net view is broken down by editor type, each line shows net bytes. Select Gross bytes explicitly to compare additions across editor types.</div>
 
 <details class="methodology">
 <summary>Methodology</summary>
@@ -154,7 +192,7 @@ withExport(breakdown
 `Net Output = Σ all byte diffs = Bytes Added − Bytes Deleted`
 `Content Churn = Gross − Net`
 
-**Gross output** is the sum of positive byte diffs only -- content added. **Net output** is the sum of all byte diffs (additions minus deletions). The gap between the two represents *content churn*: edits that were later removed or reverted. A growing gap suggests increasing maintenance overhead; a narrow gap means most new content sticks.
+**Gross output** is the sum of positive byte diffs only -- content added. **Net output** is the sum of all byte diffs (additions minus deletions). The gap represents gross removals during the period. Some removals affect previously existing material. Byte totals alone cannot identify the lifetime or quality of individual contributions.
 
 </details>
 
@@ -165,6 +203,8 @@ withExport(breakdown
 <div class="chart-section">
 
 ## Revert Rate
+
+What fraction of edits are reverted?
 
 ```js
 withExport(breakdown
@@ -196,7 +236,7 @@ withExport(breakdown
 
 `Revert Rate = Reverted Edits / Total Edits × 100%`
 
-Revert rate is the fraction of edits that were **identity-reverted** -- i.e., the same content was restored by a subsequent edit. High revert rates may indicate [edit wars](https://en.wikipedia.org/wiki/Edit_warring) or vandalism-and-cleanup cycles. A sustained high rate for a particular user type can signal systemic issues with content quality from that group.
+Revert rate is the fraction of edits that were **identity-reverted** -- i.e., the same content was restored by a subsequent edit. High revert rates may reflect [edit wars](https://en.wikipedia.org/wiki/Edit_warring), cleanup, or differences in editorial process. Interpret shifts in the context of local policy and editing activity.
 
 </details>
 
@@ -207,6 +247,8 @@ Revert rate is the fraction of edits that were **identity-reverted** -- i.e., th
 <div class="chart-section">
 
 ## Productivity: Net Bytes Per Edit
+
+How much net content does a typical edit add or remove?
 
 ```js
 withExport(breakdown
@@ -288,11 +330,19 @@ const tierTick = Math.max(1, Math.floor(new Set(tiersAgg.map(d => d.period)).siz
 ```
 
 ```js
-const tierMetric = view(Inputs.radio(["editors", "total_edits", "gross_bytes", "net_bytes"], {
+const tierMetrics = ["editors", "total_edits", "gross_bytes", "net_bytes"]
+const requestedMetric = new URLSearchParams(location.search).get("tierMetric")
+const tierControl = Inputs.radio(tierMetrics, {
   label: "Metric",
-  value: "editors",
+  value: tierMetrics.includes(requestedMetric) ? requestedMetric : "editors",
   format: d => ({editors: "Editors", total_edits: "Edits", gross_bytes: "Gross bytes", net_bytes: "Net bytes"}[d])
-}))
+})
+tierControl.addEventListener("input", () => {
+  const url = new URL(location.href)
+  url.searchParams.set("tierMetric", tierControl.value)
+  history.replaceState(history.state, "", url)
+})
+const tierMetric = view(tierControl)
 ```
 
 ```js
@@ -305,7 +355,7 @@ withExport(Plot.plot({
   height: 400,
   color: {legend: true, domain: tierOrder, range: tierColors},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tierTick === 0},
-  y: {grid: true, label: tierMetric},
+  y: {grid: true, label: ({editors: "Editors", total_edits: "Edits", gross_bytes: "Gross bytes", net_bytes: "Net bytes"})[tierMetric]},
   marks: [
     Plot.barY(tiersAgg, Plot.stackY({x: "period", y: tierMetric, fill: "activity_tier", order: d => tierOrder.indexOf(d.activity_tier)})),
     Plot.tip(tiersAgg, Plot.pointerX(Plot.stackY({x: "period", y: tierMetric, fill: "activity_tier", order: d => tierOrder.indexOf(d.activity_tier), title: d => `${d.period}\n${d.activity_tier}\n${tierFmt(d[tierMetric])}`}))),
@@ -317,15 +367,15 @@ withExport(Plot.plot({
 ### Tier Share Over Time
 
 ```js
-const tierShareData = d3.rollups(tiersAgg, v => {
+const tierShareData = tierMetric === "net_bytes" ? [] : d3.rollups(tiersAgg, v => {
     const total = d3.sum(v, d => d[tierMetric]);
-    return v.map(d => ({...d, share: total > 0 ? d[tierMetric] / total : 0}));
+    return total > 0 ? v.map(d => ({...d, share: d[tierMetric] / total})) : [];
   }, d => d.period)
   .flatMap(([, rows]) => rows)
 ```
 
 ```js
-withExport(Plot.plot({
+tierMetric === "net_bytes" ? html`<p class="note">Net byte totals may be negative or cancel one another, so a percentage share would be misleading. The absolute chart above shows signed contributions.</p>` : withExport(Plot.plot({
   width,
   height: 300,
   color: {legend: true, domain: tierOrder, range: tierColors},
@@ -338,7 +388,7 @@ withExport(Plot.plot({
 }), tierShareData, "tier_share")
 ```
 
-<div class="note">Stacked area shows what fraction of the selected metric comes from each activity tier. Use the metric radio to switch between editors, edits, and bytes.</div>
+<div class="note">For nonnegative measures, the stacked area shows the share of the selected activity buckets. The denominator is the sum of those selected buckets. Use the metric control to switch between editors, edits, and bytes.</div>
 
 <details class="methodology">
 <summary>Methodology</summary>
@@ -356,6 +406,8 @@ The five boundaries scale with the selected period's fixed calendar length. Mont
 <div class="chart-section">
 
 ## User Type Share of Economy
+
+Which types of editors contribute the most edits across all namespaces?
 
 ```js
 startLoading(useDefaults)
@@ -420,6 +472,8 @@ This stacked area shows what fraction of total edits comes from each user type o
 <div class="chart-section">
 
 ## Sectoral Output (by Namespace)
+
+Where does editing activity happen?
 
 ```js
 startLoading(useDefaults)

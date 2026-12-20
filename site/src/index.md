@@ -1,11 +1,12 @@
 ---
-title: Portfolio
+title: Wikipedia overview
 toc: false
 ---
 
 ```js
+import {withExport} from "./components/exports.js"
 import {html} from "npm:htl@1.0.0"
-import {fmtBytes, fmtNum} from "./components/filters.js"
+import {fmtBytes, fmtNum, createWikiPicker} from "./components/filters.js"
 
 const portfolio = await FileAttachment("portfolio.json").json()
 const ranking = await FileAttachment("top-wikipedias.json").json()
@@ -29,7 +30,13 @@ const publishedTop50Count = top50Wikis.filter(({wiki}) => publishedWikiIds.has(w
 const productiveShare = latestOutput.total_edits > 0
   ? latestOutput.productive_edits / latestOutput.total_edits * 100
   : null
-const netCommunityChange = (latestChurn.arrivals ?? 0) - (latestChurn.departures ?? 0)
+const picker = createWikiPicker(wikis.map(d => d.wiki), wikis[0]?.wiki, false)
+const openEdition = html`<a class="portfolio-action primary">Explore community →</a>`
+function updateDestination() {
+  openEdition.href = "/labor?wiki=" + encodeURIComponent(picker.value)
+}
+picker.addEventListener("input", updateDestination)
+updateDestination()
 
 function pct(value, digits = 1) {
   return Number.isFinite(value) ? `${value.toFixed(digits)}%` : "—"
@@ -49,17 +56,20 @@ function displayTitle(title) {
   <div class="portfolio-eyebrow">Wikipedia activity portfolio · ${wikis.length} language editions · ${coverageStart}—${portfolio.maxMonth ?? "present"}</div>
   <div class="portfolio-hero-grid">
     <div>
-      <p class="portfolio-deck">A combined view of production, participation, concentration, and review across every Wikipedia edition currently managed by this project.</p>
+      <h1>Who builds Wikipedia?</h1>
+      <p class="portfolio-deck">Explore who edits, what lasts and how communities change. Pick an edition or compare several.</p>
       ${portfolio.earlierEditions.length ? html`<p><strong>Partial coverage.</strong> Later totals exclude editions after their last available month. ${portfolio.earlierEditions.map(({wiki, through}) => (wikiNames[wiki] ?? wiki) + " through " + through).join(", ")}.</p>` : ""}
       <div class="portfolio-actions">
-        <a class="portfolio-action primary" href="#choose-wiki">Choose a Wikipedia</a>
-        <a class="portfolio-action" href="#dimensions">Explore a dimension</a>
+        ${picker}
+        ${openEdition}
+        <a class="portfolio-action" href="/compare">Compare editions</a>
+        <a class="portfolio-action" href="#dimensions">Browse questions</a>
       </div>
     </div>
     <div class="portfolio-scope" aria-label="Managed Wikipedia editions">
       <span class="portfolio-scope-label">In this release</span>
       <div class="portfolio-code-rail">
-        ${wikis.map(({wiki}) => html`<span title=${wikiNames[wiki] ?? wiki}>${wiki.replace(/wiki$/, "")}</span>`)}
+        ${wikis.map(({wiki}) => html`<a title=${wikiNames[wiki] ?? wiki} href=${"/labor?wiki="+wiki}>${wiki.replace(/wiki$/, "")}</a>`)}
       </div>
       <p>This is a portfolio of separate communities. Editor counts are <strong>editor–wiki observations</strong>, not deduplicated people across languages.</p>
     </div>
@@ -70,8 +80,8 @@ function displayTitle(title) {
   <div class="portfolio-section-heading">
     <span>01</span>
     <div>
-      <h2 id="portfolio-pulse">The portfolio pulse</h2>
-      <p>Exact additive measures from the latest available combined periods.</p>
+      <h2 id="portfolio-pulse">Activity at a glance</h2>
+      <p>Totals across published editions. The latest year includes only the months available so far.</p>
     </div>
   </div>
 
@@ -87,7 +97,7 @@ function displayTitle(title) {
     <div class="portfolio-ledger-name"><span class="portfolio-dot community"></span>Community</div>
     <div class="portfolio-ledger-stat"><strong>${fmtNum(latestChurn.active_editors ?? latestWorkforce.unique_editors)}</strong><span>active editor–wiki observations</span></div>
     <div class="portfolio-ledger-stat"><strong>${fmtNum(latestChurn.arrivals)}</strong><span>arrivals in ${latestChurn.period ?? "latest month"}</span></div>
-    <div class="portfolio-ledger-stat"><strong>${netCommunityChange >= 0 ? "+" : ""}${fmtNum(netCommunityChange)}</strong><span>net community movement</span></div>
+    <div class="portfolio-ledger-stat"><strong>${latestChurn.period ?? "—"}</strong><span>community reporting month</span></div>
     <a href="/labor">Open community →</a>
   </div>
 
@@ -112,19 +122,20 @@ function displayTitle(title) {
 ```js
 import * as Plot from "npm:@observablehq/plot"
 
-Plot.plot({
+display(withExport(Plot.plot({
   width,
   height: 330,
   marginLeft: 64,
-  x: {label: null, tickFormat: d => String(d)},
+  x: {label: null, type: "point", tickRotate: -45, tickFormat: d => String(d)},
   y: {grid: true, label: "Edits", tickFormat: fmtNum},
   marks: [
     Plot.areaY(portfolio.output ?? [], {x: "period", y: "total_edits", fill: "var(--wk-blue)", fillOpacity: 0.13}),
     Plot.lineY(portfolio.output ?? [], {x: "period", y: "total_edits", stroke: "var(--wk-blue)", strokeWidth: 2.2}),
     Plot.dot((portfolio.output ?? []).slice(-1), {x: "period", y: "total_edits", fill: "var(--wk-coral)", r: 4}),
+    Plot.tip(portfolio.output ?? [], Plot.pointerX({x: "period", y: "total_edits", title: d => d.period + " · " + d.total_edits.toLocaleString() + " edits"})),
     Plot.ruleY([0]),
   ],
-})
+}), portfolio.output, "annual_edits"))
 ```
 </section>
 
@@ -149,8 +160,8 @@ Plot.plot({
     <div class="portfolio-section-heading compact">
       <span>04</span>
       <div>
-        <h2>Largest recent movements</h2>
-        <p>Top article-week edit gains across the portfolio.</p>
+        <h2>Largest weekly surges</h2>
+        <p>Biggest increases over the previous week across the full published history.</p>
       </div>
     </div>
     <ol>
@@ -168,18 +179,20 @@ Plot.plot({
   <div class="portfolio-section-heading">
     <span>05</span>
     <div>
-      <h2>Choose a dimension</h2>
-      <p>Each detailed dashboard asks you to select one Wikipedia edition.</p>
+      <h2>What would you like to learn?</h2>
+      <p>Start with a question or follow the guided examples in the <a href="/learn">reading guide</a>.</p>
     </div>
   </div>
   <div class="portfolio-dimensions">
-    <a href="/gdp"><span>01</span><strong>Content production</strong><small>Gross and net output, edit mix, activity tiers</small></a>
-    <a href="/labor"><span>02</span><strong>Community</strong><small>Workforce, arrivals, and departures</small></a>
-    <a href="/cohorts"><span>03</span><strong>Editor cohorts</strong><small>First-edit distribution, activity buckets, and retention</small></a>
-    <a href="/inequality"><span>04</span><strong>Edit distribution</strong><small>Gini, Theil, Palma, and contributor fragility</small></a>
-    <a href="/patrol"><span>05</span><strong>Patrol</strong><small>Review volume, coverage, latency, and concentration</small></a>
-    <a href="/business"><span>06</span><strong>Business health</strong><small>Survival, equilibrium, funnels, and output per editor</small></a>
-    <a href="/edit-variation"><span>07</span><strong>Edit variation</strong><small>Largest week-over-week article movements</small></a>
+    <a href="/gdp"><span>01</span><strong>Content production</strong><small>How much content survives deletions?</small></a>
+    <a href="/labor"><span>02</span><strong>Community</strong><small>Is the editing community growing?</small></a>
+    <a href="/cohorts"><span>03</span><strong>Editor cohorts</strong><small>How many newcomers stay?</small></a>
+    <a href="/inequality"><span>04</span><strong>Edit distribution</strong><small>Who makes half the edits?</small></a>
+    <a href="/patrol"><span>05</span><strong>Patrol</strong><small>How quickly are edits reviewed?</small></a>
+    <a href="/business"><span>06</span><strong>Community health</strong><small>How many edits are reverted?</small></a>
+    <a href="/edit-variation"><span>07</span><strong>Edit variation</strong><small>Which articles saw the biggest spikes?</small></a>
+    <a href="/account-creations"><span>08</span><strong>Account creation</strong><small>How many Swedish accounts ever edit?</small></a>
+    <a href="/compare"><span>09</span><strong>Compare editions</strong><small>How do communities differ?</small></a>
   </div>
 </section>
 

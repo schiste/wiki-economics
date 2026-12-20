@@ -5,7 +5,7 @@ title: Edit Distribution
 # Edit Distribution
 
 <p class="page-intro">
-How evenly are edits distributed among Wikipedia editors? This page tracks four complementary inequality metrics (<a href="https://en.wikipedia.org/wiki/Gini_coefficient">Gini</a>, <a href="https://en.wikipedia.org/wiki/Theil_index">Theil</a>, <a href="https://en.wikipedia.org/wiki/Palma_ratio">Palma</a>, and Fragility) to reveal whether a wiki's output is broadly shared or concentrated in the hands of a few prolific contributors. Together they paint a picture of editorial power concentration and community resilience.
+How many editors account for most editing activity? Explore concentration across time with simple counts and complementary statistical measures.
 </p>
 
 ```js
@@ -62,7 +62,14 @@ pageExportBar([{name: "edit_distribution", data: ineqData}])
 
 <!-- ── KPI row ───────────────────────────────────────────── -->
 
+<div class="note">Population: selected edition and editor types, across all namespaces. Partial periods may have fewer editors and edits. Theil supports combined editor types. Gini, Palma and the top-editor count require a single population with ranked observations.</div>
+
 <div class="kpi-row">
+<div class="kpi-card">
+  <div class="kpi-value">${Number.isFinite(latest?.min_editors_50pct) ? fmtNum(latest.min_editors_50pct) : "—"}</div>
+  <div class="kpi-label">Editors making half of edits</div>
+  <div class="kpi-sub">${latest && latest.total_editors > 0 && Number.isFinite(latest.min_editors_50pct) ? (latest.min_editors_50pct / latest.total_editors * 100).toFixed(1) + "% of active editors · " + latest.period : "Unavailable for combined populations"}</div>
+</div>
 <div class="kpi-card">
   <div class="kpi-value">${metricValue(latest?.gini, 3)}</div>
   <div class="kpi-label">Current Gini</div>
@@ -76,13 +83,47 @@ pageExportBar([{name: "edit_distribution", data: ineqData}])
 <div class="kpi-card">
   <div class="kpi-value">${metricValue(latest?.palma, 2)}</div>
   <div class="kpi-label">Current Palma</div>
-  <div class="kpi-sub">${Number.isFinite(latest?.palma) ? (latest.palma > 1 ? "top 10% dominate" : "relatively equal") : "not derivable from grouped data"}</div>
+  <div class="kpi-sub">${Number.isFinite(latest?.palma) ? (latest.palma > 1 ? "top 10% make more edits than bottom 40%" : "top 10% make as many or fewer edits than bottom 40%") : "Unavailable for combined populations"}</div>
 </div>
-<div class="kpi-card">
-  <div class="kpi-value">${latest && latest.total_editors > 0 && Number.isFinite(latest.min_editors_50pct) ? (latest.min_editors_50pct / latest.total_editors * 100).toFixed(1) + "%" : "—"}</div>
-  <div class="kpi-label">Fragility</div>
-  <div class="kpi-sub">${Number.isFinite(latest?.min_editors_50pct) ? fmtNum(latest.min_editors_50pct) + " editors for 50% of output" : "not derivable from grouped data"}</div>
+
 </div>
+
+<!-- ── Fragility ──────────────────────────────────────────── -->
+
+<div class="chart-section">
+
+## How many editors make half the edits?
+
+<div class="note">This fragility measure counts the smallest group of editors responsible for at least half the edits in a period. A low share means editing is highly concentrated. The ratio helps compare communities of different sizes. It describes past activity and does not predict future editing.</div>
+
+```js
+const fragility = ineqData
+  .filter(d => Number.isFinite(d.total_editors) && Number.isFinite(d.min_editors_50pct) && d.total_editors > 0)
+  .map(d => ({...d, fragility_pct: d.min_editors_50pct / d.total_editors * 100}))
+```
+
+```js
+fragility.length ? withExport(Plot.plot({
+  width,
+  height: 400,
+  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  y: {grid: true, label: "% of editors needed for 50% of output"},
+  marks: [
+    Plot.areaY(fragility, {x: "period", y: "fragility_pct", fill: "steelblue", fillOpacity: 0.2}),
+    Plot.lineY(fragility, {x: "period", y: "fragility_pct", stroke: "steelblue", strokeWidth: 1.5}),
+    Plot.tip(fragility, Plot.pointerX({x: "period", y: "fragility_pct", title: d => `${d.period}\nFragility: ${d.fragility_pct.toFixed(1)}% of editors\n(${fmtNum(d.min_editors_50pct)} of ${fmtNum(d.total_editors)} editors)`}))
+  ]
+}), fragility, "fragility") : html`<p role="status">No ranked distribution is available for this selection. Select a single editor type to view concentration.</p>`
+```
+
+<details class="methodology"><summary>How is this calculated?</summary>
+
+`Fragility = min k where top-k editors' edits ≥ 50% × Total Edits`
+`Fragility Ratio = Fragility / Total Editors × 100%`
+
+Editors are ranked by their edit count in descending order. Starting from the most prolific editor, edits are accumulated until the running total exceeds 50% of the period's total edits. The count of editors needed to reach that threshold is the fragility index. The **ratio** divides this count by total active editors, making it comparable across periods with different community sizes. Smaller values indicate that a smaller group has historically supplied half of the edits in the period.
+
+</details>
 </div>
 
 <!-- ── Gini ───────────────────────────────────────────────── -->
@@ -91,10 +132,12 @@ pageExportBar([{name: "edit_distribution", data: ineqData}])
 
 ## Gini Coefficient Over Time
 
-<div class="note">The <a href="https://en.wikipedia.org/wiki/Gini_coefficient">Gini coefficient</a> ranges from 0 (every editor contributes equally) to 1 (a single editor does everything). The dashed line at 0.5 marks the midpoint. Most active wikis sit well above 0.5, reflecting a heavy-tailed edit distribution.</div>
+How evenly are edits spread across individual editors?
+
+<div class="note">The <a href="https://en.wikipedia.org/wiki/Gini_coefficient">Gini coefficient</a> ranges from 0 (every editor contributes equally) to 1 (a single editor does everything). The dashed line at 0.5 marks the scale midpoint. Values closer to 1 indicate greater concentration.</div>
 
 ```js
-withExport(Plot.plot({
+ineqData.some(d => Number.isFinite(d.gini)) ? withExport(Plot.plot({
   width,
   height: 400,
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
@@ -105,7 +148,7 @@ withExport(Plot.plot({
     Plot.ruleY([0.5], {stroke: "grey", strokeDasharray: "4"}),
     Plot.tip(ineqData, Plot.pointerX({x: "period", y: "gini", title: d => `${d.period}\nGini: ${metricValue(d.gini, 3)}\nEditors: ${fmtNum(d.total_editors)}\nEdits: ${fmtNum(d.total_edits)}`}))
   ]
-}), ineqData, "gini")
+}), ineqData, "gini") : html`<p role="status">This ranked measure is unavailable for the selected population. Select a single editor type.</p>`
 ```
 
 <details class="methodology"><summary>How is this calculated?</summary>
@@ -135,7 +178,7 @@ withExport(Plot.plot({
   marks: [
     Plot.areaY(ineqData, {x: "period", y: "theil", fill: "var(--theme-foreground-focus)", fillOpacity: 0.15}),
     Plot.lineY(ineqData, {x: "period", y: "theil", stroke: "var(--theme-foreground-focus)", strokeWidth: 1.5}),
-    Plot.tip(ineqData, Plot.pointerX({x: "period", y: "theil", title: d => `${d.period}\nTheil: ${metricValue(d.theil, 3)}\n${d.theil > 2 ? "Very high concentration" : d.theil > 1 ? "High concentration" : d.theil > 0.5 ? "Moderate concentration" : "Low concentration"}`}))
+    Plot.tip(ineqData, Plot.pointerX({x: "period", y: "theil", title: d => `${d.period}\nTheil: ${metricValue(d.theil, 3)}\nEditors: ${fmtNum(d.total_editors)}`}))
   ]
 }), ineqData, "theil")
 ```
@@ -158,7 +201,7 @@ The Theil T index is an entropy-based inequality measure computed directly from 
 <div class="note">The <a href="https://en.wikipedia.org/wiki/Palma_ratio">Palma ratio</a> divides the edit share of the <strong>top 10%</strong> of editors by the share of the <strong>bottom 40%</strong>. A ratio above 1 (dashed line) means the most active decile contributes more than the bottom four deciles combined. This metric focuses attention on the tails of the distribution rather than the middle.</div>
 
 ```js
-withExport(Plot.plot({
+ineqData.some(d => Number.isFinite(d.palma)) ? withExport(Plot.plot({
   width,
   height: 400,
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
@@ -169,7 +212,7 @@ withExport(Plot.plot({
     Plot.ruleY([1], {stroke: "grey", strokeDasharray: "4"}),
     Plot.tip(ineqData, Plot.pointerX({x: "period", y: "palma", title: d => `${d.period}\nPalma: ${metricValue(d.palma, 2)}${Number.isFinite(d.palma) ? `\n${d.palma > 1 ? "Top 10% contribute more than bottom 40%" : "Bottom 40% contribute more than top 10%"}` : ""}`}))
   ]
-}), ineqData, "palma")
+}), ineqData, "palma") : html`<p role="status">This ranked measure is unavailable for the selected population. Select a single editor type.</p>`
 ```
 
 <details class="methodology"><summary>How is this calculated?</summary>
@@ -177,44 +220,6 @@ withExport(Plot.plot({
 `Palma = Edits by top 10% of editors / Edits by bottom 40% of editors`
 
 The Palma ratio is the share of total edits made by the top 10% of editors divided by the share made by the bottom 40%. A Palma ratio greater than 1 means the top decile of editors produces more output than the bottom four deciles combined. This metric was originally proposed in [income inequality](https://en.wikipedia.org/wiki/Economic_inequality) research because the "middle" (deciles 5-9) tends to be stable, so the real action is in the tails.
-
-</details>
-</div>
-
-<!-- ── Fragility ──────────────────────────────────────────── -->
-
-<div class="chart-section">
-
-## Fragility: Editors Needed for 50% of Output
-
-<div class="note">This is the <strong><a href="https://en.wikipedia.org/wiki/Bus_factor">bus factor</a></strong> of the wiki: the minimum number of editors whose combined edits account for at least 50% of all output. The ratio version (% of total editors) lets you compare fragility across periods with different editor populations. A lower number means the community is more fragile: if those few editors leave, half the output disappears.</div>
-
-```js
-const fragility = ineqData
-  .filter(d => Number.isFinite(d.total_editors) && Number.isFinite(d.min_editors_50pct) && d.total_editors > 0)
-  .map(d => ({...d, fragility_pct: d.min_editors_50pct / d.total_editors * 100}))
-```
-
-```js
-withExport(Plot.plot({
-  width,
-  height: 400,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-  y: {grid: true, label: "% of editors needed for 50% of output"},
-  marks: [
-    Plot.areaY(fragility, {x: "period", y: "fragility_pct", fill: "steelblue", fillOpacity: 0.2}),
-    Plot.lineY(fragility, {x: "period", y: "fragility_pct", stroke: "steelblue", strokeWidth: 1.5}),
-    Plot.tip(fragility, Plot.pointerX({x: "period", y: "fragility_pct", title: d => `${d.period}\nFragility: ${d.fragility_pct.toFixed(1)}% of editors\n(${fmtNum(d.min_editors_50pct)} of ${fmtNum(d.total_editors)} editors)`}))
-  ]
-}), fragility, "fragility")
-```
-
-<details class="methodology"><summary>How is this calculated?</summary>
-
-`Fragility = min k where top-k editors' edits ≥ 50% × Total Edits`
-`Fragility Ratio = Fragility / Total Editors × 100%`
-
-Editors are ranked by their edit count in descending order. Starting from the most prolific editor, edits are accumulated until the running total exceeds 50% of the period's total edits. The count of editors needed to reach that threshold is the fragility index. The **ratio** divides this count by total active editors, making it comparable across periods with different community sizes. A lower value signals higher risk: if just a handful of editors disengage, the wiki loses half its productive capacity.
 
 </details>
 </div>

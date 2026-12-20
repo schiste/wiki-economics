@@ -6,7 +6,7 @@ title: Editor Cohorts
 
 <div class="page-intro">
 
-See how Wikipedia's editor population is distributed by the year editors made their first edit. Where available, the activity filter uses each edition's latest published calendar year (year to date when that year is still in progress). With every bucket selected, the distribution includes all registered editors.
+Which generations of Wikipedia editors are active today, and how long do contributors stay? Explore first-edit groups (cohorts) and compare them at the same age.
 
 </div>
 
@@ -14,7 +14,7 @@ See how Wikipedia's editor population is distributed by the year editors made th
 
 ```js
 import {fmtNum, parseDefaultsMeta} from "./components/filters.js"
-import {COHORT_ACTIVITY_TIERS, allEditorCohortDistribution, summarizeCohortActivity, editionCohorts, retentionGrid} from "./components/cohorts.js"
+import {COHORT_ACTIVITY_TIERS, allEditorCohortDistribution, summarizeCohortActivity, editionCohorts, retentionGrid, cohortRetentionComparison, representativeCohortYears, RETENTION_BENCHMARK_YEARS} from "./components/cohorts.js"
 import {createCohortFilterBar} from "./components/cohort-filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
@@ -22,7 +22,7 @@ const [meta, editions] = await Promise.all([
   FileAttachment("data/meta_labor.json").json(),
   FileAttachment("cohort-data.json").json(),
 ])
-const {wikis, defaultWiki, maxMonth} = parseDefaultsMeta(meta)
+const {wikis, defaultWiki, maxMonth, rangeByWiki} = parseDefaultsMeta(meta)
 const controls = createCohortFilterBar({wikis, defaultWiki})
 display(controls.container)
 ```
@@ -76,7 +76,7 @@ const cohortSummaryMarkup = visibleCohorts.length > 0
   </div>
 </div>`
   : emptySelection ? html`<p role="status">Choose at least one edit bucket or select all to show every registered editor.</p>`
-  : activityAvailable ? html`<p>No editors match the selected buckets for ${wiki}.</p>` : null
+  : activityAvailable ? html`<p>No editors match the selected buckets for ${wiki}.</p>` : ""
 ```
 
 ```js
@@ -88,10 +88,10 @@ visibleCohorts.length > 0 ? pageExportBar([
     selected_editors: row.editors,
     dropped_editors: row.dropped_editors,
   }))},
-]) : null
+]) : ""
 ```
 
-${!activityAvailable && !emptySelection ? html`<div class="note activity-pending" role="status">${!hasHistoricalPopulation ? "No cohort data is available for this edition." : allSelected ? "Showing all registered editors. Annual edit counts are pending for " + wiki + "." : "Annual edit counts for " + wiki + " are pending. Select all to see the full population."}</div>` : null}
+${!activityAvailable && !emptySelection ? html`<div class="note activity-pending" role="status">${!hasHistoricalPopulation ? "No cohort data is available for this edition." : allSelected ? "Showing all registered editors. Annual edit counts are pending for " + wiki + "." : "Annual edit counts for " + wiki + " are pending. Select all to see the full population."}</div>` : ""}
 
 ${cohortSummaryMarkup}
 
@@ -99,12 +99,12 @@ ${cohortSummaryMarkup}
 
 <div class="chart-section">
 
-## Current-Year Cohort Distribution
+## Which editor generations are active today?
 
 ```js
 activityAvailable
-  ? html`<div class="note">Activity buckets count edits in ${activityYear} for ${wiki}. The year may be partial while new monthly data is being published. “0 edits” includes registered editors who did not edit in that year. With every bucket selected, the chart includes the full registered editor population. Selecting a subset drops everyone in other buckets, including “0 edits”.</div>`
-  : null
+  ? html`<div class="note">Registered editors · All namespaces · ${activityYear} activity through ${rangeByWiki.get(wiki)?.mx ?? maxMonth ?? "latest snapshot"}. Each bar shows when selected editors made their first edit. Select all to include every observed registered editor. The 0 edits bucket includes editors absent in the latest observed calendar year.</div>`
+  : ""
 ```
 
 ```js
@@ -122,7 +122,7 @@ visibleCohorts.length > 0 ? withExport(Plot.plot({
       title: d => `${d.cohort_year}\nEditors: ${fmtNum(d.editors)}\nShare: ${(d.share * 100).toFixed(1)}%\nDropped: ${fmtNum(d.dropped_editors)}`,
     })),
   ],
-}), visibleCohorts, activityAvailable ? "current_year_cohort_distribution" : "cohort_population_distribution") : null
+}), visibleCohorts, activityAvailable ? "current_year_cohort_distribution" : "cohort_population_distribution") : ""
 ```
 
 ```js
@@ -135,7 +135,7 @@ distributionEditors > 0 ? Inputs.table(visibleCohorts.map(row => ({
 })), {
   header: {cohort: "First-edit year", editors: "Selected editors", share: "Share of selected", dropped: "Dropped", all: "All editors"},
   sort: "cohort",
-}) : null
+}) : ""
 ```
 
 <details class="methodology">
@@ -173,7 +173,7 @@ const byAge = retentionMode === "age"
 const explanation = byAge
   ? "Year 1 is the calendar year after the first edit. For example, Year 2 compares the 2020 cohort in 2022 with the 2021 cohort in 2023."
   : "Each column shows the same calendar year across cohorts."
-display(html`<div class="note">${explanation} Each row starts with the original cohort size (n). Percentages count editors whose last edit was in the indicated year or later. Gray cells with * show partial data. Blank cells have no observation. Edit buckets above do not affect this chart.</div>`)
+display(html`<div class="note">${explanation} Each row starts with the original cohort size (n). Percentages count editors whose last edit was in the indicated year or later. Gray cells with * mark the final observed year. Blank cells have no observation. Edit buckets above do not affect this chart.</div>`)
 ```
 
 ```js
@@ -259,6 +259,78 @@ cells.length ? withExport(Plot.plot({
 Each editor is assigned to the cohort of their first edit year. “Survived to year Y” means their last edit was in year Y or later. This historical retention view uses the full registered-editor population; the current-year activity filter above does not alter it.
 
 </details>
+</div>
+
+<div class="chart-section">
+
+## Compare editor retention curves
+
+<div class="note">Registered editors · All edit counts · All namespaces. Choose first-edit cohorts to compare their survival at the same age. Year 0 is the first-edit year. The dotted final points show the latest observed year and may change with new data.</div>
+
+```js
+const comparisonYears = cohortSizes.map(d => d.cohort_year)
+const requestedCohorts = new URLSearchParams(location.search).get("cohortYears")
+const eligibleComparisonYears = [...new Set(heatmap.filter(d => d.years_since > 0 && !d.is_partial).map(d => d.cohort_year))]
+const initialCohorts = requestedCohorts === null
+  ? representativeCohortYears(eligibleComparisonYears.length ? eligibleComparisonYears : comparisonYears)
+  : requestedCohorts.split(",").filter(year => comparisonYears.includes(year))
+const comparisonInput = Inputs.checkbox(comparisonYears, {
+  label: "First-edit years",
+  value: initialCohorts,
+})
+comparisonInput.addEventListener("input", () => {
+  const url = new URL(location.href)
+  url.searchParams.set("cohortYears", comparisonInput.value.join(","))
+  history.replaceState(history.state, "", url)
+})
+const selectedCohorts = view(comparisonInput)
+```
+
+```js
+const comparison = cohortRetentionComparison(heatmap, selectedCohorts)
+const completedCurves = comparison.curves.filter(d => !d.is_partial)
+const finalCurvePoints = comparison.curves.filter(d => d.is_partial)
+const maxAge = d3.max(comparison.curves, d => d.years_since) ?? 0
+const ageTicks = d3.range(0, maxAge + 1, Math.max(1, Math.ceil(maxAge / 8)))
+```
+
+```js
+comparison.curves.length ? withExport(Plot.plot({
+  width,
+  height: 360,
+  marginLeft: 52,
+  color: {legend: true, label: "First-edit year", scheme: "tableau10"},
+  x: {type: "linear", label: "Years since first edit", ticks: ageTicks, tickFormat: d => "Year " + d},
+  y: {grid: true, tickFormat: d => (100 * d).toFixed(0) + "%", label: "Survival rate", domain: [0, 1]},
+  marks: [
+    Plot.lineY(completedCurves, {x: "years_since", y: "retention", stroke: "cohort_year", strokeWidth: 2}),
+    Plot.dot(completedCurves, {x: "years_since", y: "retention", stroke: "cohort_year", r: 2}),
+    Plot.dot(finalCurvePoints, {x: "years_since", y: "retention", stroke: "cohort_year", fill: "var(--theme-background)", r: 4, strokeDasharray: "2,2"}),
+    Plot.tip(comparison.curves, Plot.pointer({x: "years_since", y: "retention", title: d =>
+      `First edit: ${d.cohort_year}\nYear ${d.years_since} (${d.year})\nSurvival: ${(d.retention * 100).toFixed(1)}%${d.is_partial ? " (latest observed year)" : ""}\n${fmtNum(d.survived_editors)} of ${fmtNum(d.initial_editors)} editors`
+    })),
+  ],
+}), comparison.curves, "cohort_retention_comparison") : html`<p role="status">Choose at least one first-edit year to compare.</p>`
+```
+
+### Retention benchmarks
+
+<div class="note">The same first, third, fifth and tenth follow-up years for each selected cohort. A dash means the year has yet to be observed. An asterisk marks the final observed year.</div>
+
+```js
+comparison.benchmarks.length ? Inputs.table(comparison.benchmarks.map(d => ({
+  cohort_year: d.cohort_year,
+  initial_editors: d.initial_editors,
+  ...Object.fromEntries(RETENTION_BENCHMARK_YEARS.map(age => {
+    const row = d.years[age]
+    return ["year_" + age, row ? (row.retention * 100).toFixed(1) + "%" + (row.is_partial ? "*" : "") : "—"]
+  })),
+})), {
+  header: {cohort_year: "First edit", initial_editors: "Initial size", year_1: "Year 1", year_3: "Year 3", year_5: "Year 5", year_10: "Year 10"},
+  sort: "cohort_year",
+}) : ""
+```
+
 </div>
 
 <div class="chart-section">

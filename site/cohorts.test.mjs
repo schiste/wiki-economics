@@ -101,6 +101,7 @@ test("the loading reservation covers filters and totals but excludes the chart",
 
 test("selection remains interactive before publication and cannot substitute unfiltered totals", async () => {
   const controls = await readFile(new URL("./src/components/cohort-filters.js", import.meta.url), "utf8");
+  assert.doesNotMatch(cohortPage, /: null\n```/);
   assert.doesNotMatch(controls, /\.disabled\s*=|\bdisabled\b/);
   assert.match(cohortPage, /allSelected \? allPopulationCohorts : \[\]/);
   assert.match(cohortPage, /visibleCohorts.length > 0 \? pageExportBar/);
@@ -133,4 +134,21 @@ test("relative retention aligns first follow-up years and keeps missing years bl
   assert.equal(retentionGrid(history, false).cells, history);
   assert.match(cohortPage, /retentionGrid\(heatmap, byAge\)/);
   assert.match(cohortPage, /Plot.cell\(complete, \{x: column,/);
+});
+
+test("retention comparisons preserve cutoff observations and missing benchmark years", async () => {
+  const {cohortRetentionComparison, representativeCohortYears} = await import("./src/components/cohorts.js");
+  const history = [
+    {cohort_year: "2010", years_since: 1, initial_editors: 100, retention: 0.5},
+    {cohort_year: "2010", years_since: 3, initial_editors: 100, retention: 0.4},
+    {cohort_year: "2020", years_since: 1, initial_editors: 20, retention: 0.3},
+    {cohort_year: "2020", years_since: 5, initial_editors: 20, retention: 0.1, is_partial: true},
+  ];
+  const comparison = cohortRetentionComparison(history, ["2020"]);
+  assert.deepEqual(comparison.curves, history.slice(2));
+  assert.equal(comparison.benchmarks[0].years[5].is_partial, true);
+  assert.equal(comparison.benchmarks[0].years[10], null);
+  assert.equal(comparison.benchmarks[0].years[1].retention, 0.3);
+  assert.deepEqual(cohortRetentionComparison(history, []), {curves: [], benchmarks: []});
+  assert.deepEqual(representativeCohortYears(["2010", "2005", "2020", "2015", "2025"]), ["2005", "2010", "2020", "2025"]);
 });

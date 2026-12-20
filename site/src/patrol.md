@@ -6,13 +6,13 @@ title: Patrol
 
 <div class="page-intro">
 
-**[Patrolling](https://en.wikipedia.org/wiki/Wikipedia:Patrolled_edit)** is Wikipedia's quality-control mechanism: experienced editors review new edits and pages to catch vandalism, errors, and policy violations. This page tracks patrol volume, reviewer concentration, response times, and coverage signals: an informative, still-evolving view of the community's immune system.
+How quickly and extensively are edits reviewed? Explore manual reviews, automatic patrol estimates, and the concentration of review work.
 
 </div>
 
 <div class="note">
 
-Patrol metrics on this page are currently **informative and under active work**. Historical patrol logging, autopatrol-right inference, and revision matching are not fully consistent across periods and Wikipedias yet, so treat the charts as directional rather than definitive.
+**Experimental.** Historical patrol logs, autopatrol rights and revision matching vary across Wikipedias and years. Coverage is an estimate based on available logs and identified rights. Missing measurements are shown as unavailable.
 
 </div>
 
@@ -61,35 +61,40 @@ const patrollerCounts = data.map(d => d.unique_patrollers).filter(Number.isFinit
 const maxPatrollers = patrollerCounts.length > 0 ? Math.max(...patrollerCounts) : null
 const latestWithLatency = data.filter(d => d.median_latency_hours != null)
 const latestLatency = latestWithLatency.length > 0 ? latestWithLatency[latestWithLatency.length - 1].median_latency_hours : null
-const latestCoverage = data.length > 0 ? data[data.length - 1].patrol_coverage_pct : 0
-const latestAdjusted = data.length > 0 ? data[data.length - 1].adjusted_coverage_pct : 0
+const latestPatrol = data.at(-1)
+const latestCoverage = latestPatrol?.total_revisions > 0 ? latestPatrol.patrol_coverage_pct : null
+const latestAdjusted = latestPatrol?.total_revisions > 0 ? latestPatrol.adjusted_coverage_pct : null
+const maxPatrollersLabel = maxPatrollers == null || granularity !== "month" ? "Unavailable for combined periods" : periodRange
+const coverageData = data.map(d => d.total_revisions > 0 ? d : {...d, patrol_coverage_pct: null, adjusted_coverage_pct: null})
 const periodRange = data.length > 0 ? `${data[0].period} — ${data[data.length - 1].period}` : "—"
 ```
 
 ```js
-pageExportBar([{name: "patrol", data: data}])
+pageExportBar([{name: "patrol", data: coverageData}])
 ```
+
+<div class="note">All patrol charts use the selected edition, editor types, namespaces and dates. Distinct patroller counts, latency and concentration are available only when the source dimensions can be retained exactly.</div>
 
 <div class="kpi-row">
   <div class="kpi-card">
-    <div class="kpi-value">${fmtNum(totalPatrols)}</div>
+    <div class="kpi-value">${fmtNum(data.length ? totalPatrols : null)}</div>
     <div class="kpi-label">Total Patrols</div>
     <div class="kpi-sub">${periodRange}</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-value">${fmtNum(maxPatrollers)}</div>
-    <div class="kpi-label">Peak Monthly Patrollers</div>
-    <div class="kpi-sub">${periodRange}</div>
+    <div class="kpi-value">${fmtNum(granularity === "month" ? maxPatrollers : null)}</div>
+    <div class="kpi-label">Peak monthly patrollers</div>
+    <div class="kpi-sub">${maxPatrollersLabel}</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${latestLatency != null ? latestLatency.toFixed(1) + "h" : "—"}</div>
-    <div class="kpi-label">Median Patrol Latency</div>
-    <div class="kpi-sub">latest period</div>
+    <div class="kpi-label">Median patrol latency</div>
+    <div class="kpi-sub">${latestWithLatency.at(-1)?.period ?? "Unavailable for combined populations"}</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${latestAdjusted != null ? latestAdjusted.toFixed(1) + "%" : "—"}</div>
-    <div class="kpi-label">Adjusted Coverage Estimate</div>
-    <div class="kpi-sub">${latestCoverage != null ? latestCoverage.toFixed(1) + "% manual" : "latest period"}</div>
+    <div class="kpi-label">Estimated coverage</div>
+    <div class="kpi-sub">${latestCoverage != null ? latestCoverage.toFixed(1) + "% manual · " + latestPatrol.period : "No revision denominator"}</div>
   </div>
 </div>
 
@@ -97,9 +102,11 @@ pageExportBar([{name: "patrol", data: data}])
 
 ## Patrol Volume
 
+How many logged reviews occurred?
+
 <div class="note">
 
-Number of edits reviewed (patrolled) in each selected calendar period. Declining patrol volume against stable edit counts signals a growing review backlog.
+Number of logged patrol events in each selected calendar period. One revision can receive more than one review. Changes in patrol logs alone cannot establish the size of a review backlog.
 
 </div>
 
@@ -133,9 +140,11 @@ Each bar is the count of `log_type=patrol` events from the MediaWiki logging dum
 
 ## Patrol Coverage
 
+How many revisions appear to have been reviewed?
+
 <div class="note">
 
-**Patrol coverage** is the percentage of revisions that appear to have been reviewed. The solid line shows manual patrols only. The dashed line shows an **adjusted coverage estimate**, including edits by users with the autopatrol right, whose edits are automatically marked as patrolled but not logged.
+**Patrol coverage** is the percentage of revisions that appear to have been reviewed. The solid line shows manual patrol coverage. The dashed line includes estimated automatic patrols using observed rights histories. Periods without a revision denominator are blank. The latest period may be incomplete.
 
 </div>
 
@@ -146,14 +155,14 @@ withExport(Plot.plot({
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tick === 0},
   y: {grid: true, label: "% of revisions patrolled", domain: [0, 100]},
   marks: [
-    Plot.areaY(data, {x: "period", y: "adjusted_coverage_pct", fill: "seagreen", fillOpacity: 0.08}),
-    Plot.lineY(data, {x: "period", y: "adjusted_coverage_pct", stroke: "seagreen", strokeWidth: 1, strokeDasharray: "4"}),
-    Plot.areaY(data, {x: "period", y: "patrol_coverage_pct", fill: "seagreen", fillOpacity: 0.15}),
-    Plot.lineY(data, {x: "period", y: "patrol_coverage_pct", stroke: "seagreen", strokeWidth: 1.5}),
-    Plot.tip(data, Plot.pointerX({x: "period", y: "adjusted_coverage_pct", title: d => `${d.period}\nManual: ${d.patrol_coverage_pct?.toFixed(1)}%\nAdjusted: ${d.adjusted_coverage_pct?.toFixed(1)}%\nPatrolled: ${fmtNum(d.patrolled_revisions)}\nAutopatrolled: ${fmtNum(d.autopatrolled_revisions)}\nTotal: ${fmtNum(d.total_revisions)}`})),
+    Plot.areaY(coverageData, {x: "period", y: "adjusted_coverage_pct", fill: "#d49a37", fillOpacity: 0.08}),
+    Plot.lineY(coverageData, {x: "period", y: "adjusted_coverage_pct", stroke: "#d49a37", strokeWidth: 1.5, strokeDasharray: "4"}),
+    Plot.areaY(coverageData, {x: "period", y: "patrol_coverage_pct", fill: "seagreen", fillOpacity: 0.15}),
+    Plot.lineY(coverageData, {x: "period", y: "patrol_coverage_pct", stroke: "seagreen", strokeWidth: 1.5}),
+    Plot.tip(coverageData, Plot.pointerX({x: "period", y: "adjusted_coverage_pct", title: d => `${d.period}\nManual: ${d.patrol_coverage_pct?.toFixed(1)}%\nAdjusted: ${d.adjusted_coverage_pct?.toFixed(1)}%\nPatrolled: ${fmtNum(d.patrolled_revisions)}\nAutopatrolled: ${fmtNum(d.autopatrolled_revisions)}\nTotal: ${fmtNum(d.total_revisions)}`})),
     Plot.ruleY([0])
   ]
-}), data, "patrol_coverage")
+}), coverageData, "patrol_coverage")
 ```
 
 <details class="methodology">
@@ -171,9 +180,11 @@ A revision is "patrolled" if its `revision_id` appears as `current_revision_id` 
 
 ## Patrol Latency
 
+How long do logged reviews take?
+
 <div class="note">
 
-**Patrol latency** measures how quickly edits get reviewed: the time between when an edit is made and when a patroller marks it. The dashed line shows the P90 (worst-case for 90% of edits).
+**Patrol latency** measures how quickly edits get reviewed: the time between when an edit is made and when a patroller marks it. The dashed line shows the 90th percentile among matched patrol events. Select a single month-level population (one user type and namespace, monthly granularity) to obtain the exact quantiles. Unreviewed and unmatched revisions are excluded.
 
 </div>
 
@@ -183,7 +194,7 @@ const latTick = Math.max(1, Math.floor(latData.length / 20))
 ```
 
 ```js
-withExport(Plot.plot({
+latData.length ? withExport(Plot.plot({
   width,
   height: 320,
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % latTick === 0},
@@ -195,7 +206,7 @@ withExport(Plot.plot({
     Plot.tip(latData, Plot.pointerX({x: "period", y: "median_latency_hours", title: d => `${d.period}\nMedian: ${d.median_latency_hours?.toFixed(1)}h\nP90: ${d.p90_latency_hours?.toFixed(1)}h`})),
     Plot.ruleY([0])
   ]
-}), latData, "patrol_latency")
+}), latData, "patrol_latency") : html`<p role="status">No exact latency quantiles are available for this selection. Try monthly granularity with one editor type and one namespace.</p>`
 ```
 
 <details class="methodology">
@@ -214,7 +225,7 @@ For each patrol event, the corresponding revision's creation time is looked up a
 
 <div class="note">
 
-How many patrollers would need to leave before 50% of patrol work goes undone? Lower = more fragile. This measures concentration of the patrol workforce.
+What share of patrollers carried out half the logged patrol work? A smaller share indicates greater concentration. The metric describes historical activity and requires one source population.
 
 </div>
 
@@ -225,7 +236,7 @@ const fragData = data
 ```
 
 ```js
-withExport(Plot.plot({
+fragData.length ? withExport(Plot.plot({
   width,
   height: 320,
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tick === 0},
@@ -236,7 +247,7 @@ withExport(Plot.plot({
     Plot.tip(fragData, Plot.pointerX({x: "period", y: "fragility_pct", title: d => `${d.period}\nFragility: ${d.fragility_pct.toFixed(1)}%\n(${fmtNum(d.min_patrollers_50pct)} of ${fmtNum(d.unique_patrollers)} patrollers)`})),
     Plot.ruleY([0])
   ]
-}), fragData, "patroller_fragility")
+}), fragData, "patroller_fragility") : html`<p role="status">No ranked patroller distribution is available for this selection. Try monthly granularity with one editor type and one namespace.</p>`
 ```
 
 <details class="methodology">
@@ -273,7 +284,7 @@ withExport(Plot.plot({
   height: 320,
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % (tick * 2) === 0},
   y: {grid: true, label: "Patrol events"},
-  color: {domain: ["New pages", "Diffs"], range: ["#1565c0", "#ff8f00"]},
+  color: {legend: true, domain: ["New pages", "Diffs"], range: ["#397fbd", "#d49a37"]},
   marks: [
     Plot.barY(stackData, Plot.stackY({x: "period", y: "value", fill: "type"})),
     Plot.tip(data, Plot.pointerX({x: "period", y: "total_patrols", title: d => `${d.period}\nNew pages: ${fmtNum(d.patrol_new_pages)} (${d.total_patrols > 0 ? (d.patrol_new_pages / d.total_patrols * 100).toFixed(0) : 0}%)\nDiffs: ${fmtNum(d.patrol_diffs)}`})),

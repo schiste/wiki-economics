@@ -1,12 +1,12 @@
 ---
-title: Business Health
+title: Community Health
 ---
 
-# Business Health
+# Community Health
 
 <div class="page-intro">
 
-Wikipedia as a **[Knowledge-as-a-Service](https://en.wikipedia.org/wiki/As_a_service) (KaaS)** platform. This page applies business metrics to Wikipedia's community data, treating editors as the workforce, edits as output, and bytes as revenue.
+Explore the sustainability of Wikipedia’s editing community. See whether new contributors keep editing, how activity and content output are distributed, and how frequently edits are reverted. Several indicators adapt business metrics to Wikipedia.
 
 </div>
 
@@ -33,7 +33,7 @@ const {wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, breakdo
 const hasActivityTierFilter = activityTiers.length !== activityTierLabels(granularity).length
 ```
 
-<div class="note">Edit count buckets filter the tier charts and bucket-level survival when reverted-edit counts are available. Cohort, churn, and funnel metrics do not publish bucket-level data, so they stay unchanged.</div>
+<div class="note">Edit count buckets apply to community composition, output by tier, bytes per editor and bucket-level edit survival. Cohort and churn measures use registered editors across the full population. The discussion-to-revert ratio uses all relevant namespaces and the selected editor types. Chart notes describe their populations.</div>
 
 ```js
 const loadBizRows = makeRowsLoader({
@@ -112,16 +112,9 @@ if (useSurvivalDefaults) {
   survivalByType = survivalByPeriod
   gdpRaw = null
 } else {
-  let tierRows = null
-  if (useDefaults && hasActivityTierFilter && !breakdown) {
-    const defaults = await loadDefaults()
-    tierRows = defaults.tiers
-    gdpRaw = null
-  } else {
-    const {gdp, tiers} = await loadBizRows(wiki, {startPeriod, endPeriod})
-    gdpRaw = gdp.filter(d => wikiMatches(d, wiki))
-    tierRows = tiers
-  }
+  const {gdp, tiers: tierRows} = await loadBizRows(wiki, {startPeriod, endPeriod})
+  gdpRaw = gdp.filter(d => wikiMatches(d, wiki))
+
   if (hasActivityTierFilter) {
     const startP = toPeriod(startPeriod, granularity)
     const endP = toPeriod(endPeriod, granularity)
@@ -217,7 +210,7 @@ if (useDefaults) {
   const {cohorts, tiers: annualTiers} = await loadBizRows(wiki, {startPeriod, endPeriod})
   cohortData = aggregateCohorts(cohorts.filter(d => wikiMatches(d, wiki)))
   yearlyBytesPerEditor = d3.rollups(
-    annualTiers.filter(d => wikiMatches(d, wiki) && userTypes.includes(d.user_type)
+    annualTiers.filter(d => wikiMatches(d, wiki) && d.user_type === "registered"
       && d.period_type === "year"),
     v => {
       const editors = d3.sum(v, d => d.editors)
@@ -232,7 +225,10 @@ if (useDefaults) {
 }
 
 // Estimated LTV per cohort: sum of (survival_rate x avg_bytes_per_editor) for each year
-const ltvByCohort = d3.groups(cohortData, d => d.cohort_year)
+const yearStart = startPeriod.slice(0, 4)
+const yearEnd = endPeriod.slice(0, 4)
+const ltvObserved = cohortData.filter(d => d.year >= yearStart && d.year <= yearEnd)
+const ltvByCohort = d3.groups(ltvObserved, d => d.cohort_year)
   .filter(([, rows]) => rows[0].initial_editors >= 10)
   .map(([cohort, rows]) => {
     let cumulativeBytes = 0
@@ -247,7 +243,9 @@ const ltvByCohort = d3.groups(cohortData, d => d.cohort_year)
 
 ```js
 // KPI computations — aggregated over entire filtered period
-const avgChurnRate = churnData.length > 0 ? d3.mean(churnData, d => d.departure_rate) : null
+const lastObservedPeriod = toPeriod(rangeByWiki.get(wiki)?.mx ?? maxMonth, granularity)
+const priorChurnPeriods = churnData.filter(d => d.period < lastObservedPeriod)
+const avgChurnRate = d3.mean(priorChurnPeriods, d => d.departure_rate) ?? null
 const totalEdits = d3.sum(survivalByPeriod, d => d.total_edits)
 const totalReverted = d3.sum(survivalByPeriod, d => d.reverted_edits)
 const overallSurvival = totalEdits > 0 ? (totalEdits - totalReverted) / totalEdits : null
@@ -256,7 +254,7 @@ const totalContentReverts = d3.sum(eqByPeriod, d => d.content_reverts)
 const overallEqRatio = totalContentReverts > 0 ? totalTalk / totalContentReverts : null
 const totalAllEditors = d3.sum(tierAgg, d => d.editors)
 const totalPowerEditors = d3.sum(tierAgg.filter(d => d.tier === powerTier), d => d.editors)
-const overallConversion = totalAllEditors > 0 ? totalPowerEditors / totalAllEditors : 0
+const overallConversion = totalAllEditors > 0 && activityTiers.includes(powerTier) ? totalPowerEditors / totalAllEditors : null
 
 const tickStep = Math.max(1, Math.floor(churnData.length / 20))
 ```
@@ -270,28 +268,30 @@ pageExportBar([
 ])
 ```
 
+<div class="note">A departure is an editor’s last observed edit. The latest observed period is excluded from the average because future contributions are unknown. Earlier departures are also provisional.</div>
+
 <!-- ── KPI Row ────────────────────────────────────────── -->
 
 <div class="kpi-row">
   <div class="kpi-card">
     <div class="kpi-value">${avgChurnRate != null ? (avgChurnRate * 100).toFixed(1) + "%" : "—"}</div>
-    <div class="kpi-label">Avg Churn Rate</div>
-    <div class="kpi-sub">mean over period</div>
+    <div class="kpi-label">Average observed departure rate</div>
+    <div class="kpi-sub">Earlier periods only · registered editors</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-value">${(overallConversion * 100).toFixed(1)}%</div>
-    <div class="kpi-label">Power Conversion</div>
-    <div class="kpi-sub">${powerTier} share</div>
+    <div class="kpi-value">${overallConversion == null ? "—" : (overallConversion * 100).toFixed(1) + "%"}</div>
+    <div class="kpi-label">High-activity editor share</div>
+    <div class="kpi-sub">${powerTier} · selected editor-periods</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${overallSurvival != null ? (overallSurvival * 100).toFixed(1) + "%" : "—"}</div>
-    <div class="kpi-label">Edit Survival</div>
-    <div class="kpi-sub">across period</div>
+    <div class="kpi-label">Edits without a recorded revert</div>
+    <div class="kpi-sub">Selected period · ${hasActivityTierFilter ? "all namespaces" : "selected namespaces"}</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-value">${overallEqRatio != null ? overallEqRatio.toFixed(1) : "—"}</div>
     <div class="kpi-label">Talk / Revert Ratio</div>
-    <div class="kpi-sub">${overallEqRatio != null ? (overallEqRatio > 1 ? "healthy consensus" : "revert-heavy") : "—"}</div>
+    <div class="kpi-sub">all relevant namespaces</div>
   </div>
 </div>
 
@@ -301,11 +301,11 @@ pageExportBar([
 
 <div class="chart-section">
 
-## 1. Community Composition
+## Who makes up the community?
 
 <div class="note">
 
-How is the editing workforce distributed across activity levels? The five edit-count bands scale with the selected period: the power threshold is **${powerTier}**. A stable or growing top band indicates a healthy core; a thinning top layer signals power-editor attrition even if overall numbers hold.
+How is the editing workforce distributed across activity levels? The five edit-count bands scale with the selected period: the power threshold is **${powerTier}**. The chart shows the number of active editors in each selected band across all namespaces. Changes can reflect shifts between bands, arrivals or departures.
 
 </div>
 
@@ -317,7 +317,7 @@ const funnelTick = Math.max(1, Math.floor(tierAgg.filter(d => d.tier === tierOrd
 withExport(Plot.plot({
   width,
   height: 400,
-  color: {legend: true, domain: tierOrder, range: ["#d8e8f0", "#b8d4e3", "#6baed6", "#2171b5", "#08306b"]},
+  color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
   y: {grid: true, label: "Editors"},
   marks: [
@@ -343,11 +343,13 @@ Each editor matching the selected user types is classified once per calendar per
 
 <div class="chart-section">
 
-## 2. Acquisition Funnel
+## How many editors reach their first milestones?
+
+How many newcomers reach their first editing milestones?
 
 <div class="note">
 
-**SaaS equivalent: [Conversion funnel](https://en.wikipedia.org/wiki/Purchase_funnel).** For each cohort year of new registered editors, what fraction *ever* reached 5+, 25+, or 100+ cumulative edits? Unlike the composition chart above, this tracks individual editors across their full lifetime. Declining conversion rates signal that newer cohorts are less likely to become committed contributors, though recent cohorts also have less time, so expect a natural drop-off for the last few years.
+**SaaS equivalent: [Conversion funnel](https://en.wikipedia.org/wiki/Purchase_funnel).** For each cohort year of new registered editors, what fraction *ever* reached 5+, 25+, or 100+ cumulative edits? Unlike the composition chart above, this tracks individual editors across their full lifetime. Newer cohorts have had less time to reach these milestones. All cohorts use the full published history of registered editors, independent of the selected date range or activity buckets.
 
 </div>
 
@@ -408,11 +410,13 @@ Each registered editor is assigned to a cohort based on their first-ever edit ye
 
 <div class="chart-section">
 
-## 3. Lifetime Contribution Value (LTV)
+## How much do cohorts contribute over time?
+
+What is the estimated cumulative net contribution by first-edit cohort?
 
 <div class="note">
 
-**SaaS equivalent: [Lifetime Value](https://en.wikipedia.org/wiki/Customer_lifetime_value).** Instead of revenue, LTV is the estimated total net bytes a typical editor from each cohort contributes over their entire tenure, accounting for attrition. Older cohorts have higher LTV because survivors compound their contributions year over year.
+**SaaS equivalent: [Lifetime Value](https://en.wikipedia.org/wiki/Customer_lifetime_value).** This proxy combines cohort survival with average annual net bytes per active registered editor. It uses whole observed calendar years overlapping the selected dates and all namespaces. Recent cohorts have fewer observed years. It is an estimate based on population averages, and negative net contribution is possible.
 
 </div>
 
@@ -436,18 +440,20 @@ withExport(Plot.plot({
 
 `LTV(cohort) = Σ over years (Survival Rate × Avg Net Bytes per Editor)`
 
-For each cohort year, LTV = sum over all years of (cohort survival rate x average net bytes per active editor identity in that year). The denominator comes from the exact annual activity-tier populations, so an identity active in several months is counted once. Net bytes cover all namespaces for the selected user types. Cohorts with fewer than 10 initial editors are excluded.
+For each cohort year, LTV = sum over all years of (cohort survival rate x average net bytes per active editor identity in that year). The denominator comes from the exact annual activity-tier populations, so an identity active in several months is counted once. Net bytes cover all namespaces for registered editors. The estimate uses the selected years only. Cohorts with fewer than 10 initial editors are excluded.
 
 </details>
 </div>
 
 <div class="chart-section">
 
-## 4. Edit Survival Rate (Longevity Index)
+## How many edits avoid reversion?
+
+What share of edits has no recorded revert?
 
 <div class="note">
 
-**SaaS equivalent: Product quality / [NPS](https://en.wikipedia.org/wiki/Net_promoter_score).** Instead of measuring how long an edit "lives" before being overwritten, we track the fraction of edits that survive (are not reverted). High survival means consensus-driven, high-quality writing. A decline signals rising edit wars or declining content standards.
+The rate counts edits without a recorded identity revert within the published observation window. Edits can be changed or removed later, especially near the end of the dataset. The rate describes observed editing history and cannot establish content quality or how long content survived.
 
 </div>
 
@@ -457,7 +463,7 @@ const survivalSeries = breakdown ? survivalByType : survivalByPeriod
 const survivalTypeColor = {
   legend: true,
   domain: ["registered", "temporary", "anonymous", "bot"],
-  range: ["steelblue", "orange", "goldenrod", "tomato"]
+  range: ["#397fbd", "#9674cb", "#87919e", "#d49a37"]
 }
 ```
 
@@ -477,7 +483,6 @@ survivalTierDataUnavailable
       stroke: breakdown ? "user_type" : "steelblue",
       strokeWidth: 1.5
     }),
-    Plot.ruleY([0.9], {stroke: "seagreen", strokeDasharray: "4", strokeOpacity: 0.6}),
     Plot.tip(survivalSeries, Plot.pointerX({x: "period", y: "survival_rate",
       ...(breakdown ? {stroke: "user_type"} : {}),
       title: d => `${d.period}${d.user_type ? `\n${d.user_type}` : ""}\nSurvival: ${d.survival_rate == null ? "No edits" : `${(d.survival_rate * 100).toFixed(1)}%`}\nEdits: ${fmtNum(d.total_edits)}\nReverted: ${fmtNum(d.reverted_edits)}`
@@ -492,18 +497,20 @@ survivalTierDataUnavailable
 
 `Edit Survival = (Total Edits − Reverted Edits) / Total Edits × 100%`
 
-Edit survival rate = (total edits - reverted edits) / total edits. This is a revert-free share, not a time-to-reversion survival curve. The dashed green line at 90% marks a healthy threshold. The aggregate line is weighted by edit volume; breakdown lines are calculated separately for each selected user type. Respects selected namespaces and date range. Periods with no edits have no rate and are not plotted.
+Edit survival rate = (total edits - reverted edits) / total edits. This is a revert-free share, not a time-to-reversion survival curve. The aggregate line is weighted by edit volume. Breakdown lines represent each selected user type. When filtering by buckets, all namespaces are included. Otherwise the selected namespaces apply. Periods with no edits have no rate and are not plotted.
 
 </details>
 </div>
 
 <div class="chart-section">
 
-## 5. Net Knowledge Retention (NRR Proxy)
+## How much content remains by activity level?
+
+How does net output differ across activity bands?
 
 <div class="note">
 
-**SaaS equivalent: [Net Revenue Retention](https://en.wikipedia.org/wiki/Customer_retention).** Are existing power editors producing *more* over time? This shows the output (net bytes) by activity tier. If the top tier's output grows even as casual editor output shrinks, the platform has strong net retention: its most engaged users are getting more productive.
+**SaaS equivalent: [Net Revenue Retention](https://en.wikipedia.org/wiki/Customer_retention).** This chart compares net bytes by activity band over time across all namespaces. Editors can move between bands, so it measures the output of each band and cannot follow the retention of a fixed group of editors.
 
 </div>
 
@@ -511,7 +518,7 @@ Edit survival rate = (total edits - reverted edits) / total edits. This is a rev
 withExport(Plot.plot({
   width,
   height: 400,
-  color: {legend: true, domain: tierOrder, range: ["#d8e8f0", "#b8d4e3", "#6baed6", "#2171b5", "#08306b"]},
+  color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
   y: {grid: true, label: "Net bytes"},
   marks: [
@@ -530,18 +537,20 @@ withExport(Plot.plot({
 
 `Net Bytes(tier) = Σ byte_diff WHERE activity_tier = tier`
 
-Net bytes produced by each activity tier per period. Positive growth in the top tier over time indicates strong net retention. Respects selected user types.
+Net bytes produced by each activity tier per period. Each band is recalculated independently per selected period, using all namespaces and selected editor types.
 
 </details>
 </div>
 
 <div class="chart-section">
 
-## 6. Controversial Equilibrium Score
+## How often do editors discuss and revert?
+
+How frequently do editors discuss changes compared with reverting them?
 
 <div class="note">
 
-**A metric that tracks the ratio of talk page edits to content page reverts.** Healthy community governance is marked by more discussion and fewer reverts. A high talk-to-revert ratio signals that editors resolve disputes through consensus; a low ratio signals a "toxic" environment where [edit wars](https://en.wikipedia.org/wiki/Edit_warring) replace deliberation.
+Compares talk-page editing activity with content-page reverts across all relevant namespaces and selected editor types. This activity ratio is influenced by local practices and cannot establish whether a community has healthy governance.
 
 </div>
 
@@ -560,7 +569,7 @@ withExport(Plot.plot({
     Plot.lineY(eqByPeriod, {x: "period", y: "ratio", stroke: "var(--wk-teal)", strokeWidth: 1.5}),
     Plot.ruleY([1], {stroke: "grey", strokeDasharray: "4"}),
     Plot.tip(eqByPeriod, Plot.pointerX({x: "period", y: "ratio",
-      title: d => `${d.period}\nTalk edits: ${fmtNum(d.talk_edits)}\nContent reverts: ${fmtNum(d.content_reverts)}\nRatio: ${d.ratio.toFixed(2)} ${d.ratio > 1 ? "(consensus-driven)" : "(revert-heavy)"}`
+      title: d => `${d.period}\nTalk edits: ${fmtNum(d.talk_edits)}\nContent reverts: ${fmtNum(d.content_reverts)}\nRatio: ${d.ratio.toFixed(2)}`
     })),
   ]
 }), eqByPeriod, "equilibrium")
@@ -570,18 +579,18 @@ withExport(Plot.plot({
 
 `Equilibrium = Talk Page Edits / Content Page Reverts`
 
-Talk page edits (namespaces 1, 3, 5, 7, etc.) divided by content page reverts (namespaces 0, 2, 4, etc.). A ratio above 1 (dashed line) means more words are spent discussing than reverting. This metric always uses all namespaces regardless of the namespace filter, but respects the user type filter.
+Talk page edits (namespaces 1, 3, 5, 7, etc.) divided by content page reverts (namespaces 0, 2, 4, etc.). A ratio above 1 means more talk-page edits than content-page reverts. This metric always uses all namespaces regardless of the namespace filter, but respects the user type filter.
 
 </details>
 </div>
 
 <div class="chart-section">
 
-## 7. Productivity by Activity Tier
+## How much does each editor contribute?
 
 <div class="note">
 
-**Bytes per editor** broken down by activity tier reveals whether power editors are becoming more or less efficient. If the top tier produces declining bytes per editor, it may signal burnout, increasingly administrative work, or a shift from content creation to maintenance.
+**Bytes per editor** broken down by activity tier reveals whether power editors are becoming more or less efficient. Byte changes can reflect content creation, maintenance or removal of material. This measure does not establish editing quality or effort.
 
 </div>
 
@@ -595,7 +604,7 @@ const bytesPerEditorByTier = tierAgg
 withExport(Plot.plot({
   width,
   height: 400,
-  color: {legend: true, domain: tierOrder, range: ["#d8e8f0", "#b8d4e3", "#6baed6", "#2171b5", "#08306b"]},
+  color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
   y: {grid: true, label: "Net bytes per editor"},
   marks: [
@@ -612,7 +621,7 @@ withExport(Plot.plot({
 
 `Bytes per Editor = Net Bytes / Unique Editors` (per tier, per period)
 
-Net bytes divided by unique editors within each activity tier per period. Respects selected user types.
+Net bytes divided by the number of active editor identities within each activity tier and period, across all namespaces and selected user types.
 
 </details>
 </div>
