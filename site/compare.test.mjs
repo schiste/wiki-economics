@@ -67,17 +67,41 @@ test("indexed newcomers have a common first positive year and retain null observ
 
 test("retention aligns the same first-edit cohort, excludes partial years and preserves gaps", () => {
   const result = comparisonSeries(editions, {...state, metric: "retention", mode: "relative"});
-  assert.deepEqual(result.rows.map(row => row.x), [1, 2, 1, 2]);
-  assert.deepEqual(values(result, "enwiki"), [50, null]);
-  assert.deepEqual(values(result, "frwiki"), [40, 20]);
+  assert.deepEqual(result.rows.map(row => row.x), [0, 1, 2, 0, 1, 2]);
+  assert.deepEqual(values(result, "enwiki"), [100, 50, null]);
+  assert.deepEqual(values(result, "frwiki"), [100, 40, 20]);
   const indexed = comparisonSeries(editions, {...state, metric: "retention", mode: "indexed"});
-  assert.equal(indexed.baseline, 1);
-  assert.deepEqual(values(indexed, "frwiki"), [100, 50]);
+  assert.equal(indexed.baseline, 0);
+  assert.deepEqual(values(indexed, "frwiki"), [100, 40, 20]);
 });
 
 test("a missing shared baseline produces no indexed points", () => {
-  const result = comparisonSeries(editions, {...state, metric: "retention", mode: "indexed", cohort: 2011});
+  const result = comparisonSeries(editions, {...state, metric: "retention", mode: "indexed", cohort: 2009});
   assert.equal(result.baseline, null);
   assert.ok(result.rows.every(row => row.value === null));
   assert.deepEqual(comparisonSeries(editions, {...state, wikis: ["enwiki"]}).rows, []);
+});
+
+test("retention holds the original cohort denominator and treats missing and invalid observations as gaps", () => {
+  const historical = {
+    enwiki: {history: [
+      ["2001", "2001", 1342, 1342],
+      ["2001", "2002", 1342, 502],
+      ["2001", "2003", 100, 100],
+      ["2001", "2004", 1342, 0],
+      ["2001", "2005", 1342, 0],
+    ], activity: []},
+    frwiki: {history: [
+      ["2001", "2001", 2, 2],
+      ["2001", "2002", 2, 2],
+      ["2001", "2003", 2, 1],
+      ["2001", "2005", 2, 0],
+    ], activity: []},
+  };
+  const series = comparisonSeries(historical, {...state, metric: "retention", mode: "relative", cohort: 2001});
+  assert.equal(series.cutoff, 2004);
+  assert.deepEqual(values(series, "enwiki"), [100, 100 * 502 / 1342, null, 0]);
+  assert.deepEqual(values(series, "frwiki"), [100, 100, 50, null]);
+  assert.deepEqual(series.rows.filter(row => row.wiki === "enwiki").map(row => row.population), [1342, 1342, 1342, 1342]);
+  assert.deepEqual(series.rows.filter(row => row.wiki === "frwiki").map(row => row.population), [2, 2, 2, 2]);
 });

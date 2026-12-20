@@ -63,3 +63,41 @@ export function applyAccountScope(row, scope) {
     excluded_indefinitely_blocked_accounts: row.indefinitely_blocked_accounts,
   };
 }
+
+
+const WIKI_ID = /^[a-z0-9_]+wiki$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Check the report identity and monthly conservation before any rendering. */
+export function validateAccountReport(report, expectedWiki = report?.wiki) {
+  if (report?.schema_version !== 2 || report.license_spdx !== "MIT" ||
+      !WIKI_ID.test(expectedWiki) || report.wiki !== expectedWiki ||
+      !MONTH.test(report.snapshot) || typeof report.metric_version !== "string" ||
+      !/^\d{8}$/.test(report.logging_dump_date) || !Array.isArray(report.rows) ||
+      !report.rows.length) {
+    throw new Error("Invalid account creation report for " + expectedWiki);
+  }
+  const months = new Set();
+  for (const row of report.rows) {
+    if (!MONTH.test(row.year_month) || row.year_month > report.snapshot || months.has(row.year_month)) {
+      throw new Error("Invalid or duplicate account creation month for " + expectedWiki);
+    }
+    months.add(row.year_month);
+    applyAccountScope(row, ACCOUNT_SCOPE_ALL);
+    requireCount(row, "temporary_accounts_excluded");
+  }
+  return report;
+}
+
+export function accountReportIndex(document) {
+  if (document?.schema_version !== 1 || document.license_spdx !== "MIT" || !Array.isArray(document.reports)) {
+    throw new Error("Invalid account creation index");
+  }
+  const reports = new Map();
+  for (const report of document.reports) {
+    validateAccountReport(report);
+    if (reports.has(report.wiki)) throw new Error("Duplicate account creation report for " + report.wiki);
+    reports.set(report.wiki, report);
+  }
+  return reports;
+}

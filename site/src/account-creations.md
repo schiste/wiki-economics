@@ -13,16 +13,41 @@ How many people who create an account go on to edit? Explore registration cohort
 ```js
 import * as Inputs from "npm:@observablehq/inputs"
 import * as Plot from "npm:@observablehq/plot"
-import {fmtNum, toPeriod} from "./components/filters.js"
+import {fmtNum, toPeriod, createWikiPicker, editionName} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
-import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope} from "./components/account-cohorts.js"
+import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope, accountReportIndex} from "./components/account-cohorts.js"
 
-const report = await FileAttachment("data/_staging/account-creations/svwiki.json").json()
-const coverageStart = d3.min(report.rows, d => d.year_month)
-const coverageEnd = d3.max(report.rows, d => d.year_month)
+const [accountDocument, meta] = await Promise.all([
+  FileAttachment("account-data.json").json(),
+  FileAttachment("data/meta_labor.json").json(),
+])
+const reports = accountReportIndex(accountDocument)
+const requestedWiki = new URLSearchParams(location.search).get("wiki")
+const accountWikis = [...new Set([...reports.keys(), ...meta.wikis.map(d => d.wiki).filter(wiki => wiki !== "all"),
+  ...(/^[a-z0-9_]+wiki$/.test(requestedWiki ?? "") ? [requestedWiki] : [])])]
+const defaultWiki = reports.keys().next().value ?? accountWikis[0]
 ```
 
-<div class="note"><strong>Experimental · Swedish Wikipedia (svwiki) only.</strong> Registration cohorts ${coverageStart ?? "—"} to ${coverageEnd ?? "—"}. Edits observed through history snapshot ${report.snapshot}. Coverage is determined by the available source logs.</div>
+```js
+const wiki = view(createWikiPicker(accountWikis, defaultWiki))
+```
+
+```js
+const report = reports.get(wiki) ?? null
+const coverageStart = d3.min(report?.rows ?? [], d => d.year_month)
+const coverageEnd = d3.max(report?.rows ?? [], d => d.year_month)
+const accountEdition = editionName(wiki) + " Wikipedia"
+```
+
+```js
+report
+  ? html`<div class="note"><strong>Experimental · ${accountEdition}.</strong> Registration cohorts ${coverageStart ?? "—"} to ${coverageEnd ?? "—"}. Edits observed through history snapshot ${report?.snapshot ?? "—"}. Coverage is determined by the available source logs.</div>`
+  : html`<div class="note" role="status"><strong>Registration data unavailable for ${accountEdition}.</strong> This edition is awaiting a validated registration report. Choose an edition with published registration data to explore these metrics. <a href="/coverage">Check data coverage</a>.</div>`
+```
+
+```js
+html`<p>Registration data available for ${reports.size} editions. ${[...reports.keys()].sort().map(code => html`<a href=${"/account-creations?wiki=" + code}>${editionName(code)} </a>`)}</p>`
+```
 
 ```js
 function shareAccountSelection(input, key) {
@@ -52,7 +77,7 @@ const accountScope = view(shareAccountSelection(Inputs.radio(new Map([
 ```
 
 ```js
-const scopedRows = report.rows.map(row => applyAccountScope(row, accountScope))
+const scopedRows = (report?.rows ?? []).map(row => applyAccountScope(row, accountScope))
 
 const data = d3.rollups(
   scopedRows,
@@ -67,7 +92,7 @@ const data = d3.rollups(
     temporary_accounts_excluded: d3.sum(rows, d => d.temporary_accounts_excluded),
   }),
   d => toPeriod(d.year_month, granularity)
-).map(([period, counts]) => ({period, account_scope: accountScope, ...counts}))
+).map(([period, counts]) => ({period, wiki, snapshot: report?.snapshot, account_scope: accountScope, ...counts}))
   .sort((a, b) => d3.ascending(a.period, b.period))
 
 const split = data.flatMap(d => [
@@ -89,14 +114,15 @@ const tickStep = Math.max(1, Math.floor(data.length / 18))
 ```
 
 ```js
-pageExportBar([
+report ? pageExportBar([
   {name: "account_creations", data},
   {name: "account_creation_edit_split", data: split},
   {name: "account_creation_indefinite_blocks", data: indefinitelyBlockedSplit},
-])
+]) : ""
 ```
 
-<div class="kpi-row">
+```js
+const accountSummaryMarkup = report ? html`<div class="kpi-row">
   <div class="kpi-card">
     <div class="kpi-value">${fmtNum(latest?.accounts_created)}</div>
     <div class="kpi-label">Latest cohort</div>
@@ -117,14 +143,17 @@ pageExportBar([
     <div class="kpi-label">Temporary accounts excluded</div>
     <div class="kpi-sub">kept outside permanent cohorts</div>
   </div>
-</div>
+</div>` : ""
+```
+
+${accountSummaryMarkup}
 
 <div class="chart-section">
 
 ## How many accounts are created?
 
 ```js
-withExport(Plot.plot({
+report ? withExport(Plot.plot({
   width,
   height: 380,
   x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
@@ -135,7 +164,7 @@ withExport(Plot.plot({
     Plot.tip(data, Plot.pointerX({x: "period", y: "accounts_created", title: d => `${d.period}\nCreated: ${fmtNum(d.accounts_created)}`})),
     Plot.ruleY([0]),
   ]
-}), data, "account_creations")
+}), data, "account_creations") : ""
 ```
 
 </div>
@@ -147,7 +176,7 @@ withExport(Plot.plot({
 <div class="note">${accountScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? "Indefinitely blocked accounts are excluded by the current account scope. Include them to view their counts." : "Blocked accounts remain split by whether a public edit can be attributed to them."}</div>
 
 ```js
-accountScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? "" : withExport(Plot.plot({
+report && accountScope !== ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? withExport(Plot.plot({
   width,
   height: 400,
   color: {legend: true, domain: ["Made at least one edit", "No edits in the snapshot"], range: ["#7f1d1d", "#fca5a5"]},
@@ -158,7 +187,7 @@ accountScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? "" : withExport(Plot.plot({
     Plot.tip(indefinitelyBlockedSplit, Plot.pointerX({x: "period", y: "accounts", fill: "status", title: d => `${d.period}\n${d.status}: ${fmtNum(d.accounts)}\nIndefinitely blocked: ${fmtNum(d.indefinitely_blocked_accounts)}`})),
     Plot.ruleY([0]),
   ]
-}), indefinitelyBlockedSplit, "account_creation_indefinite_blocks")
+}), indefinitelyBlockedSplit, "account_creation_indefinite_blocks") : ""
 ```
 
 </div>
@@ -167,7 +196,7 @@ accountScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? "" : withExport(Plot.plot({
 
 ## How many new accounts start editing?
 
-<div class="note">Swedish Wikipedia · Selected permanent-account scope · Through ${report.snapshot}. All cohorts have the same observation cutoff. Recent accounts have had less time to make a first edit.</div>
+<div class="note">${accountEdition} · Selected permanent-account scope · Through ${report?.snapshot ?? "—"}. All cohorts have the same observation cutoff. Recent accounts have had less time to make a first edit.</div>
 
 ```js
 const registrationOutcomes = [
@@ -192,16 +221,16 @@ totalCreated > 0 ? withExport(Plot.plot({
 ```
 
 ```js
-Inputs.table(registrationOutcomes, {
+report ? Inputs.table(registrationOutcomes, {
   header: {outcome: "After registration", accounts: "Accounts", share: "Share of all created"},
   format: {share: d => d === null ? "—" : (100 * d).toFixed(1) + "%"},
-})
+}) : ""
 ```
 
 ### Registrations and first-edit outcomes over time
 
 ```js
-withExport(Plot.plot({
+report ? withExport(Plot.plot({
   width,
   height: 400,
   color: {legend: true, domain: ["Made at least one edit", "No edits in the snapshot"], range: ["#2171b5", "#cbd5e1"]},
@@ -212,7 +241,7 @@ withExport(Plot.plot({
     Plot.tip(split, Plot.pointerX({x: "period", y: "accounts", fill: "status", title: d => `${d.period}\n${d.status}: ${fmtNum(d.accounts)}\nCohort total: ${fmtNum(d.accounts_created)}`})),
     Plot.ruleY([0]),
   ]
-}), split, "account_creation_edit_split")
+}), split, "account_creation_edit_split") : ""
 ```
 
 ### Share of each cohort that ever edits
@@ -222,7 +251,7 @@ const firstEditShares = data.map(d => ({...d, share: d.accounts_created ? d.acco
 ```
 
 ```js
-withExport(Plot.plot({
+report ? withExport(Plot.plot({
   width,
   height: 320,
   marginLeft: 55,
@@ -232,10 +261,10 @@ withExport(Plot.plot({
     Plot.lineY(firstEditShares, {x: "period", y: "share", stroke: "#258b80", strokeWidth: 2}),
     Plot.tip(firstEditShares.filter(d => d.share !== null), Plot.pointerX({x: "period", y: "share", title: d => `${d.period}\n${(d.share * 100).toFixed(1)}% ever edited\n${fmtNum(d.accounts_with_edits)} of ${fmtNum(d.accounts_created)} accounts`})),
   ],
-}), firstEditShares, "account_creation_first_edit_share")
+}), firstEditShares, "account_creation_first_edit_share") : ""
 ```
 
-The account-creation report tracks whether registrants ever edit. Subsequent activity is explored in the [Swedish editor cohorts dashboard](/cohorts?wiki=svwiki), which groups editors by first edit year rather than registration date.
+${html`<p>The account-creation report tracks whether registrants ever edit. Explore subsequent activity in the <a href=${"/cohorts?wiki=" + wiki}>${accountEdition} editor cohorts dashboard</a>, which groups editors by first edit year rather than registration date.</p>`}
 
 <details class="methodology"><summary>Definition and limitations</summary>
 
@@ -245,11 +274,11 @@ The **Account scope** filter applies before monthly cohorts are grouped into qua
 
 Account creation comes from Wikimedia's snapshot-pinned `newusers` logging records. When the dump contains repeated creation records for one stable local user ID, the earliest observed creation month is used once. Legacy records without a target ID use the unique creation-log ID and target username, and are matched to revisions by historical or current username. Redacted legacy records without any public target identity are counted as creations but cannot match an edit or block.
 
-“Indefinitely locally blocked” means the latest matching public local `block`, `reblock`, or `unblock` transition at the **${report.snapshot}** cutoff leaves an indefinite block in force. It is not a claim that the account is community-banned or globally locked/blocked, and it can include indefinite partial blocks. Hidden targets and username histories unavailable in public data cannot be matched.
+“Indefinitely locally blocked” means the latest matching public local `block`, `reblock`, or `unblock` transition at the **${report?.snapshot ?? "—"}** cutoff leaves an indefinite block in force. It is not a claim that the account is community-banned or globally locked/blocked, and it can include indefinite partial blocks. Hidden targets and username histories unavailable in public data cannot be matched.
 
-“Without edits” means no matching public revision through **${report.snapshot}**, not necessarily no private, suppressed, renamed, or future activity. Temporary accounts and later duplicate stable-ID records are excluded from every permanent-account cohort. Logging coverage begins when the wiki's public account-creation log becomes available.
+“Without edits” means no matching public revision through **${report?.snapshot ?? "—"}**, not necessarily no private, suppressed, renamed, or future activity. Temporary accounts and later duplicate stable-ID records are excluded from every permanent-account cohort. Logging coverage begins when the wiki's public account-creation log becomes available.
 
-Source: svwiki logging dump `${report.logging_dump_date}` · history snapshot `${report.snapshot}` · algorithm `${report.metric_version}` · license `${report.license_spdx}`.
+${report ? html`<p>Source: ${wiki} logging dump ${report.logging_dump_date} · history snapshot ${report.snapshot} · algorithm ${report.metric_version} · license ${report.license_spdx}.</p>` : ""}
 
 </details>
 

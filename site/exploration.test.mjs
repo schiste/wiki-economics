@@ -16,6 +16,8 @@ test("navigation carries compatible filters and respects explicit edition links"
   assert.equal(cohort.searchParams.get("retention"), "age");
   assert.equal(cohort.hash, "#curves");
   assert.equal(cohort.searchParams.has("ns"), false);
+  assert.equal(link(src, "/account-creations").search, "?wiki=frwiki");
+  assert.equal(link("/account-creations?wiki=frwiki&accountScope=exclude_indefinitely_blocked", "/cohorts").search, "?wiki=frwiki");
   assert.equal(link(src, "/labor").searchParams.get("start"), "2020-01");
   assert.equal(link(src, "/labor").searchParams.has("ns"), false);
   assert.equal(link(src, "/labor?wiki=svwiki").search, "?wiki=svwiki");

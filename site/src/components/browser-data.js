@@ -1,16 +1,23 @@
+import {compressedWasmResponse} from "./decoder-response.js";
 import {createBrowserCache} from "./browser-cache.js";
 import {ALL_WIKIS, isAllWikis} from "./wiki-scope.js";
 
 const DEFAULT_INDEX_URL = "/browser-data/index.json";
 let decoderPromise;
+const DEFAULT_MAX_DECODED_ROWS = 50_000;
 
 function decoder() {
   if (!decoderPromise) {
     decoderPromise = Promise.all([
       import("npm:apache-arrow"),
       import("npm:parquet-wasm"),
-    ]).then(async ([Arrow, Parquet]) => {
-      await Parquet.default({module_or_path: import.meta.resolve("npm:parquet-wasm/esm/parquet_wasm_bg.wasm")});
+      import("./parquet-decoder-asset.js").then(async ({compressedDecoder}) =>
+        compressedWasmResponse(
+          await compressedDecoder(),
+          import.meta.resolve("npm:parquet-wasm/esm/parquet_wasm_bg.wasm"),
+        )),
+    ]).then(async ([Arrow, Parquet, module]) => {
+      await Parquet.default({module_or_path: module});
       return {Arrow, Parquet};
     }).catch(error => {
       decoderPromise = undefined;
@@ -106,10 +113,12 @@ export function makeRowsLoader(metrics, {
   decode = decodeParquet,
   now = () => performance.now(),
   optionalMetrics = [],
+  maxDecodedRows = DEFAULT_MAX_DECODED_ROWS,
 } = {}) {
   let indexPromise;
   let expiresAt = 0;
   const pending = new Map();
+  let decoded;
 
   async function indexAndUrl() {
     if (!indexPromise || now() >= expiresAt) {
@@ -132,7 +141,13 @@ export function makeRowsLoader(metrics, {
   return async function loadRows(wiki, range = {}) {
     const {index, url} = await indexAndUrl();
     const entries = selectBrowserEntries(index, metrics, wiki, {...range, optionalMetrics});
-    const key = JSON.stringify([index.generation, wiki, entries.map(entry => entry.file)]);
+    const key = JSON.stringify([index.generation, index.cache_schema_version, wiki,
+      entries.map(entry => [entry.file, entry.sha256])]);
+    if (decoded?.key === key) {
+      emitLoad({wiki, metrics: [...new Set(Object.values(metrics))].sort(), compressedBytes: 0,
+        rows: decoded.rowCount, cacheHits: entries.length, decodedCacheHit: true, durationMs: 0});
+      return decoded.output;
+    }
     if (pending.has(key)) return pending.get(key);
     const task = (async () => {
       const started = performance.now();
@@ -158,7 +173,12 @@ export function makeRowsLoader(metrics, {
       // Overlap two independent reads, then decode in shard order. Decoding
       // more than one Arrow table at a time multiplies peak heap usage.
       for (let offset = 0; offset < entries.length; offset += 2) {
-        const batch = await Promise.all(entries.slice(offset, offset + 2).map(loadPartition));
+        // Start loading the decoder alongside the first partition reads on
+        // cold views. Await both together so failures propagate immediately.
+        const [batch] = await Promise.all([
+          Promise.all(entries.slice(offset, offset + 2).map(loadPartition)),
+          offset === 0 && decode === decodeParquet ? decoder() : null,
+        ]);
         for (const {entry, buffer} of batch) {
           const rows = await decode(buffer);
           const list = grouped.get(entry.metric);
@@ -166,9 +186,21 @@ export function makeRowsLoader(metrics, {
         }
       }
       const output = Object.fromEntries(Object.entries(metrics).map(([name, metric]) => [name, grouped.get(metric)]));
+      const rowCount = [...grouped.values()].reduce((total, rows) => total + rows.length, 0);
+      // Keep at most one small decoded selection per dashboard loader. Wiki
+      // detail partitions contain the whole available history, so date and
+      // bucket changes normally reuse this exact authenticated data.
+      if (rowCount <= maxDecodedRows) {
+        for (const rows of grouped.values()) {
+          for (const row of rows) Object.freeze(row);
+          Object.freeze(rows);
+        }
+        decoded = {key, rowCount, output: Object.freeze(output)};
+      } else {
+        decoded = undefined;
+      }
       emitLoad({wiki, metrics: [...new Set(Object.values(metrics))].sort(), compressedBytes,
-        rows: Object.values(output).reduce((total, rows) => total + rows.length, 0), cacheHits,
-        durationMs: performance.now() - started});
+        rows: rowCount, cacheHits, durationMs: performance.now() - started});
       return output;
     })();
     pending.set(key, task);

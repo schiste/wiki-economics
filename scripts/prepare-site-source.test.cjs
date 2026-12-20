@@ -21,6 +21,7 @@ test("clean site sources exclude stale state and contain only the reviewed cache
   fs.mkdirSync(dataDir);
   fs.mkdirSync(vendorCacheDir);
   fs.writeFileSync(path.join(sourceDir, "index.md"), "page");
+  fs.writeFileSync(path.join(sourceDir, "account-data.json.js"), 'process.stdout.write(JSON.stringify({schema_version: 1, license_spdx: "MIT", reports: []}));');
   fs.writeFileSync(path.join(sourceDir, ".observablehq", "cache", "stale"), "stale");
   fs.writeFileSync(path.join(sourceDir, "data", "stale"), "stale");
   const rankingPath = path.join(sourceDir, "top-wikipedias.json");
@@ -39,5 +40,7 @@ test("clean site sources exclude stale state and contain only the reviewed cache
   assert.equal(fs.readFileSync(path.join(destinationDir, ".observablehq", "cache", "reviewed"), "utf8"), "reviewed");
   assert.equal(fs.readFileSync(path.join(destinationDir, "data", "defaults.json"), "utf8"), "defaults");
   assert.equal(fs.readFileSync(path.join(destinationDir, "data", "manifest.json"), "utf8"), "current manifest");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(destinationDir, "account-data.json"), "utf8")), {schema_version: 1, license_spdx: "MIT", reports: []});
+  assert.equal(fs.statSync(path.join(destinationDir, "account-data.json")).mtime.getTime(), fs.statSync(manifestPath).mtime.getTime());
   assert.equal(fs.readFileSync(path.join(dataDir, "manifest.json"), "utf8"), "stale manifest");
 });

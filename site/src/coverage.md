@@ -10,20 +10,24 @@ These are the public editions in the current release. Select a language to inspe
 ```js
 import {editionName} from "./components/filters.js"
 const meta = await FileAttachment("data/meta_labor.json").json()
-const accounts = await FileAttachment("data/_staging/account-creations/svwiki.json").json()
-const editions = meta.rangeByWiki.filter(d => d.wiki !== "all").sort((a,b) => editionName(a.wiki).localeCompare(editionName(b.wiki)))
+import {accountReportIndex} from "./components/account-cohorts.js"
+const accounts = accountReportIndex(await FileAttachment("account-data.json").json())
+const activityRanges = new Map(meta.rangeByWiki.filter(d => d.wiki !== "all").map(d => [d.wiki, d]))
+const editions = [...new Set([...activityRanges.keys(), ...accounts.keys()])]
+  .map(wiki => activityRanges.get(wiki) ?? {wiki, mn: null, mx: null})
+  .sort((a,b) => editionName(a.wiki).localeCompare(editionName(b.wiki)))
 ```
 
 **${editions.length} editions** · Latest activity through **${meta.maxMonth}**. Each monthly release extends the observation window. A partial year includes only the months processed so far.
 
 ```js
-html`<table><thead><tr><th>Wikipedia</th><th>Code</th><th>From</th><th>Through</th></tr></thead>
-<tbody>${editions.map(d => html`<tr><td><a href=${"/labor?wiki="+d.wiki}>${editionName(d.wiki)}</a></td><td>${d.wiki}</td><td>${d.mn}</td><td>${d.mx}</td></tr>`)}</tbody></table>`
+html`<table><thead><tr><th>Wikipedia</th><th>Code</th><th>From</th><th>Through</th><th>Registrations</th></tr></thead>
+<tbody>${editions.map(d => html`<tr><td><a href=${(activityRanges.has(d.wiki) ? "/labor?wiki=" : "/account-creations?wiki=")+d.wiki}>${editionName(d.wiki)}</a></td><td>${d.wiki}</td><td>${d.mn ?? "—"}</td><td>${d.mx ?? "—"}</td><td>${accounts.has(d.wiki) ? html`<a href=${"/account-creations?wiki=" + d.wiki}>Through ${accounts.get(d.wiki).snapshot}</a>` : "Awaiting report"}</td></tr>`)}</tbody></table>`
 ```
 
 ## Where coverage differs
 
-- [Account creation](/account-creations) covers Swedish registration cohorts through ${d3.max(accounts.rows, d => d.year_month)}. Its observation snapshot is ${accounts.snapshot}.
+- [Account creation](/account-creations) covers ${accounts.size} editions with validated registration reports. Each edition has its own logging coverage and observation snapshot.
 - [Edit variation](/edit-variation) publishes the 20 largest weekly surges per edition. Filtering by year narrows that list.
 - [Patrol](/patrol) relies on local review logs. Logging practices and automated review rights vary by edition and year.
 - [Compare editions](/compare) uses a common time window and leaves out the latest potentially incomplete year.
