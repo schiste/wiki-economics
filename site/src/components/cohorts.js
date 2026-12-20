@@ -89,3 +89,11 @@ export function summarizeCohortActivity(rows, selectedTiers = COHORT_ACTIVITY_TI
     cohorts: distribution,
   };
 }
+
+/** Align observed cells only. A cohort's first calendar year is the baseline. */
+export function retentionGrid(heatmap, byAge) {
+  const cells = byAge ? heatmap.filter(row => row.years_since > 0) : heatmap;
+  const column = byAge ? "years_since" : "year";
+  const years = [...new Set(cells.map(row => row[column]))].sort((a, b) => a - b);
+  return {cells, column, domain: ["n=", ...years]};
+}
