@@ -103,3 +103,13 @@ test("selection remains interactive before publication and cannot substitute unf
   assert.match(cohortPage, /allSelected \? allPopulationCohorts : \[\]/);
   assert.match(cohortPage, /visibleCohorts.length > 0 \? pageExportBar/);
 });
+
+test("cohort links restore and synchronize both controls without reloading", async () => {
+  const controls = await readFile(new URL("./src/components/cohort-filters.js", import.meta.url), "utf8");
+  assert.match(controls, /readUrlFilters\(extraKeys\)/);
+  assert.match(controls, /wikis\.includes\(shared\?\.wiki\)/);
+  assert.match(controls, /checked=\$\{tiers\.includes\(tier\)\}/);
+  assert.match(controls, /wikiInput\.addEventListener\("input", syncSelection\)/);
+  assert.match(controls, /tierInput\.addEventListener\("input", syncSelection\)/);
+  assert.match(controls, /writeUrlFilters\(\{\s*wiki: wikiInput.value,\s*activityTiers: count === boxes.length \? undefined : selected,/);
+});
