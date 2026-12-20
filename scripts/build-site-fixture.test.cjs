@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const {after, test} = require("node:test");
 const {
+  GENERATED_ATTACHMENTS,
   REQUIRED_ATTACHMENTS,
   REQUIRED_PAGES,
   REQUIRED_ROOT_FILES,
@@ -46,7 +47,7 @@ test("built site verification requires every page and hashed attachment", () => 
   for (const page of REQUIRED_PAGES) {
     fs.writeFileSync(path.join(dist, page), '<!doctype html><a href="/legal">Legal</a>');
   }
-  for (const attachment of REQUIRED_ATTACHMENTS) {
+  for (const attachment of [...REQUIRED_ATTACHMENTS, ...GENERATED_ATTACHMENTS]) {
     const extension = path.extname(attachment);
     const stem = attachment.slice(0, -extension.length);
     const destination = path.join(data, `${stem}.deadbeef${extension}`);
@@ -72,11 +73,16 @@ test("built site verification requires every page and hashed attachment", () => 
           .map((name) => ({name, license_spdx: "MIT"}))
           .concat(browserDownloads),
       }));
+    } else if (attachment === "account-data.json") {
+      fs.writeFileSync(destination, JSON.stringify({schema_version: 1, license_spdx: "MIT", reports: []}));
     } else {
       fs.writeFileSync(destination, "fixture");
     }
   }
 
+  const decoder = path.join(data, "parquet-decoder.wasm.deadbeef.gz");
+  assert.throws(() => verifyBuild(dist), /missing compressed Parquet decoder/);
+  fs.writeFileSync(decoder, "compressed fixture");
   assert.deepEqual(verifyBuild(dist), listFiles(dist));
   const manifestPath = path.join(data, "manifest.deadbeef.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
@@ -97,10 +103,10 @@ test("built site verification fails closed on legal and manifest regressions", (
   writeBrowserData(dist);
   for (const file of REQUIRED_ROOT_FILES) fs.writeFileSync(path.join(dist, file), "User-agent: *\n");
   for (const page of REQUIRED_PAGES) fs.writeFileSync(path.join(dist, page), '<a href="/legal">Legal</a>');
-  for (const attachment of REQUIRED_ATTACHMENTS) {
+  for (const attachment of [...REQUIRED_ATTACHMENTS, ...GENERATED_ATTACHMENTS]) {
     const extension = path.extname(attachment);
     const stem = attachment.slice(0, -extension.length);
-    fs.writeFileSync(path.join(data, `${stem}.deadbeef${extension}`), attachment === "manifest.json" ? "{}" : "fixture");
+    fs.writeFileSync(path.join(data, `${stem}.deadbeef${extension}`), attachment === "manifest.json" ? "{}" : attachment === "account-data.json" ? JSON.stringify({schema_version: 1, license_spdx: "MIT", reports: []}) : "fixture");
   }
 
   fs.writeFileSync(path.join(dist, "inequality.html"), "<!doctype html>");

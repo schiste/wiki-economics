@@ -191,7 +191,7 @@ display(withExport(Plot.plot({
     <a href="/patrol"><span>05</span><strong>Patrol</strong><small>How quickly are edits reviewed?</small></a>
     <a href="/business"><span>06</span><strong>Community health</strong><small>How many edits are reverted?</small></a>
     <a href="/edit-variation"><span>07</span><strong>Edit variation</strong><small>Which articles saw the biggest spikes?</small></a>
-    <a href="/account-creations"><span>08</span><strong>Account creation</strong><small>How many Swedish accounts ever edit?</small></a>
+    <a href="/account-creations"><span>08</span><strong>Account creation</strong><small>How many new accounts start editing?</small></a>
     <a href="/compare"><span>09</span><strong>Compare editions</strong><small>How do communities differ?</small></a>
   </div>
 </section>

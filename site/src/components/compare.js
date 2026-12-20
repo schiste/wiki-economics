@@ -62,7 +62,7 @@ export function comparisonSeries(editions, selection) {
   });
 
   const cutoff = Math.min(...series.map(entry => entry.last)) - 1;
-  const start = metric === "retention" ? cohort + 1 : Math.max(...series.map(entry => entry.first));
+  const start = metric === "retention" ? cohort : Math.max(...series.map(entry => entry.first));
   if (!Number.isFinite(cutoff) || !Number.isInteger(start) || start > cutoff) {
     return {rows: [], baseline: null, cutoff: null};
   }
@@ -72,12 +72,25 @@ export function comparisonSeries(editions, selection) {
     if (metric === "retention") {
       const byYear = new Map(history.filter(row => Number(row.cohort_year) === cohort)
         .map(row => [Number(row.year), row]));
+      const entry = byYear.get(cohort);
+      // The first-edit year is the original cohort. Use its size as the
+      // fixed denominator, even when a follow-up year is unavailable.
+      const population = Number.isSafeInteger(entry?.initial_editors)
+        && entry.initial_editors > 0
+        && entry.initial_editors === entry.survived_editors
+        ? entry.initial_editors : null;
       return years.map(year => {
         const observed = byYear.get(year);
+        const observedCount = observed?.survived_editors;
+        const valid = population !== null
+          && observed?.initial_editors === population
+          && Number.isSafeInteger(observedCount)
+          && observedCount >= 0
+          && observedCount <= population;
         return {
           wiki, year, cohort_year: cohort, x: year - cohort,
-          editors: observed?.survived_editors ?? null,
-          population: observed?.initial_editors ?? null,
+          editors: valid ? observedCount : null,
+          population,
         };
       });
     }

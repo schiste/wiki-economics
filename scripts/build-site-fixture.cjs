@@ -25,8 +25,8 @@ const REQUIRED_PAGES = [
   "patrol.html",
 ];
 const REQUIRED_ROOT_FILES = ["robots.txt"];
+const GENERATED_ATTACHMENTS = ["account-data.json"];
 const REQUIRED_ATTACHMENTS = [
-  "svwiki.json",
   "defaults_business.json",
   "defaults_edit_variation.json",
   "defaults_gdp.json",
@@ -86,12 +86,17 @@ function verifyBuild(distDir) {
     }
   }
   const files = listFiles(distDir);
-  for (const attachment of REQUIRED_ATTACHMENTS) {
+  for (const attachment of [...REQUIRED_ATTACHMENTS, ...GENERATED_ATTACHMENTS]) {
     const escaped = attachment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const hashedName = new RegExp(`(?:^|[/\\\\])${escaped.replace(/\\\.(json|parquet)$/, "\\.[a-f0-9]+\\.$1")}$`);
     if (!files.some((file) => hashedName.test(file))) {
       throw new Error(`Observable build is missing data attachment ${attachment}`);
     }
+  }
+  const accountIndexFile = files.find(file => /(?:^|[/\\])account-data\.[a-f0-9]+\.json$/.test(file));
+  const accountIndex = JSON.parse(fs.readFileSync(path.join(distDir, accountIndexFile), "utf8"));
+  if (accountIndex.schema_version !== 1 || accountIndex.license_spdx !== "MIT" || !Array.isArray(accountIndex.reports)) {
+    throw new Error("Observable build has an invalid or unlicensed account creation index");
   }
   const browserIndexPath = path.join(distDir, "browser-data", "index.json");
   const browserIndex = JSON.parse(fs.readFileSync(browserIndexPath, "utf8"));
@@ -137,6 +142,9 @@ function verifyBuild(distDir) {
     ...licensedNames,
   ].some((attachment) => !licensedDownloads.has(attachment))) {
     throw new Error("Observable build has a downloadable artifact without a discoverable MIT license");
+  }
+  if (!files.some(file => /(?:^|[/\\])parquet-decoder\.wasm\.[a-f0-9]+\.gz$/.test(file))) {
+    throw new Error("Observable build is missing compressed Parquet decoder");
   }
   return files;
 }
@@ -198,6 +206,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  GENERATED_ATTACHMENTS,
   REQUIRED_ATTACHMENTS,
   REQUIRED_PAGES,
   REQUIRED_ROOT_FILES,

@@ -6,7 +6,7 @@ export function relatedView(source, destination) {
   const target = new URL(destination);
   if (target.origin !== source.origin || target.pathname === source.pathname ||
       target.searchParams.has("wiki") || target.searchParams.has("wikis")) return target;
-  if (!detailed.has(target.pathname) && !["/cohorts", "/edit-variation", "/compare"].includes(target.pathname)) return target;
+  if (!detailed.has(target.pathname) && !["/cohorts", "/edit-variation", "/compare", "/account-creations"].includes(target.pathname)) return target;
   const from = source.searchParams;
   const wiki = from.get("wiki") ?? from.get("wikis")?.split(",")[0];
   if (!wiki || !/^[a-z0-9_]+wiki$/.test(wiki)) return target;

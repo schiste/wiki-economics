@@ -23,7 +23,12 @@ const check = (name, paths, violates, fixture) => {
   }
 };
 
-const client = [...sources.keys()].filter(path => path.startsWith("site/src/"));
+// Observable executes these data-file loaders in Node during the build. They
+// are server modules even though the framework requires them beside the data
+// attachments in the source directory. Keep the exception explicit.
+const dataLoaders = new Set(["site/src/portfolio.json.js", "site/src/account-data.json.js"]);
+const isClient = path => path.startsWith("site/src/") && !dataLoaders.has(path);
+const client = [...sources.keys()].filter(isClient);
 check("Keep heavy utility barrels out of the dashboard", client,
   source => /(?:from\s+|import\s*\(\s*)["'](?:npm:)?(?:lodash|moment|lucide-react|@mui\/icons-material)(?:@[\d.]+)?["']/.test(source),
   'import icons from "npm:lucide-react"');
@@ -57,13 +62,13 @@ function checkLayers(files) {
     visiting.add(path);
     const imports = /\b(?:from\s+|(?:import|require)\s*(?:\(\s*)?)["']([^"']+)["']/g;
     for (const [, specifier] of files.get(path).matchAll(imports)) {
-      const target = join(dirname(path), specifier);
-      if (path.startsWith("site/src/") &&
-          (specifier.startsWith("node:") || specifier.endsWith(".cjs") ||
+      const target = specifier.startsWith("/") ? join("site/src", specifier) : join(dirname(path), specifier);
+      if (isClient(path) &&
+          (specifier.startsWith("node:") || specifier.endsWith(".cjs") || dataLoaders.has(target) ||
            (specifier.startsWith(".") && !target.startsWith("site/src/")))) {
         throw new Error(path + " imports a server dependency: " + specifier);
       }
-      if (specifier.startsWith(".") && files.has(target)) visit(target);
+      if ((specifier.startsWith(".") || specifier.startsWith("/")) && files.has(target)) visit(target);
     }
     visiting.delete(path);
     visited.add(path);
@@ -73,7 +78,9 @@ function checkLayers(files) {
 
 checkLayers(modules);
 if (process.argv.includes("--probe")) {
-  for (const source of ['import "./a.js"', 'import "../admin-server.cjs"']) {
+  checkLayers(new Map([["site/src/account-data.json.js", 'import "node:fs"']]));
+  for (const source of ['import "./a.js"', 'import "../admin-server.cjs"',
+    'import "./account-data.json.js"', 'import "./portfolio.json.js"', 'import "/account-data.json.js"']) {
     let rejected = false;
     try { checkLayers(new Map([["site/src/a.js", source]])); }
     catch (error) { rejected = /Circular dependency|server dependency/.test(error.message); }

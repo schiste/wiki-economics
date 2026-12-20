@@ -24,7 +24,7 @@ const connections = {
   "/inequality": ["/gdp", "What do these editors produce?", "concentration"],
   "/edit-variation": ["/gdp", "How much content remains?", "namespace"],
   "/patrol": ["/business", "How many edits survive?", "patrol"],
-  "/account-creations": ["/cohorts?wiki=svwiki", "How long do Swedish editors stay?", "active"],
+  "/account-creations": ["/cohorts", "How long do new editors stay?", "active"],
   "/compare": ["/cohorts", "Explore individual cohorts", "retention"],
 };
 
