@@ -1,7 +1,7 @@
 import {allEditorCohortDistribution, editionCohorts} from "./cohorts.js";
 
-export const COMPARE_METRICS = Object.freeze(["newcomers", "retention"]);
-export const COMPARE_MODES = Object.freeze(["absolute", "relative", "indexed"]);
+const COMPARE_METRICS = Object.freeze(["newcomers", "retention"]);
+const COMPARE_MODES = Object.freeze(["absolute", "relative", "indexed"]);
 
 export function comparisonYears(editions, wikis) {
   return [...new Set(wikis.flatMap(wiki =>

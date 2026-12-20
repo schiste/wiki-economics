@@ -1,10 +1,11 @@
+import {readPersistedFilters, writePersistedFilters} from "./filter-storage.js";
 import {html} from "npm:htl@1.0.0";
 
 const storageKey = "wiki-econ.views.v1";
 
 export function savedViews() {
   try {
-    const list = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
+    const list = readPersistedFilters(storageKey);
     if (!Array.isArray(list)) return [];
     return list.filter(item => typeof item?.url === "string" && item.url.startsWith("/")
       && new URL(item.url, location.origin).origin === location.origin
@@ -15,13 +16,9 @@ export function savedViews() {
 }
 
 export function persist(views, status) {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(views));
-    return true;
-  } catch {
-    status.textContent = "Browser storage unavailable. Copy the link instead.";
-    return false;
-  }
+  if (writePersistedFilters(views, storageKey)) return true;
+  status.textContent = "Browser storage unavailable. Copy the link instead.";
+  return false;
 }
 
 export function library() {

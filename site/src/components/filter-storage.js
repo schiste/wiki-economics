@@ -21,10 +21,11 @@ export function readPersistedFilters(storageKey = FILTER_STATE_STORAGE_KEY) {
 
 export function writePersistedFilters(state, storageKey = FILTER_STATE_STORAGE_KEY) {
   const storage = getFilterStorage();
-  if (!storage) return;
+  if (!storage) return false;
   try {
     storage.setItem(storageKey, JSON.stringify(state));
+    return true;
   } catch {
-    // Ignore storage failures so filters keep working in private mode.
+    return false;
   }
 }
