@@ -56,14 +56,14 @@ test("invalid scopes and non-conserving cohort rows fail closed", () => {
 });
 
 test("the registration index validates each edition and leaves missing data unavailable", async () => {
-  const {accountReportIndex, accountReportFor, validateAccountReport} = await import("./src/components/account-cohorts.js");
+  const {accountReportIndex, validateAccountReport} = await import("./src/components/account-cohorts.js");
   const report = {schema_version: 2, wiki: "svwiki", snapshot: "2026-01",
     license_spdx: "MIT", metric_version: "test", logging_dump_date: "20260201", rows: [cohort]};
   const french = {...report, wiki: "frwiki"};
   const index = accountReportIndex({schema_version: 1, license_spdx: "MIT", reports: [report, french]});
-  assert.equal(accountReportFor(index, "svwiki"), report);
-  assert.equal(accountReportFor(index, "frwiki"), french);
-  assert.equal(accountReportFor(index, "enwiki"), null);
+  assert.equal(index.get("svwiki"), report);
+  assert.equal(index.get("frwiki"), french);
+  assert.equal(index.get("enwiki"), undefined);
   assert.equal(accountReportIndex({schema_version: 1, license_spdx: "MIT", reports: []}).size, 0);
   assert.throws(() => validateAccountReport(french, "svwiki"), /Invalid account creation report/);
   assert.throws(() => validateAccountReport({...report, rows: [cohort, cohort]}), /duplicate account creation month/);

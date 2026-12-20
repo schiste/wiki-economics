@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {compressedWasmResponse, makeRowsLoader} from "./src/components/browser-data.js";
+import {compressedWasmResponse} from "./src/components/decoder-response.js";
+import {makeRowsLoader} from "./src/components/browser-data.js";
 
 const hash = "a".repeat(64);
 const partition = {metric: "gdp", scope: "wiki", wiki: "nlwiki", file: "browser-data/gdp/nlwiki.parquet",

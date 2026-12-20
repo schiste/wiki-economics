@@ -15,7 +15,7 @@ import * as Inputs from "npm:@observablehq/inputs"
 import * as Plot from "npm:@observablehq/plot"
 import {fmtNum, toPeriod, createWikiPicker, editionName} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
-import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope, accountReportIndex, accountReportFor} from "./components/account-cohorts.js"
+import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope, accountReportIndex} from "./components/account-cohorts.js"
 
 const [accountDocument, meta] = await Promise.all([
   FileAttachment("account-data.json").json(),
@@ -33,7 +33,7 @@ const wiki = view(createWikiPicker(accountWikis, defaultWiki))
 ```
 
 ```js
-const report = accountReportFor(reports, wiki)
+const report = reports.get(wiki) ?? null
 const coverageStart = d3.min(report?.rows ?? [], d => d.year_month)
 const coverageEnd = d3.max(report?.rows ?? [], d => d.year_month)
 const accountEdition = editionName(wiki) + " Wikipedia"

@@ -101,8 +101,3 @@ export function accountReportIndex(document) {
   }
   return reports;
 }
-
-/** Use the exact edition requested, including editions still awaiting a report. */
-export function accountReportFor(reports, wiki) {
-  return reports.get(wiki) ?? null;
-}

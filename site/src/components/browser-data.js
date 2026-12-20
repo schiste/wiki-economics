@@ -1,25 +1,10 @@
+import {compressedWasmResponse} from "./decoder-response.js";
 import {createBrowserCache} from "./browser-cache.js";
 import {ALL_WIKIS, isAllWikis} from "./wiki-scope.js";
 
 const DEFAULT_INDEX_URL = "/browser-data/index.json";
 let decoderPromise;
 const DEFAULT_MAX_DECODED_ROWS = 50_000;
-
-/** The tool's static server sends raw files without HTTP gzip encoding. */
-export async function compressedWasmResponse(compressedUrl, rawUrl, {
-  fetchImpl = (...args) => fetch(...args),
-  DecompressionStreamImpl = globalThis.DecompressionStream,
-} = {}) {
-  // Older browsers can initialize from the original vendored module.
-  if (!DecompressionStreamImpl) return rawUrl;
-  const response = await fetchImpl(compressedUrl);
-  if (!response.ok || !response.body) {
-    throw new Error(`Unable to load compressed Parquet decoder (${response.status})`);
-  }
-  return new Response(response.body.pipeThrough(new DecompressionStreamImpl("gzip")), {
-    headers: {"Content-Type": "application/wasm"},
-  });
-}
 
 function decoder() {
   if (!decoderPromise) {
