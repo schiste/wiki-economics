@@ -172,3 +172,7 @@ check("Keep filter summaries sticky across screen sizes", [dashboardStyle],
 check("Keep dashboard explanations as wide as their charts", [dashboardStyle],
   css => /\.(?:page-intro|portfolio-deck|note|methodology)\b[^{}]*\{[^{}]*\bmax-(?:width|inline-size):\s*\d+(?:\.\d+)?(?:ch|rem|em|px)\b/.test(css),
   "#observablehq-main .note { max-width: 80ch; }");
+
+check("Leave space for account chart count labels", ["site/src/account-creations.md"],
+  source => /y:\s*\{grid: true, label: "(?:Permanent local accounts|Accounts indefinitely locally blocked)/.test(source),
+  'y: {grid: true, label: "Permanent local accounts", zero: true}');
