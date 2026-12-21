@@ -137,6 +137,14 @@ function aggregateByPeriod(rows, {sumCols = [], avgCols = []} = {}) {
   return result;
 }
 
+// Reserve space for signed ticks while keeping the plot readable on phones.
+export const countAxis = {
+  marginLeft: 60,
+  y: {grid: true, tickFormat: new Intl.NumberFormat("en", {
+    notation: "compact", maximumSignificantDigits: 4
+  }).format},
+};
+
 /**
  * Format large numbers: 1234567 → "1.2M", 45000 → "45K", 900 → "900"
  */

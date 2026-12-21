@@ -11,7 +11,7 @@ Track active editors, arrivals and departures over time. To group editors by the
 </div>
 
 ```js
-import {makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, filterActivityTiers, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateActivityByPeriod, aggregateChurn, wikiMatches} from "./components/filters.js"
+import {makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, filterActivityTiers, countAxis, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateActivityByPeriod, aggregateChurn, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {communityActivity} from "./components/community.js"
 import {identityTransition} from "./components/editor-identities.js"
@@ -126,9 +126,10 @@ ${editorIdentityTransition ? html`<strong>Measurement boundary:</strong> tempora
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-  y: {grid: true, label: "Active editor identities"},
+  y: {...countAxis.y, label: "Active editor identities"},
   marks: [
     Plot.areaY(workforce, {x: "period", y: "unique_editors", fill: "steelblue", fillOpacity: 0.2}),
     Plot.lineY(workforce, {x: "period", y: "unique_editors", stroke: "steelblue", strokeWidth: 1.5}),
@@ -194,10 +195,11 @@ if (useDefaults) {
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: ["registered", "temporary", "anonymous", "bot"], range: ["#397fbd", "#9674cb", "#87919e", "#d49a37"]},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-  y: {grid: true, label: "Editor identities"},
+  y: {...countAxis.y, label: "Editor identities"},
   marks: [
     Plot.lineY(typeAgg, {x: "period", y: "editors", stroke: "user_type", strokeWidth: 1.5}),
     ...(editorIdentityTransition ? [Plot.ruleX([editorIdentityTransition.period], {stroke: "#b45309", strokeWidth: 2, strokeDasharray: "5,4"})] : []),
@@ -245,10 +247,11 @@ const activeMix = observedActivity.flatMap(d => [
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 330,
   color: {legend: true, domain: ["New editors", "Previously active editors"], range: ["#258b80", "#2674a6"]},
   x: {type: "band", label: "Period", tickRotate: -45, tickFilter: (d, i) => i % churnTick === 0},
-  y: {grid: true, label: "Active registered editors"},
+  y: {...countAxis.y, label: "Active registered editors"},
   marks: [
     Plot.barY(activeMix, {x: "period", y: "count", fill: "group"}),
     Plot.tip(activeMix, Plot.pointer({x: "period", y: "count", title: d => `${d.period}\n${d.group}: ${fmtNum(d.count)}\nTotal active: ${fmtNum(d.active_editors)}`})),

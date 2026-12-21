@@ -11,7 +11,7 @@ Gross bytes measure additions. Net bytes subtract removals. Choose an edition an
 </div>
 
 ```js
-import {aggregateGdpByPeriod, filterRows, filterActivityTiers, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, nsLabel, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
+import {aggregateGdpByPeriod, filterRows, filterActivityTiers, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, nsLabel, countAxis, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
 const meta = await FileAttachment("data/meta_gdp.json").json()
@@ -166,10 +166,11 @@ const outputColor = breakdown ? typeColor : {
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: outputColor,
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-  y: {grid: true, label: outputAxis, percent: outputMeasure === "revert_rate"},
+  y: {...countAxis.y, label: outputAxis, percent: outputMeasure === "revert_rate"},
   marks: [
     Plot.lineY(outputSeries, {x: "period", y: "value", stroke: breakdown ? "user_type" : "metric", strokeWidth: 1.5}),
     Plot.ruleY([0]),
@@ -254,10 +255,11 @@ How much net content does a typical edit add or remove?
 withExport(breakdown
   ? Plot.plot({
       width,
+      marginLeft: countAxis.marginLeft,
       height: 300,
       color: typeColor,
       x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-      y: {grid: true, label: "Net bytes per edit"},
+      y: {...countAxis.y, label: "Net bytes per edit"},
       marks: [
         Plot.lineY(byType, {x: "period", y: d => d.total_edits > 0 ? d.net_bytes / d.total_edits : 0, stroke: "user_type", strokeWidth: 1.5}),
         Plot.tip(byType, Plot.pointerX({x: "period", y: d => d.total_edits > 0 ? d.net_bytes / d.total_edits : 0, stroke: "user_type", title: d => `${d.period}\n${d.user_type}\n${fmtBytes(d.total_edits > 0 ? d.net_bytes / d.total_edits : 0)}/edit\nEdits: ${fmtNum(d.total_edits)}`})),
@@ -266,9 +268,10 @@ withExport(breakdown
     })
   : Plot.plot({
       width,
+      marginLeft: countAxis.marginLeft,
       height: 300,
       x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-      y: {grid: true, label: "Net bytes per edit"},
+      y: {...countAxis.y, label: "Net bytes per edit"},
       marks: [
         Plot.lineY(output, {x: "period", y: d => d.total_edits > 0 ? d.net_bytes / d.total_edits : 0, stroke: "var(--theme-foreground-focus)", strokeWidth: 1.5}),
         Plot.tip(output, Plot.pointerX({x: "period", y: d => d.total_edits > 0 ? d.net_bytes / d.total_edits : 0, title: d => `${d.period}\n${fmtBytes(d.total_edits > 0 ? d.net_bytes / d.total_edits : 0)}/edit\nNet: ${fmtBytes(d.net_bytes)}\nEdits: ${fmtNum(d.total_edits)}`})),
@@ -352,10 +355,11 @@ const tierFmt = (tierMetric === "gross_bytes" || tierMetric === "net_bytes") ? f
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: tierOrder, range: tierColors},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tierTick === 0},
-  y: {grid: true, label: ({editors: "Editors", total_edits: "Edits", gross_bytes: "Gross bytes", net_bytes: "Net bytes"})[tierMetric]},
+  y: {...countAxis.y, label: ({editors: "Editors", total_edits: "Edits", gross_bytes: "Gross bytes", net_bytes: "Net bytes"})[tierMetric]},
   marks: [
     Plot.barY(tiersAgg, Plot.stackY({x: "period", y: tierMetric, fill: "activity_tier", order: d => tierOrder.indexOf(d.activity_tier)})),
     Plot.tip(tiersAgg, Plot.pointerX(Plot.stackY({x: "period", y: tierMetric, fill: "activity_tier", order: d => tierOrder.indexOf(d.activity_tier), title: d => `${d.period}\n${d.activity_tier}\n${tierFmt(d[tierMetric])}`}))),
@@ -508,10 +512,11 @@ if (useDefaults) {
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-  y: {grid: true, label: "Edits"},
+  y: {...countAxis.y, label: "Edits"},
   marks: [
     Plot.barY(sectorAgg, Plot.stackY({x: "period", y: "edits", fill: "ns_label", order: "sum"})),
     Plot.tip(sectorAgg, Plot.pointerX(Plot.stackY({x: "period", y: "edits", fill: "ns_label", order: "sum", title: d => `${d.period}\n${d.ns_label}\nEdits: ${fmtNum(d.edits)}\nGross: ${fmtBytes(d.gross_bytes)}\nNet: ${fmtBytes(d.net_bytes)}`}))),

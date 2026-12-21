@@ -11,7 +11,7 @@ Follow new editors from their first edit to later milestones. The charts also sh
 </div>
 
 ```js
-import {queryGrouped, filterRows, filterActivityTiers, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateChurn, aggregateCohorts, aggregateFunnel, wikiMatches} from "./components/filters.js"
+import {queryGrouped, filterRows, filterActivityTiers, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, countAxis, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateChurn, aggregateCohorts, aggregateFunnel, wikiMatches} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {aggregateEditSurvival} from "./components/business-metrics.js"
 
@@ -316,10 +316,11 @@ const funnelTick = Math.max(1, Math.floor(tierAgg.filter(d => d.tier === tierOrd
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
-  y: {grid: true, label: "Editors"},
+  y: {...countAxis.y, label: "Editors"},
   marks: [
     Plot.areaY(tierAgg.filter(d => tierOrder.includes(d.tier)), {
       x: "period", y: "editors", fill: "tier",
@@ -423,9 +424,10 @@ What is the estimated cumulative net contribution by first-edit cohort?
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   x: {type: "band", label: "Cohort year", tickRotate: -45},
-  y: {grid: true, label: "Estimated LTV (bytes)"},
+  y: {...countAxis.y, label: "Estimated LTV (bytes)"},
   color: {scheme: "blues"},
   marks: [
     Plot.barY(ltvByCohort, {x: "cohort", y: "ltv_bytes", fill: "ltv_bytes", tip: true,
@@ -517,10 +519,11 @@ How does net output differ across activity bands?
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
-  y: {grid: true, label: "Net bytes"},
+  y: {...countAxis.y, label: "Net bytes"},
   marks: [
     Plot.lineY(tierAgg.filter(d => tierOrder.includes(d.tier)), {
       x: "period", y: "net_bytes", stroke: "tier", strokeWidth: 1.5,
@@ -603,10 +606,11 @@ const bytesPerEditorByTier = tierAgg
 ```js
 withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
   x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
-  y: {grid: true, label: "Net bytes per editor"},
+  y: {...countAxis.y, label: "Net bytes per editor"},
   marks: [
     Plot.lineY(bytesPerEditorByTier, {x: "period", y: "bytes_per_editor", stroke: "tier", strokeWidth: 1.5}),
     Plot.tip(bytesPerEditorByTier, Plot.pointerX({x: "period", y: "bytes_per_editor", stroke: "tier",
