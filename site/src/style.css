@@ -1516,16 +1516,15 @@ body.wk-loading .wk-progress-status {
     width: 100% !important;
   }
 
+  .filters-bar form:has(input[type="checkbox"]):not(:has(> input[type="checkbox"])) > div {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
   .filters-bar form:has(input[type="checkbox"]):not(.activity-options, :has(> input[type="checkbox"])) > div {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
-  }
-
-  .filters-bar .filters-row form.activity-options > div {
-    display: grid;
-    flex-wrap: wrap;
-    max-width: 100%;
   }
 
   .filters-bar form div > label:has(input[type="checkbox"]),
@@ -1936,7 +1935,7 @@ body.wk-loading .wk-progress-status {
 .chart-scope { font:500 .83rem/1.5 var(--wk-sans); color:var(--wk-text-primary); }
 #observablehq-main .chart-section .note { line-height:1.55; }
 @media (max-width:740px) {
-  .cohort-filters .filters-row .cohort-buckets > div { grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr)); }
+  .cohort-filters .filters-row .cohort-buckets > div { grid-template-columns:repeat(auto-fit,minmax(min(164px,100%),1fr)); }
 }
 
 .series-switches { display:flex; flex-wrap:wrap; gap:var(--wk-control-gap); }
