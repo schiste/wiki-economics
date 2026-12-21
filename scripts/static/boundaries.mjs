@@ -150,3 +150,9 @@ sources.set(patrol, readFileSync(patrol, "utf8"));
 check("Keep registration names and months out of per-account hash maps", [patrol],
   source => /let\s+mut\s+(?:accounts|account_names)\s*=\s*HashMap\b/.test(source),
   "let mut account_names = HashMap::<i64, String>::new();");
+
+const dashboardStyle = "site/src/style.css";
+sources.set(dashboardStyle, readFileSync(dashboardStyle, "utf8"));
+check("Separate charts and summary values with spacing", [dashboardStyle],
+  css => /\.(?:chart-section|kpi-card|portfolio-figure|portfolio-split)\s*\{[^{}]*\b(?:border|box-shadow)\s*:\s*(?!\s*(?:0|none)\s*[;}])[^;}]+/.test(css),
+  ".chart-section { border: 1px solid gray; }");

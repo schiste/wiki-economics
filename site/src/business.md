@@ -6,7 +6,7 @@ title: Community Health
 
 <div class="page-intro">
 
-Explore the sustainability of Wikipedia’s editing community. See whether new contributors keep editing, how activity and content output are distributed, and how frequently edits are reverted. Several indicators adapt business metrics to Wikipedia.
+Follow new editors from their first edit to later milestones. The charts also show who contributes content and how often edits are reverted.
 
 </div>
 

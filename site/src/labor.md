@@ -6,7 +6,7 @@ title: Community
 
 <div class="page-intro">
 
-How many editors contribute, who is joining, and how is the workforce changing? Explore editing activity and newcomers over time, then compare [editor generations](/cohorts).
+Track active editors, arrivals and departures over time. To group editors by the year they started, see [editor cohorts](/cohorts).
 
 </div>
 
@@ -286,4 +286,4 @@ withExport(Plot.plot({
 </details>
 </div>
 
-${html`<div class="note"><a href=${"/cohorts?wiki=" + encodeURIComponent(wiki)}>Explore first-edit cohorts and historical retention →</a></div>`}
+${html`<div class="note"><a href=${"/cohorts?wiki=" + encodeURIComponent(wiki)}>View editor cohorts and retention</a></div>`}

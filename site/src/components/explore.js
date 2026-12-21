@@ -82,6 +82,6 @@ export function installExploration() {
     ? html`<span class="experimental">Experimental</span>` : "";
   const tools = html`<div class="view-tools">${badge}${copy}${save}<a href=${"/learn#" + next[2]}>Reading guide</a>${status}${dialog}</div>`;
   main.querySelector("h1")?.after(tools);
-  main.append(html`<nav class="follow-up" aria-label="Explore next"><a href=${next[0]}>${next[1]} →</a>
+  main.append(html`<nav class="follow-up" aria-label="Explore next"><a href=${next[0]}>${next[1]}</a>
     <a href="/coverage">Data coverage</a></nav>`);
 }
