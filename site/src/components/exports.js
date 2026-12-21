@@ -192,14 +192,17 @@ export function withExport(plot, data, name) {
  */
 export function pageExportBar(datasets) {
   const bar = html`<div class="page-export-bar">
-    <span class="page-export-label">Export</span>
-    <button class="export-btn" data-action="pdf" title="Print / Save as PDF">PDF</button>
+    <strong>Download page data</strong>
+    <button class="export-btn" data-action="pdf" title="Print / Save as PDF">Print or save as PDF</button>
     ${datasets.map(({name}) =>
-      html`<button class="export-btn" data-action="csv" data-name="${name}" title="Download ${name} data as CSV">CSV: ${name}</button>`
+      html`<button class="export-btn" data-action="csv" data-name="${name}" title="Download ${name} data as CSV">CSV · ${name.replaceAll("_", " ")}</button>`
     )}
   </div>`;
 
-  bar.querySelector('[data-action="pdf"]').onclick = () => window.print();
+  bar.querySelector('[data-action="pdf"]').onclick = () => {
+    bar.closest("dialog").close();
+    window.print();
+  };
   bar.querySelectorAll('[data-action="csv"]').forEach((btn, i) => {
     btn.onclick = () => {
       const ds = datasets[i];
@@ -207,5 +210,7 @@ export function pageExportBar(datasets) {
     };
   });
 
-  return html`<details class="download-page"><summary>Download page data</summary>${bar}</details>`;
+  return html`<dialog class="download-page view-dialog" aria-label="Download page data">
+    ${bar}<form method="dialog"><button type="submit">Close</button></form>
+  </dialog>`;
 }

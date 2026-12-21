@@ -162,3 +162,9 @@ check("Keep shared control sizing and focus feedback", [dashboardStyle],
     !/button, select, input[^{}]*\{[^}]*min-height:\s*var\(--wk-control-height\)[^}]*font:\s*var\(--wk-control-font\)/.test(css) ||
     !/button, input, textarea, select[^{}]*:focus-visible\s*\{[^}]*outline:/.test(css),
   ":root { --wk-control-height: 44px; } button { min-height: var(--wk-control-height); }");
+
+check("Keep filter summaries sticky across screen sizes", [dashboardStyle],
+  css => !/\.filters-bar\s*\{[^}]*position:\s*sticky/.test(css) ||
+    !/\.observablehq--block:has\(> \.filters-bar\)\s*\{[^}]*display:\s*contents/.test(css) ||
+    /\.filters-bar(?::not\(\.filters-collapsed\))?\s*\{[^}]*position:\s*(?:relative|static)/.test(css.replace(/@media print\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, "")),
+  ".filters-bar { position: sticky } .observablehq--block:has(> .filters-bar) { display: contents } @media(max-width:740px) { .filters-bar { position: relative } }");

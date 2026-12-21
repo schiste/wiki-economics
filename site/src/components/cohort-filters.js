@@ -1,6 +1,7 @@
+import {filterSummary} from "./filter-summary.js";
 import {html} from "npm:htl@1.0.0";
 import {COHORT_ACTIVITY_TIERS} from "./cohorts.js";
-import {readUrlFilters, writeUrlFilters, createWikiPicker, bucketActions} from "./filters.js";
+import {editionName, readUrlFilters, writeUrlFilters, createWikiPicker, bucketActions} from "./filters.js";
 
 const extraKeys = ["activityTiers"];
 
@@ -28,8 +29,8 @@ export function createCohortFilterBar({wikis, defaultWiki}) {
   const clearAll = html`<button type="button">Clear all</button>`;
   const actions = html`<span class="cohort-filter-actions" role="group" aria-label="Edit bucket actions">${selectAll}${clearAll}</span>`;
   const container = html`<div class="filters-bar cohort-filters">
-    <div class="filters-row">${wikiInput}${actions}${tierInput}</div>
-    <p class="filter-desc">${selectionSummary}</p>
+    <div class="filter-fields filters-row">${wikiInput}${actions}${tierInput}</div>
+    ${filterSummary(selectionSummary)}
   </div>`;
 
   function syncSelection() {
@@ -42,7 +43,8 @@ export function createCohortFilterBar({wikis, defaultWiki}) {
       wiki: wikiInput.value,
       activityTiers: count === boxes.length ? undefined : selected,
     }, extraKeys, params);
-    selectionSummary.textContent = `${count} of ${boxes.length} edit buckets selected`;
+    const scope = count === boxes.length ? "all edit counts" : count ? selected.join(", ") + " in the latest year" : "no edit buckets selected";
+    selectionSummary.textContent = `Showing ${editionName(wikiInput.value)} · ${scope}`;
   }
   wikiInput.addEventListener("input", syncSelection);
   tierInput.addEventListener("input", syncSelection);

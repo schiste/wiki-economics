@@ -26,6 +26,7 @@ import {installExploration} from "./explore.js";
 
 installExploration();
 
+import {filterSummary} from "./filter-summary.js";
 import {readPersistedFilters, writePersistedFilters} from "./filter-storage.js";
 import {editionName, createWikiPicker, bucketActions, rangeActions} from "./filter-controls.js";
 export {editionName, createWikiPicker, bucketActions};
@@ -389,7 +390,7 @@ function persistedNamespacesForWiki(persisted, wiki) {
 /**
  * Build a human-readable description of the active filters.
  */
-function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, namespaces, activityTiers}) {
+function describeFilters({wiki, breakdown, userTypes, granularity, startPeriod, endPeriod, namespaces, activityTiers}) {
   const wikiName = wiki == null ? "all wikis" : editionName(wiki);
   const types = userTypes == null ? null : (userTypes.length ? userTypes.join(", ") : "no user types");
   const gran = granularity ?? "month";
@@ -403,7 +404,7 @@ function describeFilters({wiki, userTypes, granularity, startPeriod, endPeriod, 
   const activityPart = Array.isArray(activityTiers) && activityTiers.length !== tierOptions.length
     ? (activityTiers.length ? `edit count buckets: ${activityTiers.join(", ")}` : "no edit count buckets")
     : null;
-  const parts = [`Showing ${wikiName}`, types, `by ${gran}`, period, nsPart, activityPart].filter(Boolean);
+  const parts = [`Showing ${wikiName}`, types, breakdown && "split by editor type", `by ${gran}`, period, nsPart, activityPart].filter(Boolean);
   return parts.join(" · ");
 }
 
@@ -631,11 +632,11 @@ export function createFilterBar({
   }
 
   // Filter description (updated on every change)
-  const descEl = html`<p class="filter-desc"></p>`;
-  const description = document.createElement("span");
-  descEl.append(description);
+  const description = html`<span role="status"></span>`;
+  const descEl = filterSummary(description);
   function updateDesc() {
-    description.textContent = describeFilters(getValue());
+    description.dataset.summary = describeFilters(getValue());
+    description.textContent = description.dataset.summary;
   }
 
   // Namespace row: accordion + select/clear buttons
@@ -671,14 +672,14 @@ export function createFilterBar({
   const dateRange = html`<span class="date-range">${startInput}${endInput}</span>`;
   const extraEls = resolvedExtraInputs.map(({input}) => input);
   const filtersRow = html`<div class="filters-row">${wikiInput}${userTypesInput || ""}${granularityInput}${dateRange}${extraEls}</div>`;
-  const container = html`<div class="filters-bar">${filtersRow}${nsRow}${descEl}</div>`;
+  const container = html`<div class="filters-bar"><div class="filter-fields">${filtersRow}${nsRow}</div>${descEl}</div>`;
 
   // Expose compound value
   Object.defineProperty(container, "value", {get: getValue, enumerable: true});
 
   const dispatch = () => {
     if (!isValidPeriod(startInput.value) || !isValidPeriod(endInput.value) || startInput.value > endInput.value) {
-      description.textContent = "Enter a valid range in YYYY-MM order. Charts still show the last valid range.";
+      description.textContent = description.dataset.summary + ". Enter a valid range in YYYY-MM order.";
       return;
     }
     updateDesc();
@@ -819,17 +820,6 @@ export function createFilterBar({
   // Set initial description and make the first-paint state shareable
   updateDesc();
   writeUrlFilters(getValue(), extraKeys, new URLSearchParams(location.search));
-
-  // Reparent into <main> so position:sticky works (Observable wraps each
-  // cell in a small .observablehq--block div; sticky only sticks within its parent).
-  requestAnimationFrame(() => {
-    const block = container.closest(".observablehq--block");
-    const main = container.closest("main");
-    if (block && main) {
-      main.insertBefore(container, block);
-      block.style.display = "none";
-    }
-  });
 
   return container;
 }

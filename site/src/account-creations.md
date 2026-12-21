@@ -13,6 +13,7 @@ Accounts are grouped by registration date. The charts show how many made at leas
 ```js
 import * as Inputs from "npm:@observablehq/inputs"
 import * as Plot from "npm:@observablehq/plot"
+import {compactFilters} from "./components/filter-summary.js"
 import {fmtNum, toPeriod, createWikiPicker, editionName} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope, accountReportIndex} from "./components/account-cohorts.js"
@@ -29,7 +30,17 @@ const defaultWiki = reports.keys().next().value ?? accountWikis[0]
 ```
 
 ```js
-const wiki = view(createWikiPicker(accountWikis, defaultWiki))
+const wikiInput = createWikiPicker(accountWikis, defaultWiki)
+display(compactFilters([wikiInput, granInput, scopeInput], (id, period, scope) => [
+  editionName(id), "registrations by " + period,
+  scope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? "excluding indefinitely blocked accounts" : "including indefinitely blocked accounts"
+].join(" · ")))
+```
+
+```js
+const wiki = Generators.input(wikiInput)
+const granularity = Generators.input(granInput)
+const accountScope = Generators.input(scopeInput)
 ```
 
 ```js
@@ -62,18 +73,18 @@ function shareAccountSelection(input, key) {
 
 ```js
 const requestedGranularity = new URLSearchParams(location.search).get("gran")
-const granularity = view(shareAccountSelection(Inputs.select(
+const granInput = shareAccountSelection(Inputs.select(
   new Map([["Monthly", "month"], ["Quarterly", "quarter"], ["Yearly", "year"]]),
   {label: "Group registrations by", value: ["month", "quarter", "year"].includes(requestedGranularity) ? requestedGranularity : "month"}
-), "gran"))
+), "gran")
 ```
 
 ```js
 const requestedScope = new URLSearchParams(location.search).get("accountScope")
-const accountScope = view(shareAccountSelection(Inputs.radio(new Map([
+const scopeInput = shareAccountSelection(Inputs.radio(new Map([
   ["Include indefinitely blocked", ACCOUNT_SCOPE_ALL],
   ["Exclude indefinitely blocked", ACCOUNT_SCOPE_EXCLUDE_INDEFINITE],
-]), {label: "Account scope", value: requestedScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? requestedScope : ACCOUNT_SCOPE_ALL}), "accountScope"))
+]), {label: "Account scope", value: requestedScope === ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? requestedScope : ACCOUNT_SCOPE_ALL}), "accountScope")
 ```
 
 ```js
