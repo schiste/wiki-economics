@@ -14,7 +14,7 @@ Accounts are grouped by registration date. The charts show how many made at leas
 import * as Inputs from "npm:@observablehq/inputs"
 import * as Plot from "npm:@observablehq/plot"
 import {compactFilters} from "./components/filter-summary.js"
-import {fmtNum, toPeriod, createWikiPicker, editionName} from "./components/filters.js"
+import {countAxis, fmtNum, toPeriod, createWikiPicker, editionName} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope, accountReportIndex} from "./components/account-cohorts.js"
 
@@ -166,9 +166,10 @@ ${accountSummaryMarkup}
 ```js
 report ? withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 380,
   x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-  y: {grid: true, label: "Permanent local accounts created", zero: true},
+  y: {...countAxis.y, label: "Permanent local accounts created", zero: true},
   marks: [
     Plot.areaY(data, {x: "period", y: "accounts_created", fill: "#6baed6", fillOpacity: 0.2}),
     Plot.lineY(data, {x: "period", y: "accounts_created", stroke: "#2171b5", strokeWidth: 1.6}),
@@ -189,10 +190,11 @@ report ? withExport(Plot.plot({
 ```js
 report && accountScope !== ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: ["Made at least one edit", "No edits in the snapshot"], range: ["#7f1d1d", "#fca5a5"]},
   x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-  y: {grid: true, label: "Accounts indefinitely locally blocked at cutoff", zero: true},
+  y: {...countAxis.y, label: "Accounts indefinitely locally blocked at cutoff", zero: true},
   marks: [
     Plot.barY(indefinitelyBlockedSplit, {x: "period", y: "accounts", fill: "status", order: ["Made at least one edit", "No edits in the snapshot"]}),
     Plot.tip(indefinitelyBlockedSplit, Plot.pointerX({x: "period", y: "accounts", fill: "status", title: d => `${d.period}\n${d.status}: ${fmtNum(d.accounts)}\nIndefinitely blocked: ${fmtNum(d.indefinitely_blocked_accounts)}`})),
@@ -243,10 +245,11 @@ report ? Inputs.table(registrationOutcomes, {
 ```js
 report ? withExport(Plot.plot({
   width,
+  marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: ["Made at least one edit", "No edits in the snapshot"], range: ["#2171b5", "#cbd5e1"]},
   x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
-  y: {grid: true, label: "Permanent local accounts", zero: true},
+  y: {...countAxis.y, label: "Permanent local accounts", zero: true},
   marks: [
     Plot.barY(split, {x: "period", y: "accounts", fill: "status", order: ["Made at least one edit", "No edits in the snapshot"]}),
     Plot.tip(split, Plot.pointerX({x: "period", y: "accounts", fill: "status", title: d => `${d.period}\n${d.status}: ${fmtNum(d.accounts)}\nCohort total: ${fmtNum(d.accounts_created)}`})),
