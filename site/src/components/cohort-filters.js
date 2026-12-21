@@ -16,7 +16,7 @@ export function createCohortFilterBar({wikis, defaultWiki}) {
   const boxes = COHORT_ACTIVITY_TIERS.map(tier =>
     html`<input type="checkbox" value=${tier} checked=${tiers.includes(tier)}>`);
   const tierInput = html`<form class="cohort-buckets" aria-label="Annual edit count">
-    <label>Edit count buckets</label>
+    <label>Edits in the latest year</label>
     <div>${boxes.map(box => html`<label>${box}${box.value}</label>`)}</div>
   </form>`;
   Object.defineProperty(tierInput, "value", {

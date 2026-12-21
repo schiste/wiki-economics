@@ -156,3 +156,8 @@ sources.set(dashboardStyle, readFileSync(dashboardStyle, "utf8"));
 check("Separate charts and summary values with spacing", [dashboardStyle],
   css => /\.(?:chart-section|kpi-card|portfolio-figure|portfolio-split)\s*\{[^{}]*\b(?:border|box-shadow)\s*:\s*(?!\s*(?:0|none)\s*[;}])[^;}]+/.test(css),
   ".chart-section { border: 1px solid gray; }");
+check("Keep shared control sizing and focus feedback", [dashboardStyle],
+  css => !/--wk-control-height:\s*44px;/.test(css) ||
+    !/button, select, input[^{}]*\{[^}]*min-height:\s*var\(--wk-control-height\)[^}]*font:\s*var\(--wk-control-font\)/.test(css) ||
+    !/button, input, textarea, select[^{}]*:focus-visible\s*\{[^}]*outline:/.test(css),
+  ":root { --wk-control-height: 44px; } button { min-height: 24px; }");

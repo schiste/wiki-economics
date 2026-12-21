@@ -188,7 +188,7 @@ document.addEventListener("DOMContentLoaded",function(){
   bottom.className="sidebar-bottom";
   var themeDiv=document.createElement("div");
   themeDiv.className="sidebar-theme";
-  var themes=[{v:"light",l:"\\u2600 Light"},{v:"auto",l:"\\u25D0 Auto"},{v:"dark",l:"\\u263E Dark"}];
+  var themes=[{v:"light",l:"\Light"},{v:"auto",l:"\Auto"},{v:"dark",l:"\Dark"}];
   var current=localStorage.getItem("wk-theme")||"auto";
   function applyTheme(theme){
     var h=document.documentElement;

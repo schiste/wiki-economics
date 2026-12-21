@@ -568,7 +568,7 @@ export function createFilterBar({
       activityTierOptions
     );
     activityTierInput = Inputs.checkbox(activityTierOptions, {
-      label: "Edit count buckets",
+      label: `Edits per ${initialGranularity}`,
       value: selectedActivityTiers,
     });
     bucketActions(activityTierInput, activityTierOptions);
@@ -650,13 +650,13 @@ export function createFilterBar({
     updateNsSummary();
 
     const details = html`<details>${nsSummary}${nsInput}</details>`;
-    const selectAll = html`<a href="#">Select all</a>`;
+    const selectAll = html`<button type="button">Select all</button>`;
     selectAll.onclick = (e) => {
       e.preventDefault();
       nsInput.querySelectorAll("input[type=checkbox]").forEach(c => { c.checked = true; });
       nsInput.dispatchEvent(new Event("input", {bubbles: true}));
     };
-    const clearAll = html`<a href="#">Clear all</a>`;
+    const clearAll = html`<button type="button">Clear all</button>`;
     clearAll.onclick = (e) => {
       e.preventDefault();
       nsInput.querySelectorAll("input[type=checkbox]").forEach(c => { c.checked = false; });
@@ -740,7 +740,7 @@ export function createFilterBar({
       const nextOptions = activityTierLabels(granularityInput.value);
       const nextSelection = selectedRanks.map(index => nextOptions[index]);
       const nextInput = Inputs.checkbox(nextOptions, {
-        label: "Edit count buckets",
+        label: `Edits per ${granularityInput.value}`,
         value: nextSelection,
       });
       bucketActions(nextInput, nextOptions);
