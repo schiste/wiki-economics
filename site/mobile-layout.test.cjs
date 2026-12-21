@@ -62,7 +62,7 @@ test("small-screen CSS presents a conventional masthead hamburger with an access
   assert.match(style, /#observablehq-sidebar-backdrop \{[\s\S]*?z-index: 900;/);
   assert.match(style, /#observablehq-sidebar \.observablehq-link a,[\s\S]*?min-height: 44px;/);
   assert.match(style, /\.filters-bar \{[\s\S]*?top: var\(--wk-mobile-masthead-height\);/);
-  assert.match(style, /\.filters-toggle \{[\s\S]*?min-width: 44px;[\s\S]*?min-height: 44px;/);
+  assert.match(style, /\.filters-toggle \{[^}]*min-width: var\(--wk-control-height\);[^}]*min-height: var\(--wk-control-height\);/);
 });
 
 test("320px layouts wrap filters and bound wide content locally", () => {

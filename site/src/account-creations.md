@@ -46,7 +46,7 @@ report
 ```
 
 ```js
-html`<p>Registration data available for ${reports.size} editions. ${[...reports.keys()].sort().map(code => html`<a href=${"/account-creations?wiki=" + code}>${editionName(code)} </a>`)}</p>`
+if (!report) display(html`<p>Registration data available for ${reports.size} editions. ${[...reports.keys()].sort().map(code => html`<a href=${"/account-creations?wiki=" + code}>${editionName(code)} </a>`)}</p>`)
 ```
 
 ```js
