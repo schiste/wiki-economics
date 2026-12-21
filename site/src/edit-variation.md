@@ -6,7 +6,7 @@ title: Edit Variation
 
 <div class="page-intro">
 
-Discover articles that attracted unusually large increases in editing activity. Compare the number of edits in two consecutive weeks and open any article that interests you.
+Articles are ranked by the increase in edits from one week to the next. Select a title to read the article on Wikipedia.
 
 </div>
 

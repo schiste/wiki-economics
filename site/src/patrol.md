@@ -6,7 +6,7 @@ title: Patrol
 
 <div class="page-intro">
 
-How quickly and extensively are edits reviewed? Explore manual reviews, automatic patrol estimates, and the concentration of review work.
+Compare manual reviews with estimated automatic patrols and see how many editors share the review work.
 
 </div>
 

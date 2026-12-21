@@ -6,7 +6,7 @@ title: Compare Wikipedias
 
 <div class="page-intro">
 
-Explore how different Wikipedia communities attract new editors and retain contributors over time, measured by their last observed edit. Select two to five editions to compare counts, proportions or changes from a common baseline.
+Select two to five editions. Compare editor counts, percentages or changes from a shared baseline. Retention counts editors who edited in the selected year or later.
 
 </div>
 

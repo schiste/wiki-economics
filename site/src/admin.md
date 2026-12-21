@@ -3438,30 +3438,22 @@ Array.isArray(currentManifest.merged) && currentManifest.merged.length > 0
   text-align: center;
 }
 .admin-btn {
-  display: inline-block;
-  padding: 0.3rem 0.68rem;
-  border: 1px solid var(--theme-foreground-faintest);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-background) 92%, white 8%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--wk-border-accent);
+  background: var(--wk-surface);
   color: var(--theme-foreground);
-  font-size: 0.74rem;
-  font-weight: 600;
   cursor: pointer;
-  white-space: nowrap;
-  transition: transform 140ms ease, background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
-.admin-btn:hover {
-  background: color-mix(in srgb, var(--theme-background) 85%, white 15%);
-  border-color: color-mix(in srgb, #0f5fa8 22%, var(--theme-foreground-faintest));
-  transform: translateY(-1px);
-}
+.admin-btn:hover { border-color: var(--wk-blue); }
 .admin-btn.primary {
-  background: linear-gradient(135deg, #1565c0, #1976d2);
-  color: white;
-  border-color: #1565c0;
-  box-shadow: 0 10px 22px color-mix(in srgb, #1565c0 24%, transparent);
+  background: var(--theme-foreground);
+  color: var(--theme-background);
+  border-color: var(--theme-foreground);
 }
-.admin-btn.primary:hover { background: linear-gradient(135deg, #0d47a1, #1565c0); }
+.admin-btn.primary:hover { background: color-mix(in srgb, var(--theme-foreground) 86%, var(--wk-blue)); }
+
 .admin-btn.refetch {
   background: #fff3e0;
   border-color: #e65100;
@@ -3474,7 +3466,7 @@ Array.isArray(currentManifest.merged) && currentManifest.merged.length > 0
   color: #c62828;
 }
 .admin-btn.danger:hover { background: #f9d6d2; }
-.admin-btn.small { font-size: 0.75rem; padding: 0.2rem 0.5rem; }
+
 .admin-approval-dialog {
   width: min(42rem, calc(100vw - 2rem));
   max-height: min(48rem, calc(100vh - 2rem));
@@ -3816,15 +3808,15 @@ Array.isArray(currentManifest.merged) && currentManifest.merged.length > 0
 .admin-copy-btn {
   transition: all 0.15s ease;
 }
-.admin-icon-btn {
+#observablehq-main .admin-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.9rem;
-  height: 1.9rem;
+  width: var(--wk-control-height);
+  height: var(--wk-control-height);
   padding: 0;
-  border: 1px solid var(--theme-foreground-faintest);
-  border-radius: 999px;
+  border: 1px solid var(--wk-border-accent);
+  border-radius: var(--wk-radius);
   background: color-mix(in srgb, var(--theme-background) 88%, white 12%);
   color: var(--theme-foreground-muted);
   cursor: pointer;

@@ -5,7 +5,7 @@ title: Edit Distribution
 # Edit Distribution
 
 <p class="page-intro">
-How many editors account for most editing activity? Explore concentration across time with simple counts and complementary statistical measures.
+See how many editors make half the edits and how that share changes over time.
 </p>
 
 ```js

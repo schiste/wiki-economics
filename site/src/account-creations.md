@@ -6,7 +6,7 @@ title: Account Creation
 
 <div class="page-intro">
 
-How many people who create an account go on to edit? Explore registration cohorts and the share that ever make a publicly attributable edit.
+Accounts are grouped by registration date. The charts show how many made at least one publicly attributable edit by the end of the data period.
 
 </div>
 

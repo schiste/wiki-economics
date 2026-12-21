@@ -6,7 +6,7 @@ title: Content Production
 
 <div class="page-intro">
 
-Explore how much content editors add and remove, how many edits they make, and how activity is distributed across contributor groups. Gross bytes count additions, and net bytes measure additions minus removals.
+Gross bytes measure additions. Net bytes subtract removals. Choose an edition and editor group to see how much each contributed.
 
 </div>
 

@@ -6,7 +6,7 @@ title: Editor Cohorts
 
 <div class="page-intro">
 
-Which generations of Wikipedia editors are active today, and how long do contributors stay? Explore first-edit groups (cohorts) and compare them at the same age.
+A cohort groups editors by the year of their first edit. Use this year’s edit counts to filter the distribution. Historical retention always includes all edit counts.
 
 </div>
 

@@ -7,6 +7,7 @@ export function editionName(wiki) {
   if (wiki === "all") return "All Wikipedias";
   if (wiki === "arzwiki") return "Egyptian Arabic";
   if (wiki === "warwiki") return "Waray";
+  if (wiki === "cewiki") return "Chechen";
   if (wiki === "cebwiki") return "Cebuano";
   if (wiki === "zh_min_nanwiki") return "Minnan";
   if (wiki === "simplewiki") return "Simple English";
@@ -74,10 +75,15 @@ export function bucketActions(input, options, bulk = true) {
   boxes.forEach((box, index) => {
     const only = html`<button type="button" class="only-tier" aria-label=${"Only " + options[index]}>Only</button>`;
     only.onclick = event => { event.preventDefault(); event.stopPropagation(); pick(i => i === index); };
-    box.closest("label").after(only);
+    // The group heading supplies the unit. Keep full labels in accessible
+    // names and in the underlying selection and URL values.
+    const label = box.closest("label");
+    box.setAttribute("aria-label", options[index]);
+    label.replaceChildren(box, options[index].replace(/ edits?$/, ""));
+    label.after(only);
     const group = html`<div class="tier-choice"></div>`;
     only.before(group);
-    group.append(box.closest("label"), only);
+    group.append(label, only);
   });
   input.classList.add("activity-options");
   if (bulk) {
