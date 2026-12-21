@@ -224,25 +224,6 @@ document.addEventListener("DOMContentLoaded",function(){
   bottom.appendChild(adminLink);
   bottom.appendChild(collapse);
   sidebar.appendChild(bottom);
-  function addFilterToggle(desc){
-    if(desc.querySelector(".filters-toggle"))return;
-    var btn=document.createElement("button");
-    btn.className="filters-toggle";
-    btn.textContent="\\u25BE";
-    btn.title="Collapse filters";
-    btn.addEventListener("click",function(){
-      var bar=desc.closest(".filters-bar");
-      bar.classList.toggle("filters-collapsed");
-      var c=bar.classList.contains("filters-collapsed");
-      btn.textContent=c?"\\u25B8":"\\u25BE";
-      btn.title=c?"Expand filters":"Collapse filters";
-    });
-    desc.appendChild(btn);
-  }
-  document.querySelectorAll(".filter-desc").forEach(addFilterToggle);
-  new MutationObserver(function(){
-    document.querySelectorAll(".filter-desc").forEach(addFilterToggle);
-  }).observe(document.body,{childList:true,subtree:true});
 });
 </script>`,
   pages: adminStandalone ? [] : [

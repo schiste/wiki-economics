@@ -17,6 +17,7 @@ export async function copyLink(status, hash = "") {
 }
 
 const connections = {
+  "/": ["/compare", "Compare Wikipedia editions", "active"],
   "/labor": ["/cohorts", "How long do newcomers stay?", "churn"],
   "/cohorts": ["/compare", "How do cohorts differ across languages?", "retention"],
   "/gdp": ["/inequality", "Who makes half the edits?", "bytes"],
@@ -45,9 +46,32 @@ export function installExploration() {
   document.addEventListener("contextmenu", transfer, true);
   document.addEventListener("auxclick", transfer, true);
   const status = html`<span role="status"></span>`;
-  const copy = html`<button type="button">Copy link</button>`;
+  function icon(label, path, href) {
+    const control = href ? html`<a href=${href}></a>` : html`<button type="button"></button>`;
+    control.title = label;
+    control.setAttribute("aria-label", label);
+    control.className = "title-icon";
+    control.append(html`<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${path}/></svg>`);
+    return control;
+  }
+  const copy = icon("Copy link", "M10 14l4-4M8 11l-3 3a4 4 0 0 0 6 6l3-3M16 13l3-3a4 4 0 0 0-6-6l-3 3");
   copy.onclick = () => copyLink(status);
-  const save = html`<button type="button">Save view</button>`;
+  const save = icon("Save view", "M6 3h12v18l-6-4-6 4z");
+  const guide = icon("Reading guide", "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14", "/learn#" + next[2]);
+  const download = icon("Download page data", "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5");
+  const empty = html`<dialog class="view-dialog" aria-label="Download page data">
+    <p>No CSV is available for this view.</p>
+    <form method="dialog"><button type="button">Print or save as PDF</button><button>Close</button></form>
+  </dialog>`;
+  empty.querySelector("button").onclick = () => { empty.close(); window.print(); };
+  download.setAttribute("aria-haspopup", "dialog");
+  save.setAttribute("aria-haspopup", "dialog");
+  download.onclick = () => {
+    // Reactive cells replace the dialog when the selection changes.
+    const options = main.querySelector("dialog.download-page");
+    (options ?? empty).showModal();
+  };
   const title = html`<input required maxlength="100" aria-label="View name">`;
   const note = html`<textarea maxlength="1000" placeholder="What changed? Add a date, event or observation." aria-label="Private note"></textarea>`;
   const feedback = html`<span role="status"></span>`;
@@ -80,8 +104,12 @@ export function installExploration() {
   };
   const badge = ["/account-creations", "/business", "/patrol"].includes(route)
     ? html`<span class="experimental">Experimental</span>` : "";
-  const tools = html`<div class="view-tools">${badge}${copy}${save}<a href=${"/learn#" + next[2]}>Reading guide</a>${status}${dialog}</div>`;
-  main.querySelector("h1")?.after(tools);
+  const tools = html`<div class="view-tools" role="group" aria-label="View actions">${copy}${save}${guide}${download}</div>`;
+  const heading = main.querySelector("h1");
+  const row = html`<div class="view-heading"></div>`;
+  heading.replaceWith(row);
+  row.append(heading, tools, badge, status, dialog, empty);
+  if (route === "/") return;
   main.append(html`<nav class="follow-up" aria-label="Explore next"><a href=${next[0]}>${next[1]}</a>
     <a href="/coverage">Data coverage</a></nav>`);
 }

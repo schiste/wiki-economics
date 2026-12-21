@@ -2,7 +2,7 @@ import {globSync, readFileSync} from "node:fs";
 import stylelint from "stylelint";
 
 // Observable and KaTeX supply these classes at runtime.
-const classes = new Set(["observablehq--dark", "katex-display", "observablehq-link"]);
+const classes = new Set(["observablehq--block", "observablehq--dark", "katex-display", "observablehq-link"]);
 for (const path of globSync(["site/src/**/*.{js,md}", "site/observablehq.config.js", "site/site-footer.js"])) {
   for (const token of readFileSync(path, "utf8").matchAll(/[\w-]+/g)) classes.add(token[0]);
 }

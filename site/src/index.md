@@ -4,7 +4,7 @@ toc: false
 ---
 
 ```js
-import {withExport} from "./components/exports.js"
+import {withExport, pageExportBar} from "./components/exports.js"
 import {html} from "npm:htl@1.0.0"
 import {fmtBytes, fmtNum, createWikiPicker} from "./components/filters.js"
 
@@ -64,6 +64,10 @@ function displayTitle(title) {
     <a class="portfolio-action" href="#dimensions">Browse charts</a>
   </div>
 </header>
+
+```js
+pageExportBar([{name: "annual_edits", data: portfolio.output ?? []}])
+```
 
 <section class="portfolio-ledger" aria-labelledby="portfolio-pulse">
   <div class="portfolio-section-heading">

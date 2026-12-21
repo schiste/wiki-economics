@@ -18,20 +18,30 @@ Coverage includes article pages only. A surge is measured against the immediatel
 
 ```js
 import * as Inputs from "npm:@observablehq/inputs"
+import {compactFilters} from "./components/filter-summary.js"
 import {html} from "npm:htl@1.0.0"
+import {pageExportBar} from "./components/exports.js"
 import {editionName, fmtNum, createWikiPicker} from "./components/filters.js"
 import {detailWikis} from "./components/wiki-scope.js"
 
 const defaults = await FileAttachment("data/defaults_edit_variation.json").json()
 const wikis = detailWikis((defaults.wikis ?? []).map(d => d.wiki))
 const defaultWiki = wikis.includes(defaults.defaultWiki) ? defaults.defaultWiki : wikis[0]
-const wiki = view(createWikiPicker(wikis, defaultWiki))
+const wikiInput = createWikiPicker(wikis, defaultWiki)
+```
+
+```js
+const wiki = Generators.input(wikiInput)
+const surgeYear = Generators.input(yearInput)
 ```
 
 ```js
 const selected = (defaults.byWiki ?? []).find(d => d.wiki === wiki) ?? {summary: [], topVariation: []}
 const summary = selected.summary?.[0] ?? {rows: null, min_week: "—", max_week: "—"}
 const rankedSurges = selected.topVariation ?? []
+```
+
+```js
 const allSurgeYears = [...new Set((defaults.byWiki ?? []).flatMap(d =>
   (d.topVariation ?? []).map(row => row.week_start.slice(0, 4))
 ))].sort().reverse()
@@ -50,11 +60,16 @@ yearInput.addEventListener("input", () => {
   else url.searchParams.set("surgeYear", yearInput.value)
   history.replaceState(history.state, "", url)
 })
-const surgeYear = view(yearInput)
+display(compactFilters([wikiInput, yearInput], (id, year) =>
+  editionName(id) + " · ranked edit surges · " + (year === "all" ? "all years" : year)))
 ```
 
 ```js
 const topVariation = rankedSurges.filter(row => surgeYear === "all" || row.week_start.startsWith(surgeYear + "-"))
+```
+
+```js
+if (topVariation.length) display(pageExportBar([{name: "edit_surges", data: topVariation}]))
 ```
 
 ```js

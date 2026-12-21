@@ -11,9 +11,10 @@ Select two to five editions. Compare editor counts, percentages or changes from 
 </div>
 
 ```js
+import {filterSummary} from "./components/filter-summary.js"
 import {editionName} from "./components/filters.js"
 import {comparisonYears, readComparison, comparisonURL, comparisonSeries} from "./components/compare.js"
-import {withExport} from "./components/exports.js"
+import {withExport, pageExportBar} from "./components/exports.js"
 
 const editions = await FileAttachment("cohort-data.json").json()
 const wikis = Object.keys(editions).filter(wiki => editions[wiki].history.length)
@@ -33,8 +34,9 @@ const cohortInput = html`<select aria-label="First-edit cohort">
   ${[...years].reverse().map(year => html`<option value=${year} selected=${initial.cohort === year}>${year}</option>`)}
 </select>`
 const cohortLabel = html`<label class="comparison-option">First-edit cohort ${cohortInput}</label>`
-const status = html`<p class="filter-desc" role="status"></p>`
+const status = html`<span role="status"></span>`
 const controls = html`<form class="filters-bar comparison-controls" aria-label="Comparison filters">
+  <div class="filter-fields">
   <fieldset class="comparison-wikis"><legend>Wikipedia editions</legend>
     <div>${boxes.map(box => html`<label>${box}${editionName(box.value)}</label>`)}</div>
   </fieldset>
@@ -43,7 +45,8 @@ const controls = html`<form class="filters-bar comparison-controls" aria-label="
     <label class="comparison-option">Measurement ${modeInput}</label>
     ${cohortLabel}
   </div>
-  ${status}
+  </div>
+  ${filterSummary(status)}
 </form>`
 Object.defineProperty(controls, "value", {
   get: () => ({
@@ -58,8 +61,10 @@ function syncComparison() {
   for (const box of boxes) box.disabled = selection.wikis.length >= 5 && !box.checked
   cohortLabel.hidden = selection.metric !== "retention"
   status.textContent = selection.wikis.length < 2
-    ? "Choose at least two editions to compare."
-    : selection.wikis.length + " of 5 editions selected."
+    ? "Showing no comparison. Choose at least two editions."
+    : ["Showing " + selection.wikis.map(editionName).join(", "),
+       selection.metric === "retention" ? "Survival of the " + selection.cohort + " cohort" : "New editors",
+       modeInput.selectedOptions[0].textContent].join(" · ")
   history.replaceState(history.state, "", comparisonURL(location.href, selection))
 }
 controls.addEventListener("input", syncComparison)
@@ -95,6 +100,10 @@ const context = selection.wikis.length < 2 ? "Select at least two editions."
 ```
 
 <div class="chart-section">
+
+```js
+if (points.length) display(pageExportBar([{name: "comparison", data: rows}]))
+```
 
 ## Compare editor histories
 

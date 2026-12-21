@@ -501,8 +501,11 @@ body {
   margin: 0 !important;
 }
 
-/* When filter bar is rendered via view(createFilterBar()), remove wrapper margin */
+/* A one-cell wrapper would otherwise limit sticky positioning to its own height. */
 .observablehq--block:has(> .filters-bar) {
+  display: contents;
+}
+.observablehq--block:has(> .download-page:not([open])) {
   margin: 0 !important;
 }
 
@@ -1635,14 +1638,6 @@ body.wk-loading .wk-progress-status {
   padding: 0.5rem 0;
 }
 
-.page-export-label {
-  font-family: var(--wk-sans);
-  font-size: 0.58rem;
-  font-weight: 700;
-  color: var(--wk-text-tertiary, var(--theme-foreground-faint));
-  margin-right: 0.15rem;
-}
-
 /* ── Print / screenshot refinements ─────────────────────── */
 
 /* ── Site footer ─────────────────────────────────────── */
@@ -1833,8 +1828,8 @@ body.wk-loading .wk-progress-status {
 
 /* Reserve the measured filter, export, notice and KPI footprint until the
    summary renders. Never force empty results to keep the loading height. */
-.cohort-overview { display: flow-root; }
-.cohort-overview:has(observablehq-loading) { min-block-size: 23rem; }
+.cohort-overview { display: contents; }
+.cohort-overview:has(observablehq-loading) { min-block-size: 23rem; display: flow-root; }
 .cohort-overview + .chart-section:has(observablehq-loading) { min-block-size: 48rem; }
 @media (max-width: 760px) {
   .cohort-overview:has(observablehq-loading) { min-block-size: 36rem; }
@@ -1853,7 +1848,27 @@ body.wk-loading .wk-progress-status {
 }
 .view-tools, .follow-up { margin:.5rem 0 .75rem; font:500 .84rem/1.45 var(--wk-sans); }
 .follow-up { justify-content:space-between; padding-top:1rem; }
-.view-tools a { margin-inline:.4rem; }
+.view-heading { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .8rem; margin-bottom:.55rem; }
+#observablehq-main .view-heading h1 { margin:0; }
+.view-heading .view-tools { margin:0; gap:2px; }
+.view-heading > span { font:var(--wk-control-font); }
+.view-heading > span:empty { display:none; }
+#observablehq-main .view-tools .title-icon {
+  display:inline-grid; place-items:center; box-sizing:border-box;
+  width:var(--wk-control-height); height:var(--wk-control-height); padding:0;
+  background:transparent; color:var(--theme-foreground); border:0; border-radius:var(--wk-radius);
+}
+#observablehq-main .view-tools .title-icon:is(:hover,:focus-visible) {
+  color:var(--wk-blue); background:var(--wk-surface);
+}
+.download-page .page-export-bar { display:grid; margin:0 0 .75rem; padding:0; }
+.download-page .export-btn { text-align:left; white-space:normal; }
+@media screen {
+  .filters-bar { display:flex; flex-direction:column; max-height:55dvh; }
+  .filter-fields { overflow:auto; padding:3px; margin:-3px; }
+  .filters-bar.filters-collapsed .filter-fields { display:none; }
+  .filters-bar .filter-desc { flex:none; align-items:center; overflow-wrap:anywhere; }
+}
 .experimental { font-style: italic; color: var(--wk-text-secondary); }
 
 
@@ -1940,8 +1955,6 @@ body.wk-loading .wk-progress-status {
   .chart-export-wrap:has(dialog[open]) { content-visibility:visible; }
 }
 @media (max-width:740px), (max-height:650px) {
-  .filters-bar:not(.filters-collapsed) { position:relative; top:auto; }
-  .filters-bar.filters-collapsed { top:3.5rem; }
   .filters-row .activity-options > div { display:grid !important; grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr)); width:100%; }
   .chart-section { scroll-margin-top:5rem; }
 }
