@@ -168,3 +168,7 @@ check("Keep filter summaries sticky across screen sizes", [dashboardStyle],
     !/\.observablehq--block:has\(> \.filters-bar\)\s*\{[^}]*display:\s*contents/.test(css) ||
     /\.filters-bar(?::not\(\.filters-collapsed\))?\s*\{[^}]*position:\s*(?:relative|static)/.test(css.replace(/@media print\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, "")),
   ".filters-bar { position: sticky } .observablehq--block:has(> .filters-bar) { display: contents } @media(max-width:740px) { .filters-bar { position: relative } }");
+
+check("Keep dashboard explanations as wide as their charts", [dashboardStyle],
+  css => /\.(?:page-intro|portfolio-deck|note|methodology)\b[^{}]*\{[^{}]*\bmax-(?:width|inline-size):\s*\d+(?:\.\d+)?(?:ch|rem|em|px)\b/.test(css),
+  "#observablehq-main .note { max-width: 80ch; }");

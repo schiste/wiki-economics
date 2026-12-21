@@ -13,7 +13,7 @@ A cohort groups editors by the year of their first edit. Use this year’s edit 
 <div class="cohort-overview">
 
 ```js
-import {fmtNum, parseDefaultsMeta} from "./components/filters.js"
+import {countAxis, fmtNum, parseDefaultsMeta} from "./components/filters.js"
 import {COHORT_ACTIVITY_TIERS, allEditorCohortDistribution, summarizeCohortActivity, editionCohorts, retentionGrid, cohortRetentionComparison, representativeCohortYears, RETENTION_BENCHMARK_YEARS} from "./components/cohorts.js"
 import {createCohortFilterBar} from "./components/cohort-filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
@@ -109,11 +109,12 @@ activityAvailable
 
 ```js
 visibleCohorts.length > 0 ? withExport(Plot.plot({
-  width: Math.min(width, 1000),
+  width,
+  marginLeft: countAxis.marginLeft,
   height: 390,
   marginBottom: 55,
   x: {label: "Year of first edit", tickRotate: -45, type: "band"},
-  y: {label: activityAvailable ? "Editors in selected buckets" : "Registered editors", grid: true},
+  y: {...countAxis.y, label: activityAvailable ? "Editors in selected buckets" : "Registered editors"},
   marks: [
     Plot.barY(visibleCohorts, {x: "cohort_year", y: "editors", fill: "#2674a6"}),
     Plot.tip(visibleCohorts, Plot.pointerX({
@@ -205,7 +206,7 @@ const axis = byAge
 
 ```js
 cells.length ? withExport(Plot.plot({
-  width: Math.max(Math.min(width, 950), domain.length * 38 + 86),
+  width: Math.max(width, domain.length * 38 + 86),
   height: Math.max(300, cohortSizes.length * 21 + 100),
   padding: 0,
   marginLeft: 52,

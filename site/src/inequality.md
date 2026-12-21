@@ -62,7 +62,7 @@ pageExportBar([{name: "edit_distribution", data: ineqData}])
 
 <!-- ── KPI row ───────────────────────────────────────────── -->
 
-<div class="note">Population: selected edition and editor types, across all namespaces. Partial periods may have fewer editors and edits. Theil supports combined editor types. Gini, Palma and the top-editor count require a single population with ranked observations.</div>
+<div class="note">Counts cover all namespaces. Partial periods can show fewer editors and edits. Theil can combine editor types. For Gini, Palma and the top-editor count, select one editor type with ranking data.</div>
 
 <div class="kpi-row">
 <div class="kpi-card">

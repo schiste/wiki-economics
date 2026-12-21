@@ -128,7 +128,7 @@ if (points.length) {
   const step = Math.max(1, Math.ceil(positions.length / 6))
   const ticks = positions.filter((_, index) => index % step === 0 || index === positions.length - 1)
   const plot = Plot.plot({
-    width: Math.min(width, 960),
+    width,
     height: 380,
     marginLeft: 72,
     marginRight: 22,

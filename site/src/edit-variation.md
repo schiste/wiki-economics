@@ -10,12 +10,6 @@ Articles are ranked by the increase in edits from one week to the next. Select a
 
 </div>
 
-<div class="note">
-
-Coverage includes article pages only. A surge is measured against the immediately preceding week, which must contain at least one edit. The published shortlist contains the 20 largest absolute weekly gains across each edition’s entire history.
-
-</div>
-
 ```js
 import * as Inputs from "npm:@observablehq/inputs"
 import {compactFilters} from "./components/filter-summary.js"
@@ -99,6 +93,12 @@ const topVariationTable = topVariation.map((row) => ({
   wow: fmtPct(row.wow_rate),
 }))
 ```
+
+<div class="note">
+
+Coverage includes article pages only. A surge is measured against the immediately preceding week, which must contain at least one edit. The published shortlist contains the 20 largest absolute weekly gains across each edition’s entire history.
+
+</div>
 
 <div class="kpi-row">
   <div class="kpi-card">

@@ -10,12 +10,6 @@ Compare manual reviews with estimated automatic patrols and see how many editors
 
 </div>
 
-<div class="note">
-
-**Experimental.** Historical patrol logs, autopatrol rights and revision matching vary across Wikipedias and years. Coverage is an estimate based on available logs and identified rights. Missing measurements are shown as unavailable.
-
-</div>
-
 ```js
 import {filterRows, aggregatePatrolByPeriod, makeRowsLoader, makeJsonLoader, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading} from "./components/filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
@@ -72,6 +66,12 @@ const periodRange = data.length > 0 ? `${data[0].period} — ${data[data.length 
 ```js
 pageExportBar([{name: "patrol", data: coverageData}])
 ```
+
+<div class="note">
+
+**Experimental.** Historical patrol logs, autopatrol rights and revision matching vary across Wikipedias and years. Coverage is an estimate based on available logs and identified rights. Missing measurements are shown as unavailable.
+
+</div>
 
 <div class="note">All patrol charts use the selected edition, editor types, namespaces and dates. Distinct patroller counts, latency and concentration are available only when the source dimensions can be retained exactly.</div>
 
