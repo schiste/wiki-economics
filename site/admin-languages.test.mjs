@@ -40,6 +40,18 @@ test("languages that failed for one reason make one task", () => {
   assert.equal(summary.headline, "The public site is fine. 3 things need you.");
 });
 
+test("files that fail their check are not presented as unusual numbers", () => {
+  const status = adminStatusFixture();
+  const flag = (wiki, code) => status.operationalTruth.wikis[wiki].quality.anomalies.push({code, metric: "gdp", message: "Edits fell 40%."});
+  flag("eswiki", "published_metric_receipt_invalid");
+  flag("itwiki", "unexpected_rows_change");
+  flag("itwiki", "artifact_scrub_stale");
+  const {task} = read(status);
+  assert.deepEqual(task("files").wikis, ["eswiki"]);
+  assert.equal(task("files").tone, "bad");
+  assert.deepEqual(task("unusual").wikis, ["itwiki"]);
+});
+
 test("publishing is offered only after a current check that passed", () => {
   const next = preflight => read(adminStatusFixture({preflight})).task("publish").next[0];
   assert.equal(next(null).action, "publication-preflight");

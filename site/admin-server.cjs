@@ -4,6 +4,7 @@
 // - VPS mode: authenticated /admin page plus authenticated /admin-api/* routes.
 
 const {streamFile} = require("./file-response.cjs");
+const {sendStatus} = require("./admin-status-response.cjs");
 const {matchesEntityTag, staticCacheControl, staticEntityTag} = require("./static-cache.cjs");
 const http = require("http");
 const {spawn} = require("child_process");
@@ -2074,7 +2075,7 @@ async function handleRequest(req, res) {
       unauthorizedApiResponse(res, req);
       return;
     }
-    writeJson(res, 200, buildStatusPayload(req, session));
+    await sendStatus(req, res, buildStatusPayload(req, session));
     return;
   }
 

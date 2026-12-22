@@ -12,6 +12,7 @@ const ADMIN_SOURCE_FILES = [
   "style.css",
   "components/admin-add-language.js",
   "components/admin-app.js",
+  "components/admin-checks.js",
   "components/admin-client.js",
   "components/admin-console.js",
   "components/admin-dialog.js",

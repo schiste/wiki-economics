@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {buildWikiQuality, compareNumber, monthDistance, safeDescendant} = require("./admin-quality.cjs");
+const {algorithmMatchesRegistry, schemaMatchesRegistry} = require("./admin-receipt.cjs");
 
 function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
@@ -21,7 +22,7 @@ function writeArtifact(root, relative, {rows, total, hash, receiptHash}) {
     bytes: 4,
     rows,
     sha256: hash,
-    receipt_identity: "nlwiki/gdp.parquet",
+    receipt_identity: "output/nlwiki/gdp.parquet",
     receipt_sha256: receiptHash,
   };
   writeJson(`${artifact}.receipt.json`, {
@@ -29,10 +30,10 @@ function writeArtifact(root, relative, {rows, total, hash, receiptHash}) {
     receipt_sha256: receiptHash,
     receipt: {
       schema_version: 2,
-      identity: "nlwiki/gdp.parquet",
+      identity: "output/nlwiki/gdp.parquet",
       artifact_sha256: hash,
       bytes: 4,
-      parquet_schema: [{name: "year_month", data_type: "string"}],
+      parquet_schema: [{name: "year_month", data_type: "String"}],
       rows,
       minimum_date: "2001-01",
       maximum_date: "2026-08",
@@ -117,6 +118,7 @@ test("quality ledger authenticates receipts, scrub evidence, deltas, and every t
   });
 
   assert.equal(quality.metrics[0].candidate.valid, true);
+  assert.equal(quality.metrics[0].candidate.schemaMatches, true);
   assert.equal(quality.metrics[0].published.scrubAgeSeconds, 100);
   assert.equal(quality.metrics[0].comparison.rows.delta, 60);
   assert.equal(quality.metrics[0].comparison.totals.total_edits.delta, 700);
@@ -135,4 +137,15 @@ test("quality helpers reject path escape and scale expected growth by elapsed sn
     policy: policy(), months: 2}), null);
   assert.equal(compareNumber({signal: "rows", label: "Rows", candidate: 80, published: 100,
     policy: policy(), months: 1}).severity, "critical");
+});
+
+test("receipts are compared with the registry by the pipeline's own rules", () => {
+  const registry = [{name: "wiki", data_type: "string"}, {name: "edits", data_type: "u32"}];
+  assert.equal(schemaMatchesRegistry([{name: "wiki", data_type: "String"}, {name: "edits", data_type: "UInt32"}], registry), true);
+  assert.equal(schemaMatchesRegistry([{name: "wiki", data_type: "String"}, {name: "edits", data_type: "Int64"}], registry), false);
+  assert.equal(schemaMatchesRegistry([{name: "wiki", data_type: "String"}], registry), false);
+  const weekly = {family: "page_week", algorithm_version: "week-v2"};
+  assert.equal(algorithmMatchesRegistry("week-v2-adaptive-profile", weekly), true);
+  assert.equal(algorithmMatchesRegistry("week-v20", weekly), false);
+  assert.equal(algorithmMatchesRegistry("monthly-v1-extra", {family: "monthly", algorithm_version: "monthly-v1"}), false);
 });

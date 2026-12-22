@@ -1,3 +1,4 @@
+import {isFileProblem, isUnusualNumber} from "./admin-checks.js";
 import {summarizePublicationBlockers, unresolvedOperationFailure} from "./admin-console.js";
 import {explainFailure} from "./admin-failures.js";
 import {one} from "./admin-summary.js";
@@ -76,12 +77,18 @@ export function adminTasks(status, languages, work) {
     id: "verify", tone: "act", title: "Published files are due for verification", text: "This re-reads every public file and compares it with its recorded fingerprint.", wikis: [],
     next: [{action: "artifact-scrub", label: "Verify now", options: {}}],
   }] : [];
-  const odd = Object.entries(truth.wikis ?? {})
-    .filter(([, {quality}]) => quality?.anomalies?.some(({code}) => code !== "artifact_scrub_stale")).map(([wiki]) => wiki);
+  const flagged = test => Object.entries(truth.wikis ?? {}).filter(([, {quality}]) => quality?.anomalies?.some(test)).map(([wiki]) => wiki);
+  const mismatched = flagged(isFileProblem);
+  const files = mismatched.length ? [{
+    id: "files", tone: "bad", title: `Files that fail their check in ${languageList(mismatched)}`,
+    text: "Some result files do not match the record made when they were calculated. Verify the published files before you publish again.", wikis: mismatched,
+    next: [{action: "artifact-scrub", label: "Verify published files", options: {}}],
+  }] : [];
+  const odd = flagged(isUnusualNumber);
   const unusual = odd.length ? [{
     id: "unusual", tone: "act", title: `Unusual numbers in ${languageList(odd)}`,
     text: "Some values changed more than expected since the last publication. Open the language to compare them.", wikis: odd, next: [],
   }] : [];
-  return [...alerts, ...global, ...publishingTasks(status, languages, work), ...languageTasks(status, languages), ...unusual, ...stale]
+  return [...alerts, ...global, ...publishingTasks(status, languages, work), ...files, ...languageTasks(status, languages), ...unusual, ...stale]
     .sort((a, b) => (a.tone === "bad" ? 0 : 1) - (b.tone === "bad" ? 0 : 1));
 }
