@@ -41,9 +41,9 @@ export function comparisonURL(href, selection) {
 }
 
 /**
- * Construct comparable annual observations. The latest observed year of
- * every edition is treated as potentially partial, so the common interval
- * ends before the earliest of those years. Missing years remain gaps.
+ * Construct comparable annual observations over every year that any selected
+ * edition covers. Years before an edition existed are gaps, and so is its
+ * latest observed year, which may be partial.
  */
 export function comparisonSeries(editions, selection) {
   const {wikis, metric, mode, cohort} = selection;
@@ -57,18 +57,18 @@ export function comparisonSeries(editions, selection) {
       history: cohortData,
       distribution,
       first: Math.min(...distribution.map(row => Number(row.cohort_year))),
-      last: Math.max(...cohortData.map(row => Number(row.year))),
+      complete: Math.max(...cohortData.map(row => Number(row.year))) - 1,
     };
   });
 
-  const cutoff = Math.min(...series.map(entry => entry.last)) - 1;
-  const start = metric === "retention" ? cohort : Math.max(...series.map(entry => entry.first));
+  const cutoff = Math.max(...series.map(entry => entry.complete));
+  const start = metric === "retention" ? cohort : Math.min(...series.map(entry => entry.first));
   if (!Number.isFinite(cutoff) || !Number.isInteger(start) || start > cutoff) {
     return {rows: [], baseline: null, cutoff: null};
   }
   const years = Array.from({length: cutoff - start + 1}, (_, index) => start + index);
 
-  const rawRows = series.flatMap(({wiki, history, distribution}) => {
+  const rawRows = series.flatMap(({wiki, history, distribution, first, complete}) => {
     if (metric === "retention") {
       const byYear = new Map(history.filter(row => Number(row.cohort_year) === cohort)
         .map(row => [Number(row.year), row]));
@@ -83,6 +83,7 @@ export function comparisonSeries(editions, selection) {
         const observed = byYear.get(year);
         const observedCount = observed?.survived_editors;
         const valid = population !== null
+          && year <= complete
           && observed?.initial_editors === population
           && Number.isSafeInteger(observedCount)
           && observedCount >= 0
@@ -95,13 +96,12 @@ export function comparisonSeries(editions, selection) {
       });
     }
     const byYear = new Map(distribution.map(row => [Number(row.cohort_year), row.editors]));
-    let population = distribution
-      .filter(row => Number(row.cohort_year) < start)
-      .reduce((total, row) => total + row.editors, 0);
+    let population = 0;
     return years.map(year => {
-      const editors = byYear.get(year) ?? null;
+      const observed = year >= first && year <= complete;
+      const editors = observed ? byYear.get(year) ?? null : null;
       population += editors ?? 0;
-      return {wiki, year, x: year, editors, population};
+      return {wiki, year, x: year, editors, population: observed ? population : null};
     });
   });
 
