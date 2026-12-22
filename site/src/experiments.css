@@ -62,6 +62,37 @@
 #observablehq-main .forest-tree:hover { color: var(--wk-text-primary); background: var(--wk-surface-raised); }
 #observablehq-main .forest-tree[aria-pressed="true"] { border-color: var(--wk-text-primary); color: var(--wk-text-primary); }
 
+/* Tug of war */
+#observablehq-main .tug, #observablehq-main .flower { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(16rem, 1fr); gap: 1rem 3rem; align-items: center; }
+#observablehq-main .tug { --tug: var(--exp-people); }
+#observablehq-main .tug[data-series="bots"] { --tug: var(--exp-bots); }
+#observablehq-main .tug-ring { display: block; width: 100%; max-width: 44rem; max-height: 82vh; margin: 0 auto; }
+#observablehq-main .tug-edge { fill: none; stroke: var(--wk-text-tertiary); stroke-opacity: .4; }
+#observablehq-main .tug-rope { stroke: var(--tug); stroke-opacity: .35; stroke-linecap: round; }
+#observablehq-main .tug-trail { fill: none; stroke: var(--wk-text-primary); stroke-width: 1.5; stroke-dasharray: 2 4; stroke-linejoin: round; }
+#observablehq-main .tug-dot { cursor: pointer; transition: transform .8s ease-in-out, opacity .3s; outline: none; }
+#observablehq-main .tug-dot circle { fill: var(--theme-background); stroke: var(--tug); stroke-width: 2; }
+#observablehq-main .tug-dot text { fill: var(--wk-text-primary); font: 11px var(--wk-sans); }
+#observablehq-main .tug-dot:hover circle, #observablehq-main .tug-dot:focus-visible circle { stroke: var(--wk-text-primary); }
+#observablehq-main .tug-dot[aria-pressed="true"] circle { fill: var(--wk-text-primary); stroke: var(--wk-text-primary); }
+#observablehq-main .tug-dot[aria-pressed="true"] text { fill: var(--theme-background); font-weight: 600; }
+#observablehq-main .tug-dot.is-away { opacity: 0; pointer-events: none; }
+#observablehq-main .tug-caption { min-height: 19rem; }
+#observablehq-main .tug-caption h3 { margin: 0 0 .5rem; font: 600 1.6rem/1.2 var(--wk-serif); }
+#observablehq-main .tug-heading { margin: 1rem 0 .3rem; color: var(--wk-text-secondary); }
+#observablehq-main .tug-caption ul { margin: 0; padding: 0; list-style: none; }
+#observablehq-main .tug-caption li { display: grid; grid-template-columns: minmax(0, 1fr) 3.2rem 7rem; gap: .5rem; font-variant-numeric: tabular-nums; }
+#observablehq-main .tug-caption li > :not(:first-child) { text-align: right; }
+#observablehq-main .tug-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; }
+#observablehq-main .tug-controls input { flex: 1 1 12rem; min-height: 2.5rem; }
+#observablehq-main .experiment .tug-controls input { accent-color: var(--tug); }
+#observablehq-main .tug-year { font: 600 1.35rem/1.2 var(--wk-serif); }
+#observablehq-main .tug-controls [aria-pressed="true"] { border-color: var(--tug); box-shadow: inset 0 -3px var(--tug); }
+
+/* Sunflower */
+#observablehq-main .flower canvas { display: block; width: 100%; max-width: 40rem; margin: 0 auto; }
+#observablehq-main .flower-caption { min-height: 15rem; margin-top: 1rem; }
+
 /* Score */
 #observablehq-main .score { --row: 20px; }
 #observablehq-main .score-controls, #observablehq-main .stays-controls { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }
@@ -107,8 +138,9 @@
 
 @media (max-width: 860px) {
   #observablehq-main .tree-axis { font-size: 25px; }
+  #observablehq-main .tug-dot text { font-size: 14px; }
   #observablehq-main .experiment { margin-bottom: 3.5rem; scroll-margin-top: 4.5rem; }
-  #observablehq-main .rings, #observablehq-main .stays-main { grid-template-columns: minmax(0, 1fr); }
+  #observablehq-main .rings, #observablehq-main .tug, #observablehq-main .flower, #observablehq-main .stays-main { grid-template-columns: minmax(0, 1fr); }
   #observablehq-main .rings-caption { min-height: 15rem; }
 }
 @media (pointer: coarse), (max-width: 740px) {
@@ -116,5 +148,5 @@
   #observablehq-main .score-sheet { grid-template-columns: 6.2rem minmax(0, 1fr); column-gap: .4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  #observablehq-main .ring, #observablehq-main .knot, #observablehq-main .stays-dots i { transition: none; }
+  #observablehq-main .ring, #observablehq-main .knot, #observablehq-main .tug-dot, #observablehq-main .stays-dots i { transition: none; }
 }

@@ -35,8 +35,8 @@ function surgeTheme(themes) {
 export function experimentsData(directory) {
   const editions = Object.create(null);
   let months = 0;
-  for (const {metric, wiki, table} of editionPartitions(directory, ["gdp", "labor_cohorts"])) {
-    const edition = editions[wiki] ??= {people: [], bots: [], classes: {}, surges: []};
+  for (const {metric, wiki, table} of editionPartitions(directory, ["gdp", "labor_cohorts", "inequality"])) {
+    const edition = editions[wiki] ??= {people: [], bots: [], classes: {}, crowd: [], surges: []};
     // Read whole columns: one object per row made this step three times slower.
     const column = name => table.getChild(name).toArray();
     if (column("wiki").some(value => value !== wiki)) throw new Error("Mixed wiki experiment partition");
@@ -47,6 +47,11 @@ export function experimentsData(directory) {
         const series = type[i] === "bot" ? edition.bots : edition.people;
         series[index] = (series[index] ?? 0) + Number(edits[i]);
         months = Math.max(months, index + 1);
+      });
+    } else if (metric === "inequality") {
+      const [month, period, type, editors, core] = ["year_month", "period_type", "user_type", "total_editors", "min_editors_50pct"].map(column);
+      month.forEach((value, i) => {
+        if (period[i] === "month" && type[i] === "registered") edition.crowd[monthIndex(value)] = [Number(editors[i]), Number(core[i])];
       });
     } else {
       // classes[2010][3] is how many 2010 newcomers edited in 2013 or later.
@@ -72,6 +77,8 @@ export function experimentsData(directory) {
   for (const [wiki, edition] of Object.entries(editions)) {
     for (const key of ["people", "bots"]) edition[key] = Array.from({length: months}, (_, i) => edition[key][i] ?? 0);
     for (const [year, stayed] of Object.entries(edition.classes)) edition.classes[year] = Array.from(stayed, count => count ?? 0);
+    // The same month of every year, so that the newest month can be compared fairly.
+    edition.crowd = Array.from({length: Math.ceil(months / 12)}, (_, year) => edition.crowd[year * 12 + (months - 1) % 12] ?? [0, 0]);
     const report = themeReport(directory, wiki);
     if (report) {
       const {surges, ...themes} = report;
