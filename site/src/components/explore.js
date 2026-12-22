@@ -52,7 +52,7 @@ export function installExploration() {
     control.setAttribute("aria-label", label);
     control.className = "title-icon";
     control.append(html`<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${path}/></svg>`);
+      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`);
     return control;
   }
   const copy = icon("Copy link", "M10 14l4-4M8 11l-3 3a4 4 0 0 0 6 6l3-3M16 13l3-3a4 4 0 0 0-6-6l-3 3");

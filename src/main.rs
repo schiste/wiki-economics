@@ -35,6 +35,7 @@ mod retained_activity_migration;
 mod retained_monthly_migration;
 mod retained_patrol_migration;
 mod retention;
+mod row_group_buffer;
 mod schema;
 mod schema_benchmark;
 mod snapshot_plan;

@@ -57,18 +57,22 @@ test("invalid scopes and non-conserving cohort rows fail closed", () => {
 
 test("the registration index validates each edition and leaves missing data unavailable", async () => {
   const {accountReportIndex, validateAccountReport} = await import("./src/components/account-cohorts.js");
+  const {packAccountReport} = await import("./src/components/account-columns.js");
   const report = {schema_version: 2, wiki: "svwiki", snapshot: "2026-01",
     license_spdx: "MIT", metric_version: "test", logging_dump_date: "20260201", rows: [cohort]};
   const french = {...report, wiki: "frwiki"};
-  const index = accountReportIndex({schema_version: 1, license_spdx: "MIT", reports: [report, french]});
-  assert.equal(index.get("svwiki"), report);
-  assert.equal(index.get("frwiki"), french);
+  const index = accountReportIndex({schema_version: 2, license_spdx: "MIT", reports: [report, french].map(packAccountReport)});
+  assert.deepEqual(index.get("svwiki"), report);
+  assert.deepEqual(index.get("frwiki"), french);
   assert.equal(index.get("enwiki"), undefined);
-  assert.equal(accountReportIndex({schema_version: 1, license_spdx: "MIT", reports: []}).size, 0);
+  assert.equal(accountReportIndex({schema_version: 2, license_spdx: "MIT", reports: []}).size, 0);
   assert.throws(() => validateAccountReport(french, "svwiki"), /Invalid account creation report/);
   assert.throws(() => validateAccountReport({...report, rows: [cohort, cohort]}), /duplicate account creation month/);
   assert.throws(() => validateAccountReport({...report, snapshot: "2025-12"}), /account creation month/);
-  assert.throws(() => accountReportIndex({schema_version: 1, license_spdx: "MIT", reports: [report, report]}), /Duplicate account creation report/);
+  assert.throws(() => accountReportIndex({schema_version: 2, license_spdx: "MIT", reports: [report, report].map(packAccountReport)}), /Duplicate account creation report/);
+  const packed = packAccountReport(report);
+  packed.columns.accounts_created = [];
+  assert.throws(() => accountReportIndex({schema_version: 2, license_spdx: "MIT", reports: [packed]}), /Invalid account creation columns/);
 });
 
 test("the offline loader includes every validated edition and supports missing reports", async () => {
@@ -80,19 +84,22 @@ test("the offline loader includes every validated edition and supports missing r
   try {
     await mkdir(join(temporary, "components"));
     await cp(new URL("./src/account-data.json.js", import.meta.url), join(temporary, "account-data.json.js"));
-    await cp(new URL("./src/components/account-cohorts.js", import.meta.url), join(temporary, "components", "account-cohorts.js"));
+    for (const name of ["account-cohorts.js", "account-columns.js"]) {
+      await cp(new URL("./src/components/" + name, import.meta.url), join(temporary, "components", name));
+    }
     const loader = join(temporary, "account-data.json.js");
     const run = () => JSON.parse(execFileSync(process.execPath, [loader], {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}));
-    assert.deepEqual(run(), {schema_version: 1, license_spdx: "MIT", reports: []});
+    assert.deepEqual(run(), {schema_version: 2, license_spdx: "MIT", reports: []});
+    const {packAccountReport} = await import("./src/components/account-columns.js");
     const directory = join(temporary, "data", "_staging", "account-creations");
     await mkdir(directory, {recursive: true});
     const report = {schema_version: 2, wiki: "svwiki", snapshot: "2026-01",
       license_spdx: "MIT", metric_version: "test", logging_dump_date: "20260201", rows: [cohort]};
     await writeFile(join(directory, "svwiki.json"), JSON.stringify({...report, unused_metadata: "not projected"}));
-    assert.deepEqual(run().reports, [report]);
+    assert.deepEqual(run().reports, [packAccountReport(report)]);
     const french = {...report, wiki: "frwiki"};
     await writeFile(join(directory, "frwiki.json"), JSON.stringify(french));
-    assert.deepEqual(run().reports, [french, report]);
+    assert.deepEqual(run().reports, [french, report].map(packAccountReport));
     await writeFile(join(directory, "enwiki.json"), JSON.stringify(report));
     assert.throws(run, /Invalid account creation report for enwiki/);
   } finally {

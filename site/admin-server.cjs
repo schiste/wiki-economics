@@ -4,6 +4,7 @@
 // - VPS mode: authenticated /admin page plus authenticated /admin-api/* routes.
 
 const {streamFile} = require("./file-response.cjs");
+const {matchesEntityTag, staticCacheControl, staticEntityTag} = require("./static-cache.cjs");
 const http = require("http");
 const {spawn} = require("child_process");
 const path = require("path");
@@ -353,19 +354,6 @@ function staticContentType(filePath) {
   return STATIC_MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream";
 }
 
-function staticCacheControl(pathname) {
-  const assetPath = pathname.startsWith(`${ADMIN_ASSET_PREFIX}/`)
-    ? pathname.slice(ADMIN_ASSET_PREFIX.length)
-    : pathname;
-  if (assetPath.startsWith("/_observablehq/") || assetPath.startsWith("/_npm/") || assetPath.startsWith("/_import/")) {
-    return "public, max-age=3600";
-  }
-  if (assetPath.startsWith("/_file/")) {
-    return "public, max-age=600";
-  }
-  return null;
-}
-
 // Mirrors nginx's `try_files $uri $uri.html $uri/ =404` against SITE_DIST_DIR.
 function resolveStaticFileFrom(root, pathname) {
   let decoded;
@@ -394,12 +382,21 @@ function resolveStaticFile(pathname) {
   return resolveStaticFileFrom(SITE_DIST_DIR, pathname);
 }
 
-function serveStaticAssetFrom(req, res, pathname, root, cachePath = pathname) {
+function serveStaticAssetFrom(req, res, pathname, root, {isPrivate = false} = {}) {
   const filePath = resolveStaticFileFrom(root, pathname);
   if (!filePath) return false;
-  const cacheControl = staticCacheControl(cachePath);
-  const headers = { "Content-Type": staticContentType(filePath) };
-  if (cacheControl) headers["Cache-Control"] = cacheControl;
+  const headers = {
+    "Content-Type": staticContentType(filePath),
+    "Cache-Control": staticCacheControl(pathname, isPrivate),
+    ...(isPrivate ? {Vary: "Cookie"} : {}),
+    ETag: staticEntityTag(filePath),
+  };
+  if (matchesEntityTag(req.headers["if-none-match"], headers.ETag)) {
+    delete headers["Content-Type"];
+    res.writeHead(304, headers);
+    res.end();
+    return true;
+  }
   res.writeHead(200, headers);
   if (req.method === "HEAD") {
     res.end();
@@ -2021,7 +2018,7 @@ async function handleRequest(req, res) {
       return;
     }
     const assetPath = url.pathname.slice(ADMIN_ASSET_PREFIX.length) || "/";
-    if (serveStaticAssetFrom(req, res, assetPath, ADMIN_DIST_DIR, url.pathname)) return;
+    if (serveStaticAssetFrom(req, res, assetPath, ADMIN_DIST_DIR, {isPrivate: true})) return;
     res.writeHead(404, {"Cache-Control": "no-store"});
     res.end("Not found");
     return;
@@ -2029,7 +2026,7 @@ async function handleRequest(req, res) {
 
   if ((req.method === "GET" || req.method === "HEAD") && session
       && ADMIN_ROOT_ASSET_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
-      && serveStaticAssetFrom(req, res, url.pathname, ADMIN_DIST_DIR, url.pathname)) {
+      && serveStaticAssetFrom(req, res, url.pathname, ADMIN_DIST_DIR, {isPrivate: true})) {
     return;
   }
 

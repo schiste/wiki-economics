@@ -74,7 +74,7 @@ test("built site verification requires every page and hashed attachment", () => 
           .concat(browserDownloads),
       }));
     } else if (attachment === "account-data.json") {
-      fs.writeFileSync(destination, JSON.stringify({schema_version: 1, license_spdx: "MIT", reports: []}));
+      fs.writeFileSync(destination, JSON.stringify({schema_version: 2, license_spdx: "MIT", reports: []}));
     } else {
       fs.writeFileSync(destination, "fixture");
     }
@@ -106,7 +106,7 @@ test("built site verification fails closed on legal and manifest regressions", (
   for (const attachment of [...REQUIRED_ATTACHMENTS, ...GENERATED_ATTACHMENTS]) {
     const extension = path.extname(attachment);
     const stem = attachment.slice(0, -extension.length);
-    fs.writeFileSync(path.join(data, `${stem}.deadbeef${extension}`), attachment === "manifest.json" ? "{}" : attachment === "account-data.json" ? JSON.stringify({schema_version: 1, license_spdx: "MIT", reports: []}) : "fixture");
+    fs.writeFileSync(path.join(data, `${stem}.deadbeef${extension}`), attachment === "manifest.json" ? "{}" : attachment === "account-data.json" ? JSON.stringify({schema_version: 2, license_spdx: "MIT", reports: []}) : "fixture");
   }
 
   fs.writeFileSync(path.join(dist, "inequality.html"), "<!doctype html>");

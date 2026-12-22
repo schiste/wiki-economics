@@ -401,7 +401,15 @@ test("hosted mode serves the isolated admin release without exposing its assets"
   const asset = await invoke(module, {url: "/admin-assets/_observablehq/client.js", headers: authenticated});
   assert.equal(asset.statusCode, 200);
   assert.match(asset.text(), /isolated=true/);
-  assert.equal(asset.getHeader("cache-control"), "public, max-age=3600");
+  assert.equal(asset.getHeader("cache-control"), "private, no-cache");
+  fs.mkdirSync(path.join(adminDist, "_import"));
+  fs.writeFileSync(path.join(adminDist, "_import", "admin-app.0a1b2c3d.js"), "export {};");
+  for (const url of ["/_import/admin-app.0a1b2c3d.js", "/admin-assets/_import/admin-app.0a1b2c3d.js"]) {
+    const hashed = await invoke(module, {url, headers: authenticated});
+    assert.equal(hashed.getHeader("cache-control"), "private, max-age=31536000, immutable", url);
+    assert.equal(hashed.getHeader("vary"), "Cookie", url);
+    assert.equal((await invoke(module, {url, headers: {host}})).statusCode, 404, url);
+  }
   const generatedRootAsset = await invoke(module, {url: "/_observablehq/client.js", headers: authenticated});
   assert.equal(generatedRootAsset.statusCode, 200);
   assert.match(generatedRootAsset.text(), /isolated=true/);
@@ -529,11 +537,11 @@ test("static fallback serves site assets from SITE_DIST_DIR with per-path cache-
   const observablehq = await invoke(module, { url: "/_observablehq/client.js", headers: { host } });
   assert.equal(observablehq.statusCode, 200);
   assert.equal(observablehq.getHeader("content-type"), "text/javascript; charset=utf-8");
-  assert.equal(observablehq.getHeader("cache-control"), "public, max-age=3600");
+  assert.equal(observablehq.getHeader("cache-control"), "public, no-cache");
 
   const file = await invoke(module, { url: "/_file/data.csv", headers: { host } });
   assert.equal(file.statusCode, 200);
-  assert.equal(file.getHeader("cache-control"), "public, max-age=600");
+  assert.equal(file.getHeader("cache-control"), "public, no-cache");
 
   const robots = await invoke(module, { url: "/robots.txt", headers: { host } });
   assert.equal(robots.statusCode, 200);
@@ -542,6 +550,34 @@ test("static fallback serves site assets from SITE_DIST_DIR with per-path cache-
 
   const missing = await invoke(module, { url: "/does-not-exist", headers: { host } });
   assert.equal(missing.statusCode, 404);
+});
+
+test("hashed assets are immutable and stable names revalidate with a 304", async (t) => {
+  const {module, host, distDir} = await startServer(t, LOCAL_ENV);
+  for (const file of ["_npm/d3-ease@3.0.1/8683b012.js", "_import/components/filters.0a1b2c3d.js"]) {
+    fs.mkdirSync(path.join(distDir, path.dirname(file)), {recursive: true});
+    fs.writeFileSync(path.join(distDir, file), "export {};");
+    const response = await invoke(module, {url: `/${file}`, headers: {host}});
+    assert.equal(response.getHeader("cache-control"), "public, max-age=31536000, immutable", file);
+  }
+
+  const page = path.join(distDir, "gdp.html");
+  fs.writeFileSync(page, "<h1>GDP 1</h1>");
+  const first = await invoke(module, {url: "/gdp", headers: {host}});
+  assert.equal(first.getHeader("cache-control"), "public, no-cache");
+  const etag = first.getHeader("etag");
+  const repeat = await invoke(module, {url: "/gdp", headers: {host, "if-none-match": `"other", ${etag}`}});
+  assert.equal(repeat.statusCode, 304);
+  assert.equal(repeat.text(), "");
+
+  // A new release of the same size with a copied timestamp must not look unchanged.
+  const {atime, mtime} = fs.statSync(page);
+  fs.rmSync(page);
+  fs.writeFileSync(page, "<h1>GDP 2</h1>");
+  fs.utimesSync(page, atime, mtime);
+  const changed = await invoke(module, {url: "/gdp", headers: {host, "if-none-match": etag}});
+  assert.equal(changed.statusCode, 200);
+  assert.match(changed.text(), /GDP 2/);
 });
 
 test("static fallback refuses to escape SITE_DIST_DIR via path traversal", async (t) => {
