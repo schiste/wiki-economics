@@ -8,8 +8,24 @@ const {spawnSync} = require("node:child_process");
 
 const ADMIN_SOURCE_FILES = [
   "admin.md",
+  "admin.css",
   "style.css",
+  "components/admin-add-language.js",
+  "components/admin-app.js",
+  "components/admin-client.js",
   "components/admin-console.js",
+  "components/admin-dialog.js",
+  "components/admin-failures.js",
+  "components/admin-home.js",
+  "components/admin-language-page.js",
+  "components/admin-languages.js",
+  "components/admin-panel.js",
+  "components/admin-records.js",
+  "components/admin-settings.js",
+  "components/admin-summary.js",
+  "components/admin-tasks.js",
+  "components/admin-words.js",
+  "components/edition-name.js",
   "components/operation-state.js",
 ];
 const ADMIN_ASSET_ROOTS = ["_file", "_import", "_npm", "_observablehq"];

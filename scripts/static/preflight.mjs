@@ -343,7 +343,7 @@ if (missingEditionName(readFileSync(homepage, "utf8"), Object.keys(registry.wiki
 const adminServerPath = "site/admin-server.cjs";
 const adminDispatcherPath = "deploy/toolforge/admin-dispatcher.cjs";
 const qualificationWrapperPath = "deploy/toolforge/run-qualify-wiki.sh";
-const adminPagePath = "site/src/admin.md";
+const adminPagePath = "site/src/components/admin-app.js";
 const campaignSources = {
   server: readFileSync(adminServerPath, "utf8"),
   dispatcher: readFileSync(adminDispatcherPath, "utf8"),

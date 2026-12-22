@@ -750,7 +750,8 @@ The bundle is published atomically under `/admin-assets/`, records its own
 receipt, and consumes only the published manifest. It never runs dashboard
 materialization and cannot switch the public site generation. Restart the
 authenticated webservice only when its Node runtime modules or admin-dist
-configuration changed; ordinary `site/src/admin.md` updates need only the
+configuration changed; updates to `site/src/admin.md`, `admin.css` and
+`components/admin-*.js` need only the
 isolated builder.
 
 ### Rollback

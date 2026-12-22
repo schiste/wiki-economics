@@ -2,17 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  applyAdminView,
   createAdaptivePoll,
   createCommandRunner,
-  deriveOperatorSituation,
   deriveProjectPipelineStages,
   hasActiveAdminWork,
-  normalizeAdminView,
   createReceiptSession,
   reconcileOperationReceipts,
-  summarizeOperatorStatus,
-  summarizePipelineIssues,
   summarizePublicationBlockers,
   upsertOperationReceipt
 } from "./src/components/admin-console.js";
@@ -73,31 +68,6 @@ test("malformed storage is ignored and unavailable storage does not break operat
   assert.equal(session.save([]), false);
 });
 
-test("focused views reveal only their own sections and reject unknown route values", () => {
-  function element(view) {
-    return {
-      dataset: view ? {adminView: view} : {adminViewTab: ""},
-      hidden: false,
-      tabIndex: 0,
-      attributes: {},
-      setAttribute(name, value) { this.attributes[name] = value; }
-    };
-  }
-  const sections = [element("overview"), element("wikis"), element("runs"), element("quality")];
-  const tabs = ["overview", "wikis", "runs", "quality"].map((view) => {
-    const tab = element(null);
-    tab.dataset.adminViewTab = view;
-    return tab;
-  });
-  const root = {querySelectorAll: (selector) => selector === "[data-admin-view]" ? sections : tabs};
-
-  assert.equal(normalizeAdminView("unknown"), "overview");
-  assert.equal(applyAdminView(root, "quality"), "quality");
-  assert.deepEqual(sections.map((section) => section.hidden), [true, true, true, false]);
-  assert.deepEqual(tabs.map((tab) => tab.attributes["aria-selected"]), ["false", "false", "false", "true"]);
-  assert.deepEqual(tabs.map((tab) => tab.tabIndex), [-1, -1, -1, 0]);
-});
-
 test("one adaptive poll serializes refreshes and changes cadence with workload and visibility", async () => {
   const timers = [];
   let active = true;
@@ -149,118 +119,6 @@ test("active-work classification covers direct, queued, and fleet execution", ()
   assert.equal(hasActiveAdminWork({fleet: {counts: {running: 1}}}), true);
   assert.equal(hasActiveAdminWork({job: {running: true}}), true);
   assert.equal(hasActiveAdminWork({adminOperations: {counts: {queued: 0, running: 0}}}), false);
-});
-
-test("operator summary counts shared causes and qualification decisions instead of alarming per wiki", () => {
-  const summary = summarizeOperatorStatus({
-    adminOperations: {
-      counts: {queued: 2},
-      running: [{requestId: "request-1", wiki: "dewiki"}],
-      queued: [{state: "waiting_upstream", wiki: "nlwiki"}],
-      recent: [],
-    },
-    fleet: {
-      work: [
-        {taskId: "same-run", wiki: "dewiki", state: "running"},
-        {taskId: "fleet-2", wiki: "frwiki", state: "running"},
-      ],
-    },
-    operationalTruth: {
-      public: {status: "healthy"},
-      pipeline: {
-        status: "degraded",
-        blockerGroups: [{code: "profile", affectedWikis: ["nlwiki", "frwiki"], summary: "One profile is unqualified"}],
-      },
-      infrastructure: {status: "available"},
-      wikis: {
-        dewiki: {
-          lifecycle: {publication: "hidden", refresh: "qualification"},
-          qualification: {structurallyValid: true, snapshot: "2026-08", runId: "qualified-dewiki", artifactCount: 10},
-        },
-      },
-    },
-  });
-
-  assert.equal(summary.publicStatus, "healthy");
-  assert.equal(summary.activeCount, 3);
-  assert.equal(summary.queuedCount, 2);
-  assert.equal(summary.waitingUpstreamCount, 1);
-  assert.equal(summary.decisionCount, 2, "one shared blocker and one qualification are two decisions");
-  assert.deepEqual(summary.blockedWikis, ["frwiki", "nlwiki"]);
-  assert.deepEqual(summary.qualificationReady, [{
-    wiki: "dewiki", snapshot: "2026-08", runId: "qualified-dewiki", artifactCount: 10,
-  }]);
-});
-
-test("operator situation surfaces an unresolved recovery failure instead of calling the system idle", () => {
-  const situation = deriveOperatorSituation({
-    adminOperations: {
-      running: [],
-      queued: [],
-      recent: [{
-        requestId: "repair-1",
-        action: "rebuild-compatibility-cohort",
-        state: "failed",
-        errorSummary: "Wikimedia republished the logging dump.",
-        remediation: "Retry; the inventory will be refreshed automatically.",
-        finishedAt: "2026-09-09T16:28:31Z",
-      }],
-    },
-    operationalTruth: {public: {status: "healthy"}, pipeline: {blockerGroups: []}},
-  });
-  assert.equal(situation.state, "failed");
-  assert.equal(situation.headline, "Compatibility repair stopped");
-  assert.match(situation.detail, /republished/);
-  assert.match(situation.nextAction, /Retry/);
-  assert.equal(situation.operation.requestId, "repair-1");
-});
-
-test("operator situation gives live cohort progress precedence over an earlier failure", () => {
-  const situation = deriveOperatorSituation({
-    adminOperations: {
-      running: [{
-        requestId: "repair-2",
-        action: "rebuild-compatibility-cohort",
-        state: "running",
-        stageLabel: "Preparing patrol sources",
-        cohortProgress: {currentWiki: "dewiki", currentIndex: 2, total: 7},
-        heartbeatAt: "2026-09-09T17:00:00Z",
-      }],
-      queued: [],
-      recent: [{requestId: "repair-1", action: "rebuild-compatibility-cohort", state: "failed", finishedAt: "2026-09-09T16:28:31Z"}],
-    },
-    operationalTruth: {public: {status: "healthy"}, pipeline: {blockerGroups: []}},
-  });
-  assert.equal(situation.state, "running");
-  assert.equal(situation.headline, "dewiki is running");
-  assert.match(situation.detail, /2 of 7 projects/);
-});
-
-test("operator situation treats a later successful retry as resolution", () => {
-  const situation = deriveOperatorSituation({
-    adminOperations: {
-      running: [],
-      queued: [],
-      recent: [
-        {requestId: "repair-2", action: "repair", state: "succeeded", finishedAt: "2026-09-09T17:00:00Z"},
-        {requestId: "repair-1", action: "repair", state: "failed", finishedAt: "2026-09-09T16:00:00Z"},
-      ],
-    },
-    operationalTruth: {public: {status: "healthy"}, pipeline: {blockerGroups: []}},
-  });
-  assert.equal(situation.state, "idle");
-});
-
-test("a completed compatibility repair resolves the preflight failure that requested it", () => {
-  const situation = deriveOperatorSituation({
-    operationalTruth: {public: {status: "healthy"}, pipeline: {status: "healthy", blockerGroups: []}},
-    adminOperations: {running: [], queued: [], recent: [
-      {requestId: "preflight", action: "publication-preflight", state: "failed", finishedAt: "2026-09-09T10:00:00Z"},
-      {requestId: "repair", action: "rebuild-compatibility-cohort", state: "succeeded", finishedAt: "2026-09-09T12:00:00Z"},
-    ]},
-  });
-  assert.equal(situation.state, "idle");
-  assert.equal(situation.operation, null);
 });
 
 test("stage ledger keeps an older healthy publication separate from a blocked update", () => {
@@ -336,25 +194,8 @@ test("publication blocker summary groups repeated schema mismatches", () => {
   ]);
   assert.equal(summary.length, 2);
   assert.deepEqual(summary[0].metrics, ["gdp", "inequality"]);
-  assert.match(summary[0].detail, /2 metrics differ/);
+  assert.match(summary[0].detail, /2 statistics were calculated with different versions/);
   assert.equal(summary[1].detail, "publication recovery audit is not clean");
-});
-
-test("overview issue summary collapses symptoms and omits snapshot noise covered by a blocker", () => {
-  const summary = summarizePipelineIssues([
-    {wiki: "frwiki", code: "candidate_failed", severity: "critical", message: "frwiki failed"},
-    {wiki: "frwiki", code: "snapshot_pending", severity: "warning", message: "frwiki is pending"},
-    {wiki: "afwiki", code: "candidate_ready_not_published", severity: "warning", message: "afwiki ready"},
-    {wiki: "eswiki", code: "candidate_ready_not_published", severity: "warning", message: "eswiki ready"},
-    {wiki: "afwiki", code: "unexpected_rows_change", severity: "warning", message: "afwiki rows rose"},
-    {wiki: "eswiki", code: "artifact_scrub_stale", severity: "warning", message: "eswiki scrub stale"},
-  ], [{affectedWikis: ["frwiki"]}]);
-
-  assert.deepEqual(summary.map((group) => [group.code, group.count, group.affectedWikis]), [
-    ["candidate_ready_not_published", 2, ["afwiki", "eswiki"]],
-    ["data_quality_findings", 2, ["afwiki", "eswiki"]],
-  ]);
-  assert.match(summary[1].detail, /not separate pipeline failures/);
 });
 
 test("ten simultaneous submissions send one command and release the lock after rejection", async () => {

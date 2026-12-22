@@ -3,21 +3,14 @@ import {operationState} from "./operation-state.js";
 const RECEIPT_SCHEMA_VERSION = 1;
 const DEFAULT_RECEIPT_KEY = "wiki-economics.admin.operation-receipts.v1";
 
-const ADMIN_VIEWS = Object.freeze([
-  {id: "overview", label: "Control room", description: "What is happening and what needs a decision"},
-  {id: "wikis", label: "Languages", description: "Add language editions, follow qualification, and review publication"},
-  {id: "runs", label: "Runs & logs", description: "Active work, run evidence, and operator audit"},
-  {id: "quality", label: "Data quality", description: "Metric receipts, anomalies, and merged outputs"}
-]);
-
 const PROJECT_PIPELINE_STAGES = Object.freeze([
-  {id: "snapshot", label: "Select snapshot", receiptStages: ["snapshot_validate", "candidate_discovery"]},
-  {id: "source", label: "Fetch history", receiptStages: ["source_window"]},
-  {id: "ingest", label: "Ingest metric input", receiptStages: ["source_window"]},
-  {id: "metrics", label: "Compute core metrics", receiptStages: ["compute"]},
-  {id: "patrol_source", label: "Fetch patrol history", receiptStages: ["patrol_preflight", "patrol_fetch"]},
-  {id: "patrol_metrics", label: "Compute patrol metrics", receiptStages: ["patrol_compute"]},
-  {id: "validation", label: "Validate candidate", receiptStages: ["candidate_validate", "qualification_validate"]},
+  {id: "snapshot", label: "Choose the month", receiptStages: ["snapshot_validate", "candidate_discovery"]},
+  {id: "source", label: "Download the edit history", receiptStages: ["source_window"]},
+  {id: "ingest", label: "Read the edit history", receiptStages: ["source_window"]},
+  {id: "metrics", label: "Calculate statistics", receiptStages: ["compute"]},
+  {id: "patrol_source", label: "Download the patrol log", receiptStages: ["patrol_preflight", "patrol_fetch"]},
+  {id: "patrol_metrics", label: "Calculate patrol statistics", receiptStages: ["patrol_compute"]},
+  {id: "validation", label: "Check the result", receiptStages: ["candidate_validate", "qualification_validate"]},
   {id: "publication", label: "Publish", receiptStages: []},
 ]);
 
@@ -125,12 +118,12 @@ export function deriveProjectPipelineStages({candidate = null, truth = {}, manif
     if (status === "blocked") upstreamBlocked = true;
     const actionAllowed = !operationActive;
     let blockedReason = null;
-    if (operationActive) blockedReason = "Another operation is already active for this project.";
+    if (operationActive) blockedReason = "Wait for the current job to finish.";
     else if (blockedRetry && (status === "blocked" || upstreamBlocked)) {
-      blockedReason = candidate?.remediation || "Resolve the recorded failure before starting more work.";
+      blockedReason = candidate?.remediation || "Fix the recorded failure first.";
     } else if (!dependency[stage.id] && status !== "not_applicable") {
       const previous = PROJECT_PIPELINE_STAGES[Math.max(0, PROJECT_PIPELINE_STAGES.findIndex((item) => item.id === stage.id) - 1)];
-      blockedReason = `Complete ${previous.label.toLowerCase()} first.`;
+      blockedReason = `Needs “${previous.label.toLowerCase()}” first.`;
     }
     return {
       ...stage,
@@ -142,56 +135,6 @@ export function deriveProjectPipelineStages({candidate = null, truth = {}, manif
       blockedReason,
     };
   });
-}
-
-const PIPELINE_ISSUE_LABELS = Object.freeze({
-  candidate_ready_not_published: "Validated candidates are waiting for publication",
-  snapshot_pending: "Newer snapshots are waiting for preparation",
-  published_metrics_incomplete: "Published metric evidence is incomplete",
-});
-
-function isQualityIssue(code) {
-  return code === "artifact_scrub_stale"
-    || code.startsWith("unexpected_")
-    || /_(?:metric_receipt_invalid|metric_schema_mismatch|metric_algorithm_mismatch)$/.test(code);
-}
-
-/**
- * Reduce per-wiki symptoms to operator decisions for the overview. Detailed
- * evidence remains available in the project and data-quality views.
- */
-export function summarizePipelineIssues(issues = [], blockerGroups = []) {
-  const blockedWikis = new Set(blockerGroups.flatMap((group) => group.affectedWikis || []));
-  const groups = new Map();
-  for (const issue of issues) {
-    const code = String(issue?.code || "pipeline_issue");
-    if (code === "candidate_failed") continue;
-    if (code === "snapshot_pending" && blockedWikis.has(issue?.wiki)) continue;
-    const groupCode = isQualityIssue(code) ? "data_quality_findings" : code;
-    if (!groups.has(groupCode)) groups.set(groupCode, {
-      code: groupCode,
-      severity: issue?.severity === "critical" ? "critical" : "warning",
-      count: 0,
-      affectedWikis: new Set(),
-      examples: [],
-    });
-    const group = groups.get(groupCode);
-    group.count += 1;
-    if (issue?.severity === "critical") group.severity = "critical";
-    if (issue?.wiki) group.affectedWikis.add(issue.wiki);
-    if (group.examples.length < 2 && issue?.message) group.examples.push(issue.message);
-  }
-  return [...groups.values()].map((group) => {
-    const affectedWikis = [...group.affectedWikis].sort();
-    const title = group.code === "data_quality_findings"
-      ? "Data-quality findings require review"
-      : PIPELINE_ISSUE_LABELS[group.code] || "Pipeline evidence requires review";
-    const detail = group.code === "data_quality_findings"
-      ? `${group.count} finding${group.count === 1 ? "" : "s"} across ${affectedWikis.length || "unknown"} project${affectedWikis.length === 1 ? "" : "s"}. Review the data-quality view; these are not separate pipeline failures.`
-      : `${group.count} project${group.count === 1 ? "" : "s"}${affectedWikis.length ? `: ${affectedWikis.join(", ")}` : ""}.`;
-    return {...group, title, detail, affectedWikis, examples: group.examples};
-  }).sort((left, right) => (left.severity === "critical" ? 0 : 1) - (right.severity === "critical" ? 0 : 1)
-    || right.count - left.count || left.code.localeCompare(right.code));
 }
 
 export function summarizePublicationBlockers(blockers = []) {
@@ -207,55 +150,13 @@ export function summarizePublicationBlockers(blockers = []) {
     const boundaries = [...new Set(incompatible.map((item) => item.boundary))];
     summaries.push({
       code: "incompatible_metric_versions",
-      title: "Candidate generations use incompatible metric versions",
-      detail: `${incompatible.length} metric${incompatible.length === 1 ? "" : "s"} differ across ${boundaries.join("; ")}. Rebuild the older candidates with the current algorithms before publication.`,
+      title: "Some results come from an older version",
+      detail: `${incompatible.length} statistic${incompatible.length === 1 ? " was" : "s were"} calculated with different versions (${boundaries.join("; ")}). Rebuild the older results so they can be combined.`,
       metrics: incompatible.map((item) => item.metric),
     });
   }
-  summaries.push(...remaining.map((detail) => ({code: "publication_blocker", title: "Publication requirement failed", detail, metrics: []})));
+  summaries.push(...remaining.map((detail) => ({code: "publication_blocker", title: "A publishing requirement failed", detail, metrics: []})));
   return summaries;
-}
-
-export function summarizeOperatorStatus(status = {}) {
-  const operations = status.adminOperations || {};
-  const fleetWork = status.fleet?.work || [];
-  const truth = status.operationalTruth || {};
-  const wikis = truth.wikis || {};
-  const blockerGroups = truth.pipeline?.blockerGroups || [];
-  const activeIds = new Set([
-    ...(operations.running || []).map((operation) => `operator:${operation.runId || operation.requestId}`),
-    ...fleetWork.filter((work) => work.state === "running")
-      .map((work) => `fleet:${work.taskId || work.wiki}`),
-    ...(status.job?.running ? [`direct:${status.job.runId || status.job.wiki || "global"}`] : [])
-  ]);
-  const qualificationReady = Object.entries(wikis)
-    .filter(([, wiki]) => wiki.lifecycle?.publication === "hidden"
-      && wiki.lifecycle?.refresh === "qualification"
-      && wiki.qualification?.structurallyValid)
-    .map(([wiki, value]) => ({
-      wiki,
-      snapshot: value.qualification.snapshot || value.snapshots?.qualification || null,
-      runId: value.qualification.runId || null,
-      artifactCount: Number(value.qualification.artifactCount || 0)
-    }))
-    .sort((left, right) => left.wiki.localeCompare(right.wiki));
-  const blockedWikis = Array.from(new Set(blockerGroups.flatMap((group) => group.affectedWikis || []))).sort();
-  const queued = Number(operations.counts?.queued ?? (operations.queued || []).length);
-  const waitingUpstream = [...(operations.queued || []), ...(operations.recent || [])]
-    .filter((operation) => operation.state === "waiting_upstream").length;
-
-  return {
-    publicStatus: truth.public?.status || status.freshness?.status || "unknown",
-    pipelineStatus: truth.pipeline?.status || "unknown",
-    infrastructureStatus: truth.infrastructure?.status || "unknown",
-    activeCount: activeIds.size,
-    queuedCount: queued,
-    waitingUpstreamCount: waitingUpstream,
-    blockerGroups,
-    blockedWikis,
-    qualificationReady,
-    decisionCount: blockerGroups.length + qualificationReady.length,
-  };
 }
 
 function operationTime(operation) {
@@ -270,7 +171,7 @@ function operationScope(operation) {
   return `${family}:${operation?.wiki || "global"}`;
 }
 
-function unresolvedOperationFailure(recent = []) {
+export function unresolvedOperationFailure(recent = []) {
   const terminal = [...recent].sort((left, right) => operationTime(right) - operationTime(left));
   return terminal.find((candidate) => {
     if (!new Set(["failed", "interrupted", "stalled", "quarantined"]).has(candidate?.state)) return false;
@@ -280,171 +181,6 @@ function unresolvedOperationFailure(recent = []) {
       && operationScope(later) === operationScope(candidate)
       && new Set(["succeeded", "superseded"]).has(later?.state));
   }) || null;
-}
-
-/**
- * Produce the one sentence an operator needs first. Historical evidence is
- * deliberately subordinate: live work wins, then queued work, then the most
- * recent unresolved terminal failure, then pipeline-level decisions.
- */
-export function deriveOperatorSituation(status = {}) {
-  const operations = status.adminOperations || {};
-  const truth = status.operationalTruth || {};
-  const publicStatus = truth.public?.status || status.freshness?.status || "unknown";
-  const running = [
-    ...(operations.running || []),
-    ...(status.fleet?.work || []).filter((work) => work.state === "running"),
-    ...(status.job?.running ? [status.job] : []),
-  ].filter((operation, index, all) => all.findIndex((candidate) =>
-    (candidate.runId || candidate.requestId || candidate.taskId) === (operation.runId || operation.requestId || operation.taskId)) === index);
-  const queued = [
-    ...(operations.queued || []),
-    ...(status.fleet?.work || []).filter((work) => ["queued", "waiting_upstream"].includes(work.state)),
-  ];
-  const failure = unresolvedOperationFailure([
-    ...(operations.recent || []),
-    ...(status.adminRuns?.recent || []),
-  ].filter((operation, index, all) => all.findIndex((candidate) =>
-    (candidate.runId || candidate.requestId || candidate.taskId) === (operation.runId || operation.requestId || operation.taskId)) === index));
-  const blocker = truth.pipeline?.blockerGroups?.[0] || null;
-
-  if (publicStatus !== "healthy") return {
-    state: "critical",
-    headline: "Public data needs attention",
-    detail: truth.public?.alerts?.[0]?.message || `Public health is ${publicStatus}. Protect the current publication before starting candidate work.`,
-    nextAction: "Open publication health and follow the first failed gate.",
-    operation: running[0] || null,
-  };
-  if (running.length) {
-    const operation = running[0];
-    const cohort = operation.cohortProgress;
-    const subject = operation.wiki || cohort?.currentWiki || (operation.action === "rebuild-compatibility-cohort" ? "compatibility cohort" : "pipeline");
-    const stage = operation.stageLabel || operation.stage || "Starting";
-    return {
-      state: "running",
-      headline: running.length === 1 ? `${subject} is running` : `${running.length} operations are running`,
-      detail: cohort?.total
-        ? `${cohort.currentIndex || 1} of ${cohort.total} projects · ${stage}. The public generation remains unchanged.`
-        : `${stage}. The latest heartbeat is ${operation.heartbeatAt || operation.updatedAt ? "being recorded" : "not available yet"}.`,
-      nextAction: "No action is needed while the heartbeat remains current.",
-      operation,
-    };
-  }
-  if (queued.length) {
-    const operation = queued[0];
-    const waiting = operation.state === "waiting_upstream";
-    return {
-      state: "queued",
-      headline: waiting ? "Waiting safely for Wikimedia" : `${queued.length} operation${queued.length === 1 ? " is" : "s are"} queued`,
-      detail: waiting
-        ? operation.errorSummary || operation.error || "Validated work is retained until the upstream dump is complete."
-        : "A worker will claim the durable request at its next scheduled check.",
-      nextAction: waiting ? "No repair is required; the worker will recheck automatically." : "No action is needed unless the request remains queued past the next worker check.",
-      operation,
-    };
-  }
-  if (failure) return {
-    state: "failed",
-    headline: failure.action === "rebuild-compatibility-cohort" ? "Compatibility repair stopped" : "The last operation failed",
-    detail: failure.errorSummary || failure.error || "The operation stopped without a concise diagnosis.",
-    nextAction: failure.remediation || "Open the failed run, review its final stage, and use only the offered recovery action.",
-    operation: failure,
-  };
-  if (blocker) return {
-    state: blocker.retryable === false ? "blocked" : "attention",
-    headline: "Updates need one decision",
-    detail: blocker.summary || "The candidate pipeline is blocked.",
-    nextAction: blocker.remediation || "Open the affected projects and follow the stated remediation.",
-    operation: null,
-  };
-  return {
-    state: "idle",
-    headline: "No work is running",
-    detail: "The public generation is healthy. Scheduled workers wake, check for work, and exit when nothing changed.",
-    nextAction: "No action is needed.",
-    operation: null,
-  };
-}
-
-export function normalizeAdminView(value) {
-  return ADMIN_VIEWS.some((view) => view.id === value) ? value : ADMIN_VIEWS[0].id;
-}
-
-export function applyAdminView(root, value) {
-  const view = normalizeAdminView(value);
-  for (const section of root.querySelectorAll("[data-admin-view]")) {
-    const views = (section.dataset.adminView || "").split(/\s+/).filter(Boolean);
-    section.hidden = !views.includes(view);
-  }
-  for (const tab of root.querySelectorAll("[data-admin-view-tab]")) {
-    const selected = tab.dataset.adminViewTab === view;
-    tab.setAttribute("aria-selected", String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-  }
-  return view;
-}
-
-export function createAdminViewNavigation({root = document, location = globalThis.location,
-  history = globalThis.history, initialView = null, onChange = null} = {}) {
-  const requested = initialView || new URL(location?.href || "http://localhost/admin").searchParams.get("view");
-  let current = normalizeAdminView(requested);
-  const navigation = root.createElement("nav");
-  navigation.className = "admin-view-navigation";
-  navigation.setAttribute("aria-label", "Admin views");
-  navigation.setAttribute("role", "tablist");
-
-  function select(value, {focus = false, updateUrl = true} = {}) {
-    current = applyAdminView(root, value);
-    if (updateUrl && history && location) {
-      const url = new URL(location.href);
-      if (current === ADMIN_VIEWS[0].id) url.searchParams.delete("view");
-      else url.searchParams.set("view", current);
-      history.replaceState(null, "", url);
-    }
-    const selected = navigation.querySelector(`[data-admin-view-tab="${current}"]`);
-    if (focus) selected?.focus();
-    onChange?.(current);
-    return current;
-  }
-
-  for (const view of ADMIN_VIEWS) {
-    const button = root.createElement("button");
-    button.type = "button";
-    button.id = `admin-view-tab-${view.id}`;
-    button.dataset.adminViewTab = view.id;
-    button.setAttribute("role", "tab");
-    button.setAttribute("aria-controls", `admin-view-${view.id}`);
-    button.title = view.description;
-    button.textContent = view.label;
-    button.addEventListener("click", () => select(view.id));
-    button.addEventListener("keydown", (event) => {
-      const index = ADMIN_VIEWS.findIndex((candidate) => candidate.id === current);
-      let next = null;
-      if (event.key === "ArrowRight") next = (index + 1) % ADMIN_VIEWS.length;
-      if (event.key === "ArrowLeft") next = (index - 1 + ADMIN_VIEWS.length) % ADMIN_VIEWS.length;
-      if (event.key === "Home") next = 0;
-      if (event.key === "End") next = ADMIN_VIEWS.length - 1;
-      if (next == null) return;
-      event.preventDefault();
-      select(ADMIN_VIEWS[next].id, {focus: true});
-    });
-    navigation.append(button);
-  }
-
-  const viewTargetsReady = () => ADMIN_VIEWS.every((view) => root.getElementById?.(`admin-view-${view.id}`));
-  const observer = typeof MutationObserver === "function"
-    ? new MutationObserver(() => {
-        applyAdminView(root, current);
-        if (viewTargetsReady()) observer.disconnect();
-      })
-    : null;
-  observer?.observe(root.body || root, {childList: true, subtree: true});
-  queueMicrotask(() => {
-    applyAdminView(root, current);
-    if (viewTargetsReady()) observer?.disconnect();
-  });
-
-  return {element: navigation, select, current: () => current, dispose: () => observer?.disconnect()};
 }
 
 function validReceipt(receipt) {

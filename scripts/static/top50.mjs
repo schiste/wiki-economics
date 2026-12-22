@@ -59,8 +59,8 @@ export function missingTop50CampaignProtocol({server, dispatcher, qualificationW
       && /WIKI_ECON_MEMORY_CEILING_BYTES/.test(qualificationWrapper)],
     ["success-only sequential continuation", /completed\.state === "succeeded" && request\.top50Campaign === true/.test(dispatcher)
       && /queueNextTop50Qualification\(request, dirs, runningPath\)/.test(dispatcher)],
-    ["admin progress and monthly promotion notice", /runCommand\("onboard-top50"/.test(admin)
-      && /Monthly refresh begins only after it is explicitly promoted as published and scheduled/.test(admin)],
+    ["admin progress and monthly promotion notice", /action: "onboard-top50"/.test(admin)
+      && /Monthly updates start only after you approve each language/.test(admin)],
     ["homepage roster renders independently of chart modules", homepageCells.length > 1
       && !homepageCells[0].includes('import * as Plot from "npm:@observablehq/plot"')
       && plotCell.includes('import * as Plot from "npm:@observablehq/plot"')],
