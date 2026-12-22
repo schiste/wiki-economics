@@ -88,6 +88,11 @@ test("scheduled runs count one edition at a time and publish once", async () => 
     await step();
     assert.deepEqual([counted.length, builds.length], [2, 1], "nothing is left to do");
     assert.deepEqual(fs.readdirSync(path.join(output, "_staging/article-themes")), ["aawiki.json", "bbwiki.json"]);
+
+    fs.rmSync(path.join(output, "_staging"), {recursive: true});
+    counted.length = 0;
+    await Promise.all([step({scheduled: false}), step({scheduled: false})]);
+    assert.deepEqual(counted.sort(), ["aawiki", "bbwiki"], "jobs running side by side never repeat an edition");
   } finally {
     fs.rmSync(output, {recursive: true, force: true});
   }

@@ -59,6 +59,8 @@ async function refresh({output, dumps, topics, wikis, scheduled = false, count =
     const held = path.join(state, item.wiki + ".claim");
     if (!claim(held, now)) continue;
     try {
+      // Another job may have finished this edition since the list was made.
+      if (!pendingWikis(output, state).some(({wiki}) => wiki === item.wiki)) continue;
       subjects ??= load(topics);
       await countOne(item, {output, dumps, subjects, count}, dirty);
     } catch (error) {
