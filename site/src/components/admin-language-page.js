@@ -1,4 +1,5 @@
 import {html} from "npm:htl@1.0.0";
+import {isFileProblem, isUnusualNumber} from "./admin-checks.js";
 import {deriveProjectPipelineStages, formatCount} from "./admin-console.js";
 import {openDialog} from "./admin-dialog.js";
 import {nextButtons} from "./admin-panel.js";
@@ -22,7 +23,8 @@ export function languageDetail(status, language, work, manifest) {
     steps: steps.map(({id, label, status: state, actionAllowed, blockedReason}, i) => ({id, label, actionAllowed, blockedReason,
       state: ["ready", "waiting"].includes(state) && steps.slice(i + 1).some(later => later.status === "complete") ? "complete" : state})),
     snapshots: truth.snapshots ?? {}, metrics: truth.metrics?.details ?? [],
-    unusual: (truth.quality?.anomalies ?? []).filter(({code}) => code !== "artifact_scrub_stale").map(({metric, message}) => ({metric, message})),
+    mismatched: [...new Set((truth.quality?.anomalies ?? []).filter(isFileProblem).map(({metric}) => metric))],
+    unusual: (truth.quality?.anomalies ?? []).filter(isUnusualNumber).map(({metric, message}) => ({metric, message})),
     qualification: truth.qualification ?? null, ready: truth.ready ?? null, activeRun: truth.activePublished?.run_id ?? null,
     failure: truth.candidate?.state === "failed" ? {error: truth.candidate.error, retryable: truth.candidate.retryable, runId: truth.candidate.runId} : null,
   };
@@ -66,7 +68,7 @@ function advanced(detail, run) {
 
 /** One language: where it stands, what to do, and its settings. */
 export function languagePage(detail, {run, send, back, saved}) {
-  const {language, lifecycle, steps, metrics, unusual, active, revision, contract} = detail;
+  const {language, lifecycle, steps, metrics, mismatched, unusual, active, revision, contract} = detail;
   const {wiki, name, isPublic, testing} = language;
   const settings = settingsFields(wiki, lifecycle, contract);
   const form = html`<form class="admin-form" novalidate>${settings.fields}<div class="admin-buttons"><button type="submit" class="admin-button" data-key="save" disabled=${active}>Save settings</button></div></form>`;
@@ -89,6 +91,7 @@ export function languagePage(detail, {run, send, back, saved}) {
       <div><dt>Updates</dt><dd>${testing ? "Off until approved" : language.updates}</dd></div>
       ${isPublic && language.month ? html`<div><dt>Public page</dt><dd><a href=${`/labor?wiki=${wiki}`} target="_blank" rel="noopener">See what readers see</a></dd></div>` : null}
     </dl>
+    ${mismatched.length ? html`<h3>Files that fail their check</h3><p>These results do not match the record made when they were calculated: ${mismatched.map(metric => datasetName(metric)).join(", ")}.</p>` : null}
     ${unusual.length ? html`<h3>Unusual numbers</h3><ul>${unusual.map(({metric, message}) => html`<li>${metric ? datasetName(metric) + ": " : ""}${message}</li>`)}</ul>` : null}
     <h3>Progress of the latest update</h3>
     <ol class="admin-steps">${steps.map(({label, state}) => html`<li class=${`is-${state}`}><span>${label}</span><strong>${STEP_WORDS[state] ?? state}</strong></li>`)}</ol>

@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const {algorithmMatchesRegistry, schemaMatchesRegistry, validReceiptDocument} = require("./admin-receipt.cjs");
 
 function readJson(file) {
   try {
@@ -18,36 +19,6 @@ function safeDescendant(root, relative) {
   return resolved.startsWith(`${resolvedRoot}${path.sep}`) ? resolved : null;
 }
 
-function validHash(value) {
-  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
-}
-
-function validReceiptDocument(document, prepared, expectedIdentity) {
-  const receipt = document?.receipt;
-  return Number.isInteger(document?.schema_version)
-    && validHash(document?.receipt_sha256)
-    && receipt && Number.isInteger(receipt.schema_version)
-    && receipt.identity === expectedIdentity
-    && validHash(receipt.artifact_sha256)
-    && Number.isSafeInteger(receipt.bytes)
-    && Number.isSafeInteger(receipt.rows)
-    && Array.isArray(receipt.parquet_schema)
-    && typeof receipt.algorithm_version === "string"
-    && (!prepared || (
-      prepared.receipt_identity === receipt.identity
-      && prepared.receipt_sha256 === document.receipt_sha256
-      && prepared.sha256 === receipt.artifact_sha256
-      && prepared.bytes === receipt.bytes
-      && prepared.rows === receipt.rows
-    ));
-}
-
-function schemaIdentity(fields) {
-  return Array.isArray(fields)
-    ? fields.map((field) => `${field?.name || "?"}:${field?.data_type || "?"}`).join("|")
-    : "";
-}
-
 function metricArtifact(ready, metric) {
   return (ready?.artifacts || []).find((artifact) => artifact?.path === `${ready.wiki}/${metric}.parquet`) || null;
 }
@@ -62,19 +33,19 @@ function loadReady(outputDir, reference, wiki) {
   return {candidateDir, ready};
 }
 
-function loadReceiptEvidence({artifactPath, prepared, expectedIdentity, definition, scrub}) {
+function loadReceiptEvidence({artifactPath, prepared, relativePath, definition, scrub}) {
   const document = readJson(`${artifactPath}.receipt.json`);
   let artifact = null;
   try { artifact = fs.statSync(artifactPath); } catch { artifact = null; }
-  const valid = validReceiptDocument(document, prepared, expectedIdentity)
+  const valid = validReceiptDocument(document, prepared, `output/${relativePath}`)
     && artifact?.isFile() && artifact.size === document.receipt.bytes;
   if (!valid) return {available: Boolean(document), valid: false};
   const receipt = document.receipt;
   const expectedSchema = definition?.schema || [];
   const schemaMatches = expectedSchema.length === 0
-    || schemaIdentity(receipt.parquet_schema) === schemaIdentity(expectedSchema);
-  const algorithmMatches = receipt.algorithm_version === definition.algorithm_version;
-  const scrubEntry = scrub?.artifacts?.get(expectedIdentity) || null;
+    || schemaMatchesRegistry(receipt.parquet_schema, expectedSchema);
+  const algorithmMatches = algorithmMatchesRegistry(receipt.algorithm_version, definition);
+  const scrubEntry = scrub?.artifacts?.get(relativePath) || null;
   const scrubMatches = Boolean(scrubEntry)
     && scrubEntry.receipt_sha256 === document.receipt_sha256
     && scrubEntry.artifact_sha256 === receipt.artifact_sha256;
@@ -249,7 +220,7 @@ function buildWikiQuality({wiki, definitions, dataDir, outputDir, gate, index, s
     const candidate = candidatePrepared && newest.candidateDir ? loadReceiptEvidence({
       artifactPath: path.join(newest.candidateDir, candidatePrepared.path),
       prepared: candidatePrepared,
-      expectedIdentity: `${wiki}/${definition.id}.parquet`,
+      relativePath: `${wiki}/${definition.id}.parquet`,
       definition,
       scrub: null,
     }) : null;
@@ -257,7 +228,7 @@ function buildWikiQuality({wiki, definitions, dataDir, outputDir, gate, index, s
     const published = publishedPrepared ? loadReceiptEvidence({
       artifactPath: path.join(outputDir, wiki, `${definition.id}.parquet`),
       prepared: publishedPrepared,
-      expectedIdentity: `${wiki}/${definition.id}.parquet`,
+      relativePath: `${wiki}/${definition.id}.parquet`,
       definition,
       scrub,
     }) : null;
