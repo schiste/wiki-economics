@@ -6,6 +6,7 @@ toc: false
 ```js
 import {withExport, pageExportBar} from "./components/exports.js"
 import {html} from "npm:htl@1.0.0"
+import {articleUrl} from "./components/article-url.js"
 import {fmtBytes, fmtNum, createWikiPicker} from "./components/filters.js"
 
 const portfolio = await FileAttachment("portfolio.json").json()
@@ -42,11 +43,6 @@ function pct(value, digits = 1) {
   return Number.isFinite(value) ? `${value.toFixed(digits)}%` : "—"
 }
 
-function articleUrl(wiki, title) {
-  const language = wiki.endsWith("wiki") ? wiki.slice(0, -4) : wiki
-  return `https://${language}.wikipedia.org/wiki/${encodeURIComponent(title)}`
-}
-
 function displayTitle(title) {
   return String(title ?? "").replaceAll("_", " ")
 }
@@ -62,6 +58,7 @@ function displayTitle(title) {
     ${openEdition}
     <a class="portfolio-action" href="/compare">Compare editions</a>
     <a class="portfolio-action" href="#dimensions">Browse charts</a>
+    <a class="portfolio-action" href="/experiments">Try the experiments</a>
   </div>
 </header>
 

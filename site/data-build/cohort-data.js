@@ -8,23 +8,30 @@ import {COHORT_ACTIVITY_TIERS} from "../src/components/cohorts.js";
 const require = createRequire(process.env.WIKI_ECON_ROOT
   ? path.resolve(process.env.WIKI_ECON_ROOT, "site/package.json") : import.meta.url);
 
-export function cohortData(directory) {
+/** Read the published per-edition partitions of some metrics, checked against the browser index. */
+export function* editionPartitions(directory, metrics) {
   const {readParquet} = require("parquet-wasm");
   const {tableFromIPC} = require("apache-arrow");
   const {entries} = JSON.parse(readFileSync(path.join(directory, "browser-data-index.json"), "utf8"));
-  const editions = Object.create(null);
   for (const entry of entries) {
     const {metric, wiki, scope} = entry;
-    if (scope !== "wiki" || !["labor_cohorts", "labor_cohort_activity"].includes(metric)) continue;
+    if (scope !== "wiki" || !metrics.includes(metric)) continue;
     if (!/^[a-z0-9_]+wiki$/.test(wiki) || entry.file !== `browser-data/${metric}/${wiki}.parquet`) {
-      throw new Error("Invalid cohort partition");
+      throw new Error("Invalid edition partition");
     }
     const bytes = readFileSync(path.join(directory, wiki, metric + ".parquet"));
     if (bytes.length !== entry.bytes || createHash("sha256").update(bytes).digest("hex") !== entry.sha256) {
-      throw new Error("Cohort index mismatch for " + entry.file);
+      throw new Error("Browser index mismatch for " + entry.file);
     }
     const table = tableFromIPC(readParquet(bytes).intoIPCStream());
     if (table.numRows !== entry.rows) throw new Error("Unexpected row count for " + entry.file);
+    yield {metric, wiki, table};
+  }
+}
+
+export function cohortData(directory) {
+  const editions = Object.create(null);
+  for (const {metric, wiki, table} of editionPartitions(directory, ["labor_cohorts", "labor_cohort_activity"])) {
     const edition = editions[wiki] ??= {history: [], activity: []};
     for (const row of table) {
       if (row.wiki !== wiki) throw new Error("Mixed wiki cohort partition");

@@ -1,5 +1,6 @@
 import {statSync, utimesSync, writeFileSync} from "node:fs";
 import {cohortData} from "./data-build/cohort-data.js";
+import {experimentsData} from "./data-build/experiments-data.js";
 import path from "node:path";
 import { siteFooter } from "./site-footer.js";
 
@@ -14,10 +15,12 @@ const sourceDir = process.env.WIKI_ECON_SITE_SOURCE_DIR
 // Only write into the disposable, immutable-input build workspace.
 if (process.env.WIKI_ECON_SITE_SOURCE_DIR && !adminStandalone) {
   const inputs = path.join(sourceDir, "data");
-  const attachment = path.join(sourceDir, "cohort-data.json");
   const {mtime} = statSync(path.join(inputs, "manifest.json"));
-  writeFileSync(attachment, cohortData(process.env.WIKI_ECON_OUTPUT_DIR || inputs));
-  utimesSync(attachment, mtime, mtime);
+  for (const [name, project] of [["cohort-data.json", cohortData], ["experiments-data.json", experimentsData]]) {
+    const attachment = path.join(sourceDir, name);
+    writeFileSync(attachment, project(process.env.WIKI_ECON_OUTPUT_DIR || inputs));
+    utimesSync(attachment, mtime, mtime);
+  }
 }
 const adminPort = process.env.WIKI_ECON_ADMIN_PORT || "3001";
 const adminApiBase = process.env.WIKI_ECON_ADMIN_API_BASE
@@ -229,6 +232,7 @@ document.addEventListener("DOMContentLoaded",function(){
   pages: adminStandalone ? [] : [
     { name: "Overview", path: "/" },
     { name: "Compare editions", path: "/compare" },
+    { name: "Experiments", path: "/experiments" },
     { name: "People", pages: [
       { name: "Community", path: "/labor" },
       { name: "Editor cohorts", path: "/cohorts" },
