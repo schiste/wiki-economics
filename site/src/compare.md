@@ -96,7 +96,7 @@ const initialCohorts = retention ? rows.filter(row => row.x === 0) : []
 const smallCohorts = initialCohorts.filter(row => row.population !== null && row.population < 100)
 const context = selection.wikis.length < 2 ? "Select at least two editions."
   : editionsCompared + " · Registered editors · " + (retention ? selection.cohort + " first-edit cohort · " : "")
-    + (cutoff === null ? "No overlapping complete years" : "Complete years through " + cutoff)
+    + (cutoff === null ? "No complete years" : "Complete years through " + cutoff)
 ```
 
 <div class="chart-section">
@@ -181,7 +181,7 @@ if (points.length) {
 ```
 
 ```js
-if (indexed && baseline !== null) display(html`<p class="note">Each edition starts at 100 in ${retention ? "Year " + baseline : baseline}, the earliest shared observation with a positive count for every selected edition.</p>`)
+if (indexed && baseline !== null) display(html`<p class="note">Each edition equals 100 in ${retention ? "Year " + baseline : baseline}, the earliest observation with a positive count for every selected edition. Earlier years are shown against that same baseline.</p>`)
 ```
 
 ```js
@@ -198,7 +198,7 @@ New editors are registered editors with their first observed edit in the selecte
 
 Survival compares editors from the same observed first-edit year. Year 0 is the first-edit year, when every editor in the original cohort counts as a survivor. Year 1 is the calendar year following it. An editor survives through a year if their last observed edit is in that year or later, even after periods without activity. Relative values divide survivors by the same original first-edit cohort size at every observed age. This measures the reach of editing histories and differs from the number of editors who edited during a given year.
 
-Indexed values divide each edition's observed count by its own count at the earliest common positive observation and multiply by 100. Values above 100 indicate an increase relative to that baseline. The latest observed calendar year of each edition may be partial, so this comparison ends before the earliest of those years. Blank observations are unavailable. An observed zero represents a cohort with no surviving editors. Small early cohorts and gaps in historical coverage can make cross-edition rates unstable.
+Indexed values divide each edition's observed count by its own count at the earliest common positive observation and multiply by 100. Values above 100 indicate an increase relative to that baseline. The chart covers every year that any selected edition has, so an edition that started later begins later on the chart. The latest observed calendar year of each edition may be partial and is left out. Blank observations are unavailable. An observed zero represents a cohort with no surviving editors. Small early cohorts and gaps in historical coverage can make cross-edition rates unstable.
 
 </details>
 

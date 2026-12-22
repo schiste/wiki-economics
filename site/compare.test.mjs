@@ -45,34 +45,37 @@ test("unknown editions and invalid parameters cannot select unsupported data or 
   assert.deepEqual(readComparison("?wikis=", available, selectionYears).wikis, []);
 });
 
-test("absolute newcomer observations use the same complete years and do not invent missing cohorts", () => {
+test("absolute newcomer observations cover every year of every edition and do not invent missing cohorts", () => {
   const result = comparisonSeries(editions, state);
-  assert.equal(result.cutoff, 2012);
-  assert.deepEqual(values(result, "enwiki"), [10, 20, 30]);
-  assert.deepEqual(values(result, "frwiki"), [5, 10, null]);
+  assert.equal(result.cutoff, 2013);
+  assert.deepEqual(result.rows.filter(row => row.wiki === "enwiki").map(row => row.year), [2009, 2010, 2011, 2012, 2013]);
+  // enwiki starts in 2010, and its partial 2013 is left out while frwiki continues.
+  assert.deepEqual(values(result, "enwiki"), [null, 10, 20, 30, null]);
+  assert.deepEqual(values(result, "frwiki"), [5, 5, 10, null, 15]);
+  assert.deepEqual(result.rows.filter(row => row.wiki === "enwiki").map(row => row.population), [null, 10, 30, 60, null]);
 });
 
 test("relative newcomer observations divide by the cumulative observed population of each edition", () => {
   const result = comparisonSeries(editions, {...state, mode: "relative"});
-  assert.deepEqual(values(result, "enwiki"), [100, 200 / 3, 50]);
-  assert.deepEqual(values(result, "frwiki"), [50, 50, null]);
+  assert.deepEqual(values(result, "enwiki"), [null, 100, 200 / 3, 50, null]);
+  assert.deepEqual(values(result, "frwiki"), [100, 50, 50, null, 100 * 15 / 35]);
 });
 
 test("indexed newcomers have a common first positive year and retain null observations", () => {
   const result = comparisonSeries(editions, {...state, mode: "indexed"});
   assert.equal(result.baseline, 2010);
-  assert.deepEqual(values(result, "enwiki"), [100, 200, 300]);
-  assert.deepEqual(values(result, "frwiki"), [100, 200, null]);
+  assert.deepEqual(values(result, "enwiki"), [null, 100, 200, 300, null]);
+  assert.deepEqual(values(result, "frwiki"), [100, 100, 200, null, 300]);
 });
 
 test("retention aligns the same first-edit cohort, excludes partial years and preserves gaps", () => {
   const result = comparisonSeries(editions, {...state, metric: "retention", mode: "relative"});
-  assert.deepEqual(result.rows.map(row => row.x), [0, 1, 2, 0, 1, 2]);
-  assert.deepEqual(values(result, "enwiki"), [100, 50, null]);
-  assert.deepEqual(values(result, "frwiki"), [100, 40, 20]);
+  assert.deepEqual(result.rows.map(row => row.x), [0, 1, 2, 3, 0, 1, 2, 3]);
+  assert.deepEqual(values(result, "enwiki"), [100, 50, null, null]);
+  assert.deepEqual(values(result, "frwiki"), [100, 40, 20, null]);
   const indexed = comparisonSeries(editions, {...state, metric: "retention", mode: "indexed"});
   assert.equal(indexed.baseline, 0);
-  assert.deepEqual(values(indexed, "frwiki"), [100, 40, 20]);
+  assert.deepEqual(values(indexed, "frwiki"), [100, 40, 20, null]);
 });
 
 test("a missing shared baseline produces no indexed points", () => {
