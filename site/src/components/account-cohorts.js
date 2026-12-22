@@ -1,3 +1,5 @@
+import {unpackAccountReport} from "./account-columns.js";
+
 export const ACCOUNT_SCOPE_ALL = "all_permanent_accounts";
 export const ACCOUNT_SCOPE_EXCLUDE_INDEFINITE = "exclude_indefinitely_blocked";
 
@@ -90,12 +92,12 @@ export function validateAccountReport(report, expectedWiki = report?.wiki) {
 }
 
 export function accountReportIndex(document) {
-  if (document?.schema_version !== 1 || document.license_spdx !== "MIT" || !Array.isArray(document.reports)) {
+  if (document?.schema_version !== 2 || document.license_spdx !== "MIT" || !Array.isArray(document.reports)) {
     throw new Error("Invalid account creation index");
   }
   const reports = new Map();
-  for (const report of document.reports) {
-    validateAccountReport(report);
+  for (const packed of document.reports) {
+    const report = validateAccountReport(unpackAccountReport(packed));
     if (reports.has(report.wiki)) throw new Error("Duplicate account creation report for " + report.wiki);
     reports.set(report.wiki, report);
   }

@@ -356,6 +356,7 @@ pub(crate) fn merge_metric_batched(
             crate::artifact_receipt::SemanticSpec::for_identity(metric_name),
         );
 
+        let mut row_group = crate::row_group_buffer::RowGroupBuffer::new(batch_rows);
         for (input_index, path) in paths.iter().enumerate() {
             let mut reader = storage::SequentialParquetReader::new(path, None, batch_rows)?;
             let input_rows = reader.rows();
@@ -367,9 +368,12 @@ pub(crate) fn merge_metric_batched(
             while let Some(batch) = reader.next_batch()? {
                 validate_wiki_major_order(&batch, &mut last_wiki, path)?;
                 semantics.observe(&batch)?;
-                writer.write_batch(&batch)?;
+                let batch_height = batch.height();
+                if let Some(full) = row_group.push(batch)? {
+                    writer.write_batch(&full)?;
+                }
                 total_rows = total_rows
-                    .checked_add(batch.height())
+                    .checked_add(batch_height)
                     .context("merged metric row count overflow")?;
                 batches += 1;
             }
@@ -389,6 +393,9 @@ pub(crate) fn merge_metric_batched(
                 cgroup_limit_bytes = ?memory.cgroup_limit_bytes,
                 "merged metric input in bounded batches"
             );
+        }
+        if let Some(last) = row_group.take() {
+            writer.write_batch(&last)?;
         }
         ensure!(
             total_rows == expected_rows,
@@ -874,6 +881,43 @@ mod tests {
             vec![1, 3, 5, 2]
         );
         assert!(!abandoned.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn merge_metric_batched_joins_small_inputs_into_bounded_row_groups() -> Result<()> {
+        let directory = TestDir::new()?;
+        let mut paths = Vec::new();
+        for month in 0..7_i64 {
+            let path = directory.path().join(format!("part-{month}.parquet"));
+            let mut part = df!("wiki" => &["frwiki"; 3], "value" => &[month; 3])?;
+            ParquetWriter::new(File::create(&path)?).finish(&mut part)?;
+            paths.push(path);
+        }
+        let row_groups = |limit: usize| -> Result<Vec<usize>> {
+            let dest = directory.path().join(format!("merged-{limit}.parquet"));
+            merge_metric_batched("metric.parquet", &paths, &dest, limit, Some("row-groups"))?;
+            let merged = ParquetReader::new(File::open(&dest)?).finish()?;
+            let expected = (0..7_i64).flat_map(|month| [month; 3]).collect::<Vec<_>>();
+            assert_eq!(
+                merged
+                    .column("value")?
+                    .i64()?
+                    .into_no_null_iter()
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            let mut reader = ParquetReader::new(File::open(&dest)?);
+            Ok(reader
+                .get_metadata()?
+                .row_groups
+                .iter()
+                .map(|group| group.num_rows())
+                .collect())
+        };
+
+        assert_eq!(row_groups(100)?, vec![21]);
+        assert_eq!(row_groups(10)?, vec![9, 9, 3]);
         Ok(())
     }
 

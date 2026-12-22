@@ -95,7 +95,7 @@ function verifyBuild(distDir) {
   }
   const accountIndexFile = files.find(file => /(?:^|[/\\])account-data\.[a-f0-9]+\.json$/.test(file));
   const accountIndex = JSON.parse(fs.readFileSync(path.join(distDir, accountIndexFile), "utf8"));
-  if (accountIndex.schema_version !== 1 || accountIndex.license_spdx !== "MIT" || !Array.isArray(accountIndex.reports)) {
+  if (accountIndex.schema_version !== 2 || accountIndex.license_spdx !== "MIT" || !Array.isArray(accountIndex.reports)) {
     throw new Error("Observable build has an invalid or unlicensed account creation index");
   }
   const browserIndexPath = path.join(distDir, "browser-data", "index.json");

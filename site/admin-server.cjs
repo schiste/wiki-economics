@@ -4,6 +4,7 @@
 // - VPS mode: authenticated /admin page plus authenticated /admin-api/* routes.
 
 const {streamFile} = require("./file-response.cjs");
+const {matchesEntityTag, staticCacheControl, staticEntityTag} = require("./static-cache.cjs");
 const http = require("http");
 const {spawn} = require("child_process");
 const path = require("path");
@@ -353,19 +354,6 @@ function staticContentType(filePath) {
   return STATIC_MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream";
 }
 
-function staticCacheControl(pathname) {
-  const assetPath = pathname.startsWith(`${ADMIN_ASSET_PREFIX}/`)
-    ? pathname.slice(ADMIN_ASSET_PREFIX.length)
-    : pathname;
-  if (assetPath.startsWith("/_observablehq/") || assetPath.startsWith("/_npm/") || assetPath.startsWith("/_import/")) {
-    return "public, max-age=3600";
-  }
-  if (assetPath.startsWith("/_file/")) {
-    return "public, max-age=600";
-  }
-  return null;
-}
-
 // Mirrors nginx's `try_files $uri $uri.html $uri/ =404` against SITE_DIST_DIR.
 function resolveStaticFileFrom(root, pathname) {
   let decoded;
@@ -397,9 +385,17 @@ function resolveStaticFile(pathname) {
 function serveStaticAssetFrom(req, res, pathname, root, cachePath = pathname) {
   const filePath = resolveStaticFileFrom(root, pathname);
   if (!filePath) return false;
-  const cacheControl = staticCacheControl(cachePath);
-  const headers = { "Content-Type": staticContentType(filePath) };
-  if (cacheControl) headers["Cache-Control"] = cacheControl;
+  const headers = {
+    "Content-Type": staticContentType(filePath),
+    "Cache-Control": staticCacheControl(cachePath, ADMIN_ASSET_PREFIX),
+    ETag: staticEntityTag(filePath),
+  };
+  if (matchesEntityTag(req.headers["if-none-match"], headers.ETag)) {
+    delete headers["Content-Type"];
+    res.writeHead(304, headers);
+    res.end();
+    return true;
+  }
   res.writeHead(200, headers);
   if (req.method === "HEAD") {
     res.end();
