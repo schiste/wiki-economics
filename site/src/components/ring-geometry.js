@@ -17,21 +17,21 @@ export function yearlyTotals({people, bots}) {
 }
 
 /**
- * Stack years into growth rings. Each theme is a direction, and the distance
- * added in that direction each year is the number of edits. Radii are scaled
- * so that the furthest theme reaches 1.
+ * Stack years into growth rings. Each theme is a direction, and the area added
+ * in that direction each year follows the number of edits, so a large theme does
+ * not look larger than it is. The furthest theme reaches 1.
  */
 export function growthRings({people, bots}) {
-  let radius = Array(THEMES.length).fill(0);
+  let total = Array(THEMES.length).fill(0);
   const rings = people.map((row, i) => {
-    const inner = radius;
-    const middle = inner.map((r, theme) => r + row[theme]);
-    const outer = middle.map((r, theme) => r + bots[i][theme]);
-    radius = outer;
+    const inner = total;
+    const middle = inner.map((edits, theme) => edits + row[theme]);
+    const outer = middle.map((edits, theme) => edits + bots[i][theme]);
+    total = outer;
     return {year: 2001 + i, inner, middle, outer};
   });
-  const largest = Math.max(...radius, 1);
-  const scale = radii => radii.map(r => r / largest);
+  const largest = Math.max(...total, 1);
+  const scale = sums => sums.map(edits => Math.sqrt(edits / largest));
   return rings.map(({year, inner, middle, outer}) => ({year, inner: scale(inner), middle: scale(middle), outer: scale(outer)}));
 }
 

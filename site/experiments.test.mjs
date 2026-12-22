@@ -78,7 +78,7 @@ test("each growth ring starts where the previous year ended", () => {
   assert.deepEqual(rings.map(ring => ring.year), [2001, 2002]);
   assert.deepEqual(rings[1].inner, rings[0].outer);
   assert.equal(rings[1].outer[0], 1, "the furthest theme fills the drawing");
-  assert.equal(rings[0].middle[0], 0.25);
+  assert.equal(rings[0].middle[0], 0.5, "a quarter of the edits fills a quarter of the area");
   assert.equal(rings[1].outer[5], rings[1].inner[5], "themes without edits add nothing");
   assert.deepEqual(yearlyTotals({people, bots}), [
     {year: 2001, people: 8, bots: 2}, {year: 2002, people: 7, bots: 0},
