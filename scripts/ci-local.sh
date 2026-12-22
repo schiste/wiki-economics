@@ -71,7 +71,7 @@ node --check site/admin-auth.cjs
 echo "==> node --check site/admin-server.cjs"
 node --check site/admin-server.cjs
 node --check site/machine-api.cjs
-node --check site/src/components/admin-console.js
+for module in site/src/components/admin-*.js; do node --check "$module"; done
 node --check deploy/toolforge/qualification-receipt.cjs
 
 echo "==> node --check site/freshness.cjs scripts/check-freshness.cjs"

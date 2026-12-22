@@ -177,8 +177,7 @@ body {
 #observablehq-main .katex-display,
 #observablehq-main .page-intro,
 #observablehq-main .portfolio-deck,
-#observablehq-main .note,
-#observablehq-main .warning {
+#observablehq-main .note {
   max-width: none;
 }
 
@@ -511,7 +510,7 @@ body {
 
 /* Shared geometry also applies to controls created by Observable Inputs.
    Keep state colors separate so selected and destructive actions stand out. */
-#observablehq-main :where(button, select, input:is([type=text], [type=search], [type=number], [type=date], [type=month]), .portfolio-action, .admin-btn) {
+#observablehq-main :where(button, select, input:is([type=text], [type=search], [type=number], [type=date], [type=month]), .portfolio-action) {
   box-sizing: border-box;
   min-height: var(--wk-control-height);
   min-width: 0;
@@ -524,7 +523,7 @@ body {
   text-transform: none;
 }
 
-#observablehq-main :where(button:not([class*="admin-"], .admin-view-navigation button, .admin-now-list button), select, input:is([type=text], [type=search], [type=number], [type=date], [type=month]), .portfolio-action:not(.primary), .view-dialog textarea) {
+#observablehq-main :where(button:not([class*="admin-"]), select, input:is([type=text], [type=search], [type=number], [type=date], [type=month]), .portfolio-action:not(.primary), .view-dialog textarea) {
   color: var(--theme-foreground);
   background-color: var(--wk-surface, var(--theme-background));
   border: 1px solid var(--wk-border-accent);
@@ -1047,26 +1046,6 @@ body.wk-loading .wk-progress-status {
 .methodology p {
   margin: 0.35rem 0;
   font-style: italic;
-}
-
-/* ── Warning / empty state ──────────────────────────────── */
-
-.warning {
-  font-family: var(--wk-sans);
-  color: var(--wk-text-secondary, var(--theme-foreground-muted));
-  background: color-mix(in srgb, var(--wk-amber) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--wk-amber) 25%, transparent);
-  border-radius: var(--wk-radius);
-  padding: 0.7rem 1rem;
-  font-size: 0.82rem;
-  line-height: 1.5;
-}
-
-.warning code {
-  background: color-mix(in srgb, var(--wk-amber) 12%, transparent);
-  padding: 0.1em 0.35em;
-  border-radius: 3px;
-  font-size: 0.9em;
 }
 
 /* ── Sidebar refinements ────────────────────────────────── */

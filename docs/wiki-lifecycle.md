@@ -127,8 +127,8 @@ blocks promotion.
 
 ### Onboard the top 50 editions
 
-The authenticated admin page shows a ranked 50-edition processing table and a
-single top-50 campaign action. It registers every missing edition as
+The authenticated admin page shows how many of the 50 largest editions are
+public and one action, "Test the next one". It registers every missing edition as
 `publication=hidden`, `refresh=qualification`, then queues the highest-ranked
 edition that still needs processing. Each successful qualification queues only
 the next edition. The admin queue checks for other work before advancing, so
@@ -139,8 +139,8 @@ its active request also stops automatic advance.
 Each qualification uses the latest completed dump available for that wiki and
 a source window of one. Work goes through the existing 6 GiB, one-CPU
 medium-worker pool. The resulting artifacts remain publication-ineligible and
-hidden. The admin table reports the current operation, completed snapshot,
-capacity-review count, and any failure for all 50 editions.
+hidden. Each registered edition then appears in the admin language table with its
+current state, published month, and next step.
 
 Qualification alone does not publish an edition. A missing or explicitly
 ineligible capacity profile remains in capacity review until the operator

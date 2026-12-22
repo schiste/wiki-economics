@@ -88,7 +88,9 @@ if (process.argv.includes("--probe")) {
   }
 }
 
-const admin = ["site/src/admin.md"];
+const admin = globSync("site/src/components/admin-*.js").filter(path => path !== "site/src/components/admin-console.js");
+const adminClient = ["site/src/components/admin-client.js"];
+const adminApp = ["site/src/components/admin-app.js"];
 const controls = ["site/src/components/admin-console.js"];
 check("Use the common operation state policy", [...admin, ...controls, "site/admin-operation-status.cjs"],
   source => /\b(?:entry|run|direct|operation)\.exitCode\s*[!=]==?\s*0/.test(source),
@@ -96,9 +98,9 @@ check("Use the common operation state policy", [...admin, ...controls, "site/adm
 check("Bind poll lifecycle to an abortable request", controls,
   source => !source.includes("previous.controller.abort()") || !source.includes("if (state !== request) return"),
   "let stopped = false");
-check("Guard admin submissions before dispatch", admin,
+check("Guard admin submissions before dispatch", adminClient,
   source => !source.includes("const runCommand = createCommandRunner("), "async function runCommand() {}");
-check("Surface failed admin responses", admin,
+check("Surface failed admin responses", adminClient,
   source => /onError:\s*\(\)\s*=>\s*\{\s*\}/.test(source) || !source.includes("!r.ok || data.error"),
   "if (data.error) return");
 
@@ -126,8 +128,10 @@ check("Persist dashboard state in versioned adapters", client.filter(path =>
   !["site/src/components/admin-console.js", "site/src/components/filters.js"].includes(path)),
   source => /\b(?:localStorage|sessionStorage)\s*\.\s*setItem\s*\(/.test(source),
   "localStorage.setItem(key, value)");
-check("Clear operator data on logout", admin,
-  source => !source.includes("receiptSession.clear()") || !/onclick=\$\{signOut\}/.test(source),
+check("Clear operator data on logout", adminClient,
+  source => !source.includes("receiptSession.clear()"), "signedOut = () => redirect()");
+check("Sign out through the client", adminApp,
+  source => !/onclick=\$\{signOut\}/.test(source) || !source.includes("client.signOut()"),
   "signOut = () => redirect()");
 
 check("Release chart Blob URLs on failure", ["site/src/components/exports.js"],

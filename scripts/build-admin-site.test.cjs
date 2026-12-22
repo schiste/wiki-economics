@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const {
+  ADMIN_SOURCE_FILES,
   acquireDirectoryLock,
   buildAdminSite,
   parseArguments,
@@ -22,15 +23,23 @@ test("standalone admin source contains only its declared operational inputs", (t
   const site = path.join(root, "site");
   const destination = path.join(root, "source");
   fs.mkdirSync(path.join(site, "src", "components"), {recursive: true});
-  fs.writeFileSync(path.join(site, "src", "admin.md"), "# Admin\n");
-  fs.writeFileSync(path.join(site, "src", "style.css"), "body{}\n");
-  fs.writeFileSync(path.join(site, "src", "components", "admin-console.js"), "export {};\n");
-  fs.writeFileSync(path.join(site, "src", "components", "operation-state.js"), "export {};\n");
+  for (const file of ADMIN_SOURCE_FILES) fs.writeFileSync(path.join(site, "src", file), "");
+  fs.writeFileSync(path.join(site, "src", "index.md"), "# A public page\n");
   fs.writeFileSync(path.join(root, "manifest.json"), "{}\n");
 
   prepareAdminSource({siteDir: site, manifestPath: path.join(root, "manifest.json"), destinationDir: destination});
-  assert.deepEqual(fs.readdirSync(destination).sort(), ["admin.md", "components", "data", "style.css"]);
+  assert.deepEqual(fs.readdirSync(destination).sort(), ["admin.css", "admin.md", "components", "data", "style.css"]);
   assert.equal(fs.readFileSync(path.join(destination, "data", "manifest.json"), "utf8"), "{}\n");
+});
+
+test("standalone admin source includes every module the page imports", () => {
+  const src = path.join(__dirname, "../site/src");
+  for (const file of ADMIN_SOURCE_FILES.filter((name) => /\.(js|md)$/.test(name))) {
+    for (const [, target] of fs.readFileSync(path.join(src, file), "utf8").matchAll(/from "(\.\/[^"]+)"/g)) {
+      const imported = path.posix.join(path.posix.dirname(file), target);
+      assert.ok(ADMIN_SOURCE_FILES.includes(imported), `${file} imports ${imported}`);
+    }
+  }
 });
 
 test("standalone admin verification rejects public pages and requires an isolated base", (t) => {
