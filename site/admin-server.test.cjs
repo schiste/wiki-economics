@@ -402,6 +402,14 @@ test("hosted mode serves the isolated admin release without exposing its assets"
   assert.equal(asset.statusCode, 200);
   assert.match(asset.text(), /isolated=true/);
   assert.equal(asset.getHeader("cache-control"), "private, no-cache");
+  fs.mkdirSync(path.join(adminDist, "_import"));
+  fs.writeFileSync(path.join(adminDist, "_import", "admin-app.0a1b2c3d.js"), "export {};");
+  for (const url of ["/_import/admin-app.0a1b2c3d.js", "/admin-assets/_import/admin-app.0a1b2c3d.js"]) {
+    const hashed = await invoke(module, {url, headers: authenticated});
+    assert.equal(hashed.getHeader("cache-control"), "private, max-age=31536000, immutable", url);
+    assert.equal(hashed.getHeader("vary"), "Cookie", url);
+    assert.equal((await invoke(module, {url, headers: {host}})).statusCode, 404, url);
+  }
   const generatedRootAsset = await invoke(module, {url: "/_observablehq/client.js", headers: authenticated});
   assert.equal(generatedRootAsset.statusCode, 200);
   assert.match(generatedRootAsset.text(), /isolated=true/);

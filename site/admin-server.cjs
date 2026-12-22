@@ -382,12 +382,13 @@ function resolveStaticFile(pathname) {
   return resolveStaticFileFrom(SITE_DIST_DIR, pathname);
 }
 
-function serveStaticAssetFrom(req, res, pathname, root, cachePath = pathname) {
+function serveStaticAssetFrom(req, res, pathname, root, {isPrivate = false} = {}) {
   const filePath = resolveStaticFileFrom(root, pathname);
   if (!filePath) return false;
   const headers = {
     "Content-Type": staticContentType(filePath),
-    "Cache-Control": staticCacheControl(cachePath, ADMIN_ASSET_PREFIX),
+    "Cache-Control": staticCacheControl(pathname, isPrivate),
+    ...(isPrivate ? {Vary: "Cookie"} : {}),
     ETag: staticEntityTag(filePath),
   };
   if (matchesEntityTag(req.headers["if-none-match"], headers.ETag)) {
@@ -2017,7 +2018,7 @@ async function handleRequest(req, res) {
       return;
     }
     const assetPath = url.pathname.slice(ADMIN_ASSET_PREFIX.length) || "/";
-    if (serveStaticAssetFrom(req, res, assetPath, ADMIN_DIST_DIR, url.pathname)) return;
+    if (serveStaticAssetFrom(req, res, assetPath, ADMIN_DIST_DIR, {isPrivate: true})) return;
     res.writeHead(404, {"Cache-Control": "no-store"});
     res.end("Not found");
     return;
@@ -2025,7 +2026,7 @@ async function handleRequest(req, res) {
 
   if ((req.method === "GET" || req.method === "HEAD") && session
       && ADMIN_ROOT_ASSET_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))
-      && serveStaticAssetFrom(req, res, url.pathname, ADMIN_DIST_DIR, url.pathname)) {
+      && serveStaticAssetFrom(req, res, url.pathname, ADMIN_DIST_DIR, {isPrivate: true})) {
     return;
   }
 

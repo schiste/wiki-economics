@@ -6,10 +6,10 @@ const fs = require("node:fs");
 // behind such a URL never change, so browsers may keep them without asking.
 const HASHED_ASSET = /^\/_(?:observablehq|npm|import|file)\/(?:.*[./])?[0-9a-f]{8}\.[a-z0-9]+$/;
 
-function staticCacheControl(pathname, adminPrefix) {
-  const isAdmin = pathname.startsWith(`${adminPrefix}/`);
-  const assetPath = isAdmin ? pathname.slice(adminPrefix.length) : pathname;
-  const scope = isAdmin ? "private" : "public";
+// `isPrivate` comes from the directory being served, never from the URL: a
+// signed-in operator gets admin files from ordinary root paths too.
+function staticCacheControl(assetPath, isPrivate) {
+  const scope = isPrivate ? "private" : "public";
   // Pages, browser data and other stable names: reuse only after a 304.
   return HASHED_ASSET.test(assetPath) ? `${scope}, max-age=31536000, immutable` : `${scope}, no-cache`;
 }
