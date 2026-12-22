@@ -16,6 +16,7 @@ const REQUIRED_PAGES = [
   "admin.html",
   "business.html",
   "edit-variation.html",
+  "experiments.html",
   "gdp.html",
   "index.html",
   "inequality.html",
