@@ -8,7 +8,7 @@ import test from "node:test";
 import {experimentsData} from "./data-build/experiments-data.js";
 import {accents} from "./src/components/accents.js";
 import {articleUrl} from "./src/components/article-url.js";
-import {growthRings, ringOutline, ringPoint, yearlyTotals} from "./src/components/ring-geometry.js";
+import {THEMES, growthRings, ringOutline, ringPoint, yearlyTotals} from "./src/components/ring-geometry.js";
 import {guessCurve, guessError, guessYears, stayCurve} from "./src/components/stay-guess.js";
 
 const require = createRequire(import.meta.url);
@@ -46,6 +46,23 @@ test("the projection adds people and bots separately and pads missing months", (
       people: [0, 7, 0, 4], bots: [0, 9, 0, 0], classes: {2001: [10, 0, 3]}, surges: [[2, "Lune", 40]],
     }}});
 
+    // Columns are matched by name, because the page and the counts order themes differently.
+    const themes = THEMES.map(({id}) => id).reverse();
+    const month = (id, edits) => themes.map(theme => theme === id ? edits : 0);
+    mkdirSync(path.join(directory, "_staging/article-themes"), {recursive: true});
+    const report = {schema_version: 1, wiki: "frwiki", start: "2001-01", themes,
+      people: [...Array(12).fill(month("sport", 2)), month("other", 3)], bots: Array(13).fill(month("science", 1)),
+      surges: {Lune: ["people", "science"]}};
+    const save = () => writeFileSync(path.join(directory, "_staging/article-themes/frwiki.json"), JSON.stringify(report));
+    save();
+    const {themes: drawn, surges} = JSON.parse(experimentsData(directory)).editions.frwiki;
+    assert.deepEqual(drawn, {months: 13, people: [[0, 0, 24, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 3]],
+      bots: [[0, 0, 0, 0, 0, 0, 12, 0], [0, 0, 0, 0, 0, 0, 1, 0]]});
+    assert.deepEqual(surges, [[2, "Lune", 40, 6]]);
+    report.themes = themes.slice(1);
+    save();
+    assert.throws(() => experimentsData(directory), /Invalid article themes/);
+
     entries[0].sha256 = "0".repeat(64);
     writeFileSync(path.join(directory, "browser-data-index.json"), JSON.stringify({entries}));
     assert.throws(() => experimentsData(directory), /Browser index mismatch/);
@@ -55,22 +72,27 @@ test("the projection adds people and bots separately and pads missing months", (
 });
 
 test("each growth ring starts where the previous year ended", () => {
-  const people = Array(14).fill(1);
-  const bots = Array(14).fill(0);
-  bots[0] = 2;
+  const people = [Array(8).fill(1), [1, 1, 1, 1, 1, 0, 1, 1]];
+  const bots = [[2, 0, 0, 0, 0, 0, 0, 0], Array(8).fill(0)];
   const rings = growthRings({people, bots});
   assert.deepEqual(rings.map(ring => ring.year), [2001, 2002]);
   assert.deepEqual(rings[1].inner, rings[0].outer);
-  assert.equal(rings[1].outer[0], 1, "the furthest month fills the drawing");
+  assert.equal(rings[1].outer[0], 1, "the furthest theme fills the drawing");
   assert.equal(rings[0].middle[0], 0.25);
-  assert.equal(rings[1].outer[5], rings[1].inner[5], "months without data add nothing");
+  assert.equal(rings[1].outer[5], rings[1].inner[5], "themes without edits add nothing");
   assert.deepEqual(yearlyTotals({people, bots}), [
-    {year: 2001, people: 12, bots: 2}, {year: 2002, people: 2, bots: 0},
+    {year: 2001, people: 8, bots: 2}, {year: 2002, people: 7, bots: 0},
   ]);
   assert.deepEqual(ringPoint(10, 0).map(Math.round), [0, -10]);
-  assert.deepEqual(ringPoint(10, 3).map(Math.round), [10, 0]);
-  assert.match(ringOutline(Array(12).fill(1), 100), /^M0\.0,-100\.0(C[^C]+){12}Z$/);
-  assert.equal(growthRings({people: [0], bots: [0]})[0].outer[0], 0, "an empty edition has no NaN radius");
+  assert.deepEqual(ringPoint(10, 2).map(Math.round), [10, 0]);
+  assert.match(ringOutline(Array(8).fill(1), 100), /^M0\.0,-100\.0(C[^C]+){8}Z$/);
+  const none = [Array(8).fill(0)];
+  assert.equal(growthRings({people: none, bots: none})[0].outer[0], 0, "an empty edition has no NaN radius");
+});
+
+test("the page draws exactly the themes that are counted", () => {
+  const {themes} = require("../config/article-themes.json");
+  assert.deepEqual(THEMES.map(({id}) => id).sort(), themes.map(({id}) => id).sort());
 });
 
 test("only months above their recent average are heard", () => {

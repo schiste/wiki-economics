@@ -138,6 +138,17 @@
   mem: 2Gi
   cpu: "1"
 
+# Count article edits by theme for each newly published month, one edition per
+# run, from the public dumps mounted read-only. An idle run exits immediately.
+- name: wiki-econ-article-themes
+  image: tool-wiki-economics/tool-wiki-economics:latest
+  command: node deploy/toolforge/capacity-admission.cjs --resource-class isolated -- node deploy/toolforge/article-themes.cjs --scheduled
+  schedule: "50 * * * *"
+  filelog: true
+  mount: all
+  mem: 6Gi
+  cpu: "4"
+
 # Re-run the stable-version value fingerprint guard between publications. A
 # same-snapshot drift is a publication blocker and is retained in the loud
 # fingerprint-drift-alert.json report for the admin/freshness surface.

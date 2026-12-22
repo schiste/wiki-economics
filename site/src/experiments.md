@@ -20,7 +20,7 @@ const requestedWiki = new URLSearchParams(location.search).get("wiki")
 
 ## Cut a Wikipedia open and count its rings
 
-Every year adds a ring. The ring is wide where the year was busy, and each direction is a month, with January at the top. Pick any edition from the forest.
+Every year adds a ring, and each direction is a theme. The ring is wide where that year's article edits went, so a tree leans towards what its editors care about. Pick any edition from the forest.
 
 ```js
 display(growthRingsExplorer(experiments, requestedWiki, {invalidation, onWiki: wiki => {
@@ -59,7 +59,10 @@ display(whoStays(experiments, requestedWiki, {invalidation}))
 <details class="experiment-notes">
 <summary>What the data counts</summary>
 
-- **Rings and score:** monthly edits in all namespaces. “People” are registered, logged-out and temporary accounts; “bots” are accounts recognised as automated. Trees are scaled to their own size, so compare shapes, not diameters.
+- **Rings:** edits to articles only. Trees are scaled to their own size, so compare shapes, not diameters.
+- **Themes:** seven groups of the topics that Wikimedia's [article topic model](https://meta.wikimedia.org/wiki/Machine_learning_models/Production/Language_agnostic_link-based_article_topic) predicts, shared between the language versions of a subject. An edit to an article with several themes is split equally between them. “Places” includes articles known only by their region. “Other” holds articles without a topic, disambiguation pages, redirects and deleted articles. Past edits use the topics known today.
+- **Score:** monthly edits in all namespaces.
+- **People and bots:** “people” are registered, logged-out and temporary accounts; “bots” are accounts recognised as automated.
 - **Page surges:** the 20 largest week-over-week jumps in edits recorded for each edition.
 - **Who stays:** registered accounts by the year of their first edit. Someone “still edits” in a year if their last known edit is in that year or later. The unfinished current year is left out.
 

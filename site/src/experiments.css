@@ -31,7 +31,7 @@
 #observablehq-main .exp-legend .key-bots::before { background: var(--exp-bots); }
 #observablehq-main .exp-legend .key-knot::before { border-radius: 50%; background: var(--wk-text-primary); }
 #observablehq-main .tree { display: block; width: 100%; max-width: 44rem; max-height: 82vh; margin: 0 auto; }
-#observablehq-main .tree-month { fill: var(--wk-text-tertiary); font: 14px var(--wk-sans); }
+#observablehq-main .tree-axis { fill: var(--wk-text-tertiary); font: 14px var(--wk-sans); }
 #observablehq-main .ring-people { fill: var(--exp-people); }
 #observablehq-main .ring-bots { fill: var(--exp-bots); }
 #observablehq-main .ring-edge { fill: none; stroke: var(--theme-background); stroke-width: 1; pointer-events: none; }
@@ -46,6 +46,14 @@
 #observablehq-main .rings-caption ul { margin: 0; padding: 0; list-style: none; }
 #observablehq-main .rings-caption li { margin: 0 0 .6rem; }
 #observablehq-main .rings-caption li span { display: block; font-size: .85rem; color: var(--wk-text-secondary); }
+#observablehq-main .tree-spoke { stroke: var(--wk-text-tertiary); stroke-opacity: .3; }
+#observablehq-main .rings-caption .theme-bars { margin-bottom: 1rem; font: .85rem/1.35 var(--wk-sans); }
+#observablehq-main .rings-caption .theme-bars li { display: grid; grid-template-columns: 9rem minmax(0, 1fr) 3.2rem; gap: .6rem; align-items: center; margin: 0 0 .15rem; }
+#observablehq-main .rings-caption .theme-bars li span { display: inline; }
+#observablehq-main .rings-caption .theme-bars li > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+#observablehq-main .rings-caption .theme-bars li > .theme-bar { display: flex; height: .55rem; }
+#observablehq-main .bar-people { background: var(--exp-people); }
+#observablehq-main .bar-bots { background: var(--exp-bots); }
 #observablehq-main .rings-controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: 1rem; }
 #observablehq-main .rings-controls input { flex: 1 1 12rem; min-height: 2.5rem; }
 #observablehq-main .forest { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: .5rem; margin-top: 1.5rem; }
@@ -98,7 +106,7 @@
 .experiment-notes { max-width: 72ch; }
 
 @media (max-width: 860px) {
-  #observablehq-main .tree-month { font-size: 25px; }
+  #observablehq-main .tree-axis { font-size: 25px; }
   #observablehq-main .experiment { margin-bottom: 3.5rem; scroll-margin-top: 4.5rem; }
   #observablehq-main .rings, #observablehq-main .stays-main { grid-template-columns: minmax(0, 1fr); }
   #observablehq-main .rings-caption { min-height: 15rem; }

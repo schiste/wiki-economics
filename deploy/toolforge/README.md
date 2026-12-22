@@ -241,6 +241,16 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   or malformed status raises a public freshness alert and blocks later
   publication until a successful scrub. This job does not deploy or republish
   data.
+  The hourly `wiki-econ-article-themes` job counts article edits by theme for
+  the growth rings on `/experiments`. Each run handles one edition whose
+  published month is newer than its counts, and an idle run exits at once.
+  It reads the history and search dumps mounted under `/public/dumps`, plus the
+  subject topics in `data/article-topics/2024-07/`, and writes
+  `output/_staging/article-themes/<wiki>.json`. A count is saved only when every
+  month equals the article edits published in `gdp.parquet`, for people and for
+  bots. The site is rebuilt once all editions are done, or after a day if one
+  keeps failing. Themes are defined in `config/article-themes.json`; after
+  changing them, remove the JSON files so that every edition is counted again.
   Scheduled production refresh still defaults `RAYON_NUM_THREADS` and
   `POLARS_MAX_THREADS` to `1`, matching its one-CPU request. The isolated
   four-CPU pipeline wrappers set both pools and the governor thread ceiling to
