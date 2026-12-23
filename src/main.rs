@@ -33,6 +33,7 @@ mod orchestration;
 mod parity_tests;
 mod patrol;
 mod publication;
+mod read_ahead;
 mod resource_governor;
 mod retained_activity_migration;
 mod retained_monthly_migration;

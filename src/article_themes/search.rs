@@ -3,15 +3,15 @@
 use super::subjects::Subjects;
 use super::topics::theme_mask;
 use crate::bz2_blocks::Bz2Reader;
+use crate::read_ahead::ReadAhead;
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
 use regex::bytes::Regex;
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
+use std::fs;
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
 const TAG: &str = "classification.prediction.articletopic/";
-const READ_BYTES: usize = 1 << 20;
 
 /// Themes indexed by page number, and the date of the search dump they come from.
 pub(super) fn page_themes(
@@ -50,7 +50,7 @@ fn scan(file: &Path, subjects: &Subjects) -> Result<Vec<(u32, u8)>> {
         let digits = pattern.captures(line)?.get(1)?.as_bytes();
         std::str::from_utf8(digits).ok()?.parse().ok()
     };
-    let mut reader = Bz2Reader::new(BufReader::with_capacity(READ_BYTES, File::open(file)?));
+    let mut reader = Bz2Reader::new(ReadAhead::open(file)?);
     let mut pages = Vec::new();
     let mut line = Vec::new();
     while reader.read_until(b'\n', &mut line)? > 0 {

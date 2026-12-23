@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 #[cfg(test)]
 use std::io::Write;
-use std::io::{BufRead, BufReader, Cursor, Read};
+use std::io::{BufRead, Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,6 +16,7 @@ use crate::bz2_blocks::Bz2Reader;
 #[cfg(test)]
 use crate::fetch;
 use crate::fingerprint::{self, StageSpec, TrackedPath};
+use crate::read_ahead::ReadAhead;
 use crate::snapshot_plan::{SnapshotPlan, SourceSpec};
 use crate::{schema, storage};
 
@@ -39,8 +40,9 @@ pub(crate) fn scan_revision_user_identities(
     source: &Path,
     mut visit: impl FnMut(Option<i64>, Option<&str>, Option<&str>),
 ) -> Result<u64> {
-    let file = File::open(source).with_context(|| format!("cannot open {}", source.display()))?;
-    let mut reader = Bz2Reader::new(BufReader::with_capacity(8 * 1024 * 1024, file));
+    let file =
+        ReadAhead::open(source).with_context(|| format!("cannot open {}", source.display()))?;
+    let mut reader = Bz2Reader::new(file);
     let mut line = Vec::new();
     let mut revisions = 0_u64;
     loop {
@@ -100,19 +102,18 @@ struct LayerOutputs {
 }
 
 struct SourceIdentityReader {
-    inner: File,
+    inner: ReadAhead,
     hasher: Sha256,
     bytes: u64,
 }
 
 impl SourceIdentityReader {
-    fn new(inner: File) -> Self {
-        storage::prepare_sequential_read(&inner);
-        Self {
-            inner,
+    fn open(path: &Path) -> std::io::Result<Self> {
+        Ok(Self {
+            inner: ReadAhead::open(path)?,
             hasher: Sha256::new(),
             bytes: 0,
-        }
+        })
     }
 
     fn finish(self) -> (u64, String) {
@@ -124,7 +125,6 @@ impl Read for SourceIdentityReader {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let read = self.inner.read(buffer)?;
         self.hasher.update(&buffer[..read]);
-        storage::discard_file_cache(&self.inner, self.bytes, read as u64);
         let read = u64::try_from(read).map_err(std::io::Error::other)?;
         self.bytes = self
             .bytes
@@ -489,9 +489,9 @@ fn convert_file_with_chunk_limit(
     let started = Instant::now();
     info!(source = %src.display(), wiki = wiki, "converting dump file");
 
-    let file = File::open(src).context(format!("Cannot open {}", src.display()))?;
-    let source_reader = SourceIdentityReader::new(file);
-    let mut reader = Bz2Reader::new(BufReader::with_capacity(8 * 1024 * 1024, source_reader));
+    let source_reader =
+        SourceIdentityReader::open(src).context(format!("Cannot open {}", src.display()))?;
+    let mut reader = Bz2Reader::new(source_reader);
 
     let mut line = Vec::new();
     let mut chunk_bytes = Vec::with_capacity(INGEST_CHUNK_BYTES);
@@ -553,7 +553,7 @@ fn convert_file_with_chunk_limit(
     }
 
     let receipt = (|| -> Result<()> {
-        let mut source_reader = reader.into_inner().into_inner();
+        let mut source_reader = reader.into_inner();
         std::io::copy(&mut source_reader, &mut std::io::sink())?;
         let (source_size_bytes, source_sha256) = source_reader.finish();
         let manifest = storage::MarkerManifest {
