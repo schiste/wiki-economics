@@ -56,11 +56,11 @@ test("the projection adds people and bots separately and pads missing months", (
     // Columns are matched by name, because the page and the counts order themes differently.
     const themes = THEMES.map(({id}) => id).reverse();
     const month = (id, edits) => themes.map(theme => theme === id ? edits : 0);
-    mkdirSync(path.join(directory, "_staging/article-themes"), {recursive: true});
+    mkdirSync(path.join(directory, "frwiki"), {recursive: true});
     const report = {schema_version: 1, wiki: "frwiki", start: "2001-01", themes,
       people: [...Array(12).fill(month("sport", 2)), month("other", 3)], bots: Array(13).fill(month("science", 1)),
       surges: {Lune: ["people", "science"]}};
-    const save = () => writeFileSync(path.join(directory, "_staging/article-themes/frwiki.json"), JSON.stringify(report));
+    const save = () => writeFileSync(path.join(directory, "frwiki/article_themes.json"), JSON.stringify(report));
     save();
     const {themes: drawn, surges} = JSON.parse(experimentsData(directory)).editions.frwiki;
     assert.deepEqual(drawn, {months: 13, people: [[0, 0, 24, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 3]],

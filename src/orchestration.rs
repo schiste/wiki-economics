@@ -290,6 +290,9 @@ pub(crate) trait MetricComputeOps {
         data_dir: &Path,
         candidate_dir: &Path,
     ) -> Result<()>;
+
+    /// Add the optional article themes to a candidate. This cannot fail it.
+    fn compute_candidate_themes(&self, _request: crate::article_themes::ThemeRequest<'_>) {}
 }
 
 pub(crate) trait CandidateOps {
@@ -796,6 +799,13 @@ pub(crate) fn handle_prepare_wiki(
         patrol_reused,
     };
     execute_candidate_metrics(context, ops, metrics)?;
+    ops.compute_candidate_themes(crate::article_themes::ThemeRequest {
+        wiki: request.wiki,
+        snapshot: &version,
+        data_dir: context.paths.data,
+        output_dir: context.paths.output,
+        candidate_dir: &destination,
+    });
 
     let validation_stage = match request.mode {
         PreparationMode::Candidate => "candidate_validate",

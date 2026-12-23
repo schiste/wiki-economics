@@ -13,9 +13,9 @@ function monthIndex(month) {
   return (Number(match[1]) - 2001) * 12 + Number(match[2]) - 1;
 }
 
-/** Article edits per year and theme, counted by deploy/toolforge/article-themes.cjs. */
+/** Article edits per year and theme, counted by src/article_themes. */
 function themeReport(directory, wiki) {
-  const file = path.join(directory, "_staging/article-themes", wiki + ".json");
+  const file = path.join(directory, wiki, "article_themes.json");
   if (!existsSync(file)) return null;
   const report = JSON.parse(readFileSync(file, "utf8"));
   const columns = THEMES.map(({id}) => report.themes.indexOf(id));

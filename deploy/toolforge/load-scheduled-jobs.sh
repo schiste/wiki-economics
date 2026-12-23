@@ -23,7 +23,6 @@ scheduled_jobs=(
   wiki-econ-fleet-isolated
   wiki-econ-admin-dispatcher
   wiki-econ-artifact-scrub
-  wiki-econ-article-themes
   wiki-econ-log-trim
   wiki-econ-fingerprint-check
 )

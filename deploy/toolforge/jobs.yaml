@@ -138,17 +138,6 @@
   mem: 2Gi
   cpu: "1"
 
-# Count article edits by theme for each newly published month, one edition per
-# run, from the public dumps mounted read-only. An idle run exits immediately.
-- name: wiki-econ-article-themes
-  image: tool-wiki-economics/tool-wiki-economics:latest
-  command: node deploy/toolforge/capacity-admission.cjs --resource-class isolated -- node deploy/toolforge/article-themes.cjs --scheduled
-  schedule: "50 * * * *"
-  filelog: true
-  mount: all
-  mem: 6Gi
-  cpu: "4"
-
 # Toolforge only appends to job logs. Shorten the large ones once a day, at a
 # minute when no other scheduled job starts.
 - name: wiki-econ-log-trim

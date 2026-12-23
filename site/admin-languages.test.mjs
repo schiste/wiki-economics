@@ -30,6 +30,18 @@ test("each language gets one plain state and one next step", () => {
   assert.deepEqual(find("eswiki").next, []);
 });
 
+test("a language whose themes fell behind says so", () => {
+  const status = adminStatusFixture();
+  const truth = status.operationalTruth.wikis.eswiki;
+  truth.themes = truth.snapshots.published;
+  assert.equal(read(status).find("eswiki").label, "Up to date");
+  truth.themes = "2026-01";
+  assert.equal(read(status).find("eswiki").label, "Themes behind");
+  assert.match(read(status).find("eswiki").detail, /still show January 2026/);
+  truth.themes = null;
+  assert.match(read(status).find("eswiki").detail, /are missing/);
+});
+
 test("languages that failed for one reason make one task", () => {
   const {tasks, summary} = read(adminStatusFixture());
   const blocked = tasks.filter(({id}) => id.startsWith("blocked:"));

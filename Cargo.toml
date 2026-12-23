@@ -19,6 +19,7 @@ polars = { version = "0.55.2", default-features = false, features = [
     "strings",
     "temporal",
     "dtype-date",
+    "dtype-u8",
     "is_in",
     "log",
 ] }
