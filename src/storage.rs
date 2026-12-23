@@ -367,7 +367,7 @@ pub(crate) fn write_generation_manifest(
         let marker = marker_path_in(&analytical, &source.source_id);
         let stored =
             read_stored_marker(&marker)?.context("generation source marker disappeared")?;
-        let fragment = |layer, output| {
+        let fragment = |layer, output: &StoredOutput| {
             fragment_from_stored_output(
                 data_dir,
                 wiki,
@@ -1968,7 +1968,7 @@ pub(crate) fn side_by_side<T: Sync, R: Send>(
         let threads = rayon::ThreadPoolBuilder::new().num_threads(DISK_THREADS);
         threads.build().expect("disk threads should start")
     });
-    THREADS.install(|| items.par_iter().map(work).collect())
+    THREADS.install(|| items.par_iter().map(&work).collect())
 }
 
 pub fn sha256_file(path: &Path) -> Result<(u64, String)> {
