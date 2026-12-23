@@ -12,9 +12,9 @@ use std::sync::Arc;
 use std::time::Instant;
 use tracing::{debug, info, warn};
 
+use crate::bz2_blocks::Bz2Reader;
 #[cfg(test)]
 use crate::fetch;
-use crate::bz2_blocks::Bz2Reader;
 use crate::fingerprint::{self, StageSpec, TrackedPath};
 use crate::snapshot_plan::{SnapshotPlan, SourceSpec};
 use crate::{schema, storage};
