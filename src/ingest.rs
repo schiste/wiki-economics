@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, ensure};
-use bzip2::read::BzDecoder;
 use polars::prelude::*;
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
@@ -15,6 +14,7 @@ use tracing::{debug, info, warn};
 
 #[cfg(test)]
 use crate::fetch;
+use crate::bz2_blocks::Bz2Reader;
 use crate::fingerprint::{self, StageSpec, TrackedPath};
 use crate::snapshot_plan::{SnapshotPlan, SourceSpec};
 use crate::{schema, storage};
@@ -40,8 +40,7 @@ pub(crate) fn scan_revision_user_identities(
     mut visit: impl FnMut(Option<i64>, Option<&str>, Option<&str>),
 ) -> Result<u64> {
     let file = File::open(source).with_context(|| format!("cannot open {}", source.display()))?;
-    let decoder = BzDecoder::new(BufReader::with_capacity(8 * 1024 * 1024, file));
-    let mut reader = BufReader::with_capacity(8 * 1024 * 1024, decoder);
+    let mut reader = Bz2Reader::new(BufReader::with_capacity(8 * 1024 * 1024, file));
     let mut line = Vec::new();
     let mut revisions = 0_u64;
     loop {
@@ -492,8 +491,7 @@ fn convert_file_with_chunk_limit(
 
     let file = File::open(src).context(format!("Cannot open {}", src.display()))?;
     let source_reader = SourceIdentityReader::new(file);
-    let decoder = BzDecoder::new(BufReader::with_capacity(8 * 1024 * 1024, source_reader));
-    let mut reader = BufReader::with_capacity(8 * 1024 * 1024, decoder);
+    let mut reader = Bz2Reader::new(BufReader::with_capacity(8 * 1024 * 1024, source_reader));
 
     let mut line = Vec::new();
     let mut chunk_bytes = Vec::with_capacity(INGEST_CHUNK_BYTES);
@@ -555,9 +553,7 @@ fn convert_file_with_chunk_limit(
     }
 
     let receipt = (|| -> Result<()> {
-        let decoder = reader.into_inner();
-        let buffered_source = decoder.into_inner();
-        let mut source_reader = buffered_source.into_inner();
+        let mut source_reader = reader.into_inner().into_inner();
         std::io::copy(&mut source_reader, &mut std::io::sink())?;
         let (source_size_bytes, source_sha256) = source_reader.finish();
         let manifest = storage::MarkerManifest {

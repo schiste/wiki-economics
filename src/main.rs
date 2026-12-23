@@ -5,6 +5,7 @@ mod artifact_receipt;
 mod atomic_json;
 mod bench;
 mod browser_data;
+mod bz2_blocks;
 mod canonical_month;
 mod capacity;
 mod cleanup;

@@ -10,7 +10,6 @@ const OUTPUT = path.join(ROOT, "docs", "generated", "stack-reference.md");
 
 const RUST_ROLES = {
   anyhow: "application error propagation and context",
-  bzip2: "streaming MediaWiki History decompression",
   chrono: "UTC dates, timestamps, and snapshot boundaries",
   clap: "command-line parsing",
   flate2: "concatenated gzip decoding for logging dumps",
