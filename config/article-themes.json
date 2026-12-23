@@ -1,0 +1,12 @@
+{
+  "themes": [
+    {"id": "people", "topics": ["Culture.Biography."]},
+    {"id": "arts", "topics": ["Culture.Literature", "Culture.Media.Books", "Culture.Visual_arts.Visual_arts*", "Culture.Visual_arts.Architecture", "Culture.Visual_arts.Fashion", "Culture.Performing_arts", "Culture.Philosophy_and_religion", "Culture.Linguistics", "Culture.Food_and_drink"]},
+    {"id": "media", "topics": ["Culture.Media.Media*", "Culture.Media.Films", "Culture.Media.Television", "Culture.Media.Music", "Culture.Media.Radio", "Culture.Media.Entertainment", "Culture.Media.Video_games", "Culture.Visual_arts.Comics_and_Anime", "Culture.Internet_culture"]},
+    {"id": "sport", "topics": ["Culture.Sports"]},
+    {"id": "places", "topics": ["Geography.Geographical"], "otherwise": ["Geography.Regions."]},
+    {"id": "society", "topics": ["History_and_Society."]},
+    {"id": "science", "topics": ["STEM.", "Culture.Media.Software"]},
+    {"id": "other", "topics": []}
+  ]
+}

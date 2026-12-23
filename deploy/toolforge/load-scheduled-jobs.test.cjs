@@ -85,6 +85,7 @@ esac
       `jobs load --job wiki-econ-fleet-isolated ${manifest}`,
       `jobs load --job wiki-econ-admin-dispatcher ${manifest}`,
       `jobs load --job wiki-econ-artifact-scrub ${manifest}`,
+      `jobs load --job wiki-econ-article-themes ${manifest}`,
       `jobs load --job wiki-econ-fingerprint-check ${manifest}`,
     ]);
     for (const name of [
@@ -113,6 +114,7 @@ test("scheduled job resources match the capacity admission source of truth", () 
     "wiki-econ-admin-dispatcher": "admin_dispatcher",
     "wiki-econ-publish-ready": "publisher",
     "wiki-econ-artifact-scrub": "scrubber",
+    "wiki-econ-article-themes": "isolated",
   };
   for (const [name, resourceClass] of Object.entries(classes)) {
     const request = jobResources(manifest, name);

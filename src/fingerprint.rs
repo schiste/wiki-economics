@@ -885,6 +885,23 @@ fn registration_inputs(
     Ok(inputs)
 }
 
+// Theme counts are drawn by the site builder itself, so only the site cache
+// depends on them.
+fn article_theme_inputs(
+    output_dir: &Path,
+    wikis: &std::collections::BTreeSet<String>,
+) -> Result<Vec<TrackedPath>> {
+    let mut inputs = Vec::new();
+    for wiki in wikis {
+        let relative = format!("_staging/article-themes/{wiki}.json");
+        let report = output_dir.join(&relative);
+        if report.try_exists()? {
+            inputs.push(TrackedPath::new(format!("data/{relative}"), report));
+        }
+    }
+    Ok(inputs)
+}
+
 fn dashboard_defaults_inputs(output_dir: &Path, workspace_dir: &Path) -> Result<Vec<TrackedPath>> {
     let mut inputs = Vec::new();
     for name in dashboard_default_metric_inputs() {
@@ -1034,6 +1051,7 @@ fn site_stage_inputs(output_dir: &Path, site_dir: &Path) -> Result<Vec<TrackedPa
         .map(|(wiki, _)| wiki)
         .collect();
     inputs.extend(registration_inputs(output_dir, &selected)?);
+    inputs.extend(article_theme_inputs(output_dir, &selected)?);
     inputs.extend(site_source_inputs(site_dir)?);
     inputs.sort_by(|left, right| left.identity.cmp(&right.identity));
     Ok(inputs)
@@ -1986,6 +2004,13 @@ mod tests {
         fs::remove_file(report)?;
         assert!(!site_is_reusable(&output, &site, &dist)?);
         record_site(&output, &site, &dist)?;
+
+        let themes = output.join("_staging/article-themes");
+        fs::create_dir_all(&themes)?;
+        fs::write(themes.join("nlwiki.json"), "{}")?;
+        assert!(!site_is_reusable(&output, &site, &dist)?);
+        record_site(&output, &site, &dist)?;
+        assert!(site_is_reusable(&output, &site, &dist)?);
 
         let defaults_receipt = output.join("_stages/dashboard-defaults.json");
         let original_defaults_receipt = fs::read(&defaults_receipt)?;
