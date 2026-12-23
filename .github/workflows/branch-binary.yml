@@ -14,3 +14,16 @@ jobs:
       - run: cargo build --release --locked && mkdir out && cp target/release/wiki-econ out/
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with: {name: bench, path: out, retention-days: 1}
+      - name: Profile one small public dump
+        env: {RAYON_NUM_THREADS: 1, POLARS_MAX_THREADS: 1, RUST_LOG: info}
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y linux-tools-common linux-tools-$(uname -r) >/dev/null
+          mkdir -p d/raw/swwiki o prof
+          curl -sSf -A wiki-economics-ci -o d/raw/swwiki/2026-11.swwiki.all-time.tsv.bz2 https://dumps.wikimedia.org/other/mediawiki_history/2026-11/swwiki/2026-11.swwiki.all-time.tsv.bz2
+          sudo sysctl -q kernel.perf_event_paranoid=-1
+          perf record -F 499 -g --call-graph fp -o p.data out/wiki-econ --data-dir d --output-dir o ingest swwiki --version 2026-11 2>&1 | tail -5 > prof/log
+          perf report -i p.data --no-children --percent-limit 0.6 -g none --stdio 2>/dev/null | cut -c1-200 > prof/self
+          (cd d && find . -name '*.parquet' | sort | xargs sha256sum) > prof/sums
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with: {name: prof, path: prof, retention-days: 1}
