@@ -50,6 +50,7 @@ esac
 
 data_dir=$WIKI_ECON_DATA_DIR
 output_dir=$WIKI_ECON_OUTPUT_DIR
+export WIKI_ECON_ARTICLE_TOPICS_DIR="${WIKI_ECON_ARTICLE_TOPICS_DIR:-$data_dir/article-topics/2024-07}"
 export WIKI_ECON_PREPARE_SNAPSHOT="$snapshot"
 if [ "$rebuild" -eq 1 ]; then
   export WIKI_ECON_PREPARE_REBUILD=1

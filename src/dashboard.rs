@@ -1640,6 +1640,17 @@ pub(crate) fn record_weekly_summary(
     Ok(())
 }
 
+/// Weeks and titles of the pages that surged most, as published for one edition.
+pub(crate) fn surge_titles(output_dir: &Path, wiki: &str) -> Result<Vec<(String, String)>> {
+    let prepared = output_dir.join(wiki).join(".variation");
+    let scope = match variation_cache(output_dir, wiki, &prepared, None)? {
+        Some(scope) => scope,
+        None => scan_variation_partition(output_dir, wiki)?,
+    };
+    let surges = scope.top.into_iter().map(|row| (row.week, row.title));
+    Ok(surges.collect())
+}
+
 fn variation_cache(
     output_dir: &Path,
     wiki: &str,

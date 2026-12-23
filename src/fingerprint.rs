@@ -893,7 +893,7 @@ fn article_theme_inputs(
 ) -> Result<Vec<TrackedPath>> {
     let mut inputs = Vec::new();
     for wiki in wikis {
-        let relative = format!("_staging/article-themes/{wiki}.json");
+        let relative = format!("{wiki}/{}", crate::article_themes::REPORT_FILE);
         let report = output_dir.join(&relative);
         if report.try_exists()? {
             inputs.push(TrackedPath::new(format!("data/{relative}"), report));
@@ -2005,9 +2005,8 @@ mod tests {
         assert!(!site_is_reusable(&output, &site, &dist)?);
         record_site(&output, &site, &dist)?;
 
-        let themes = output.join("_staging/article-themes");
-        fs::create_dir_all(&themes)?;
-        fs::write(themes.join("nlwiki.json"), "{}")?;
+        fs::create_dir_all(output.join("nlwiki"))?;
+        fs::write(output.join("nlwiki/article_themes.json"), "{}")?;
         assert!(!site_is_reusable(&output, &site, &dist)?);
         record_site(&output, &site, &dist)?;
         assert!(site_is_reusable(&output, &site, &dist)?);

@@ -241,16 +241,17 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   or malformed status raises a public freshness alert and blocks later
   publication until a successful scrub. This job does not deploy or republish
   data.
-  The hourly `wiki-econ-article-themes` job counts article edits by theme for
-  the growth rings on `/experiments`. Each run handles one edition whose
-  published month is newer than its counts, and an idle run exits at once.
-  It reads the history and search dumps mounted under `/public/dumps`, plus the
-  subject topics in `data/article-topics/2024-07/`, and writes
-  `output/_staging/article-themes/<wiki>.json`. A count is saved only when every
-  month equals the article edits published in `gdp.parquet`, for people and for
-  bots. The site is rebuilt once all editions are done, or after a day if one
-  keeps failing. Themes are defined in `config/article-themes.json`; after
-  changing them, remove the JSON files so that every edition is counted again.
+  Candidate preparation also counts article edits by theme for the growth rings
+  on `/experiments` (stage `article_themes`). It reuses the edits already
+  ingested, and reads only the subject of each article from the weekly search
+  dump mounted under `/public/dumps`, plus the subject topics in
+  `data/article-topics/2024-07/`. The report, `article_themes.json`, sits next to
+  the edition's other results and is published or rolled back with them. It is
+  written only when every month equals the article edits in `gdp.parquet`, for
+  people and for bots. If the count fails, the edition is still published and
+  keeps its previous themes; the admin page then shows a warning. Themes are
+  defined in `config/article-themes.json`; after changing them, use "Rebuild
+  everything" on each language.
   The daily `wiki-econ-log-trim` job shortens every `wiki-econ-*.out` and
   `wiki-econ-*.err` log above 10 MiB to its newest 2 MiB. Logs written to in the
   last three minutes wait until the next day.

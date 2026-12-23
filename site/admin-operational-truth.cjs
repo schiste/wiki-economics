@@ -394,6 +394,8 @@ function wikiOperationalTruth({wiki, definitions, lifecycle, dataDir, outputDir,
       published: publishedSnapshot,
       cutoff: publishedCutoff,
     },
+    // The month of the theme rings, which can fall behind the other results.
+    themes: readJson(path.join(outputDir, wiki, "article_themes.json"))?.snapshot ?? null,
     candidate,
     qualification,
     workloadProfile,

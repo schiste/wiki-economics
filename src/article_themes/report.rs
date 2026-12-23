@@ -1,0 +1,101 @@
+//! The published report, checked month by month against the edition's own totals.
+
+use super::ThemeRequest;
+use super::edits::Counts;
+use super::subjects::each_batch;
+use super::topics::{THEMES, month_index, share_edits};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+/// Edits of people and of bots, per month.
+type Published = Vec<[u64; 2]>;
+
+#[derive(Debug, Deserialize, Serialize)]
+pub(super) struct Report {
+    schema_version: u32,
+    wiki: String,
+    snapshot: String,
+    search_dump: String,
+    start: String,
+    themes: Vec<String>,
+    people: Vec<Vec<u64>>,
+    bots: Vec<Vec<u64>>,
+    surges: BTreeMap<String, Vec<String>>,
+}
+
+impl Report {
+    pub(super) fn read(path: &Path) -> Result<Self> {
+        Ok(serde_json::from_slice(&fs::read(path)?)?)
+    }
+
+    pub(super) fn new(
+        request: ThemeRequest<'_>,
+        search_dump: String,
+        counts: &Counts,
+        published: &Published,
+    ) -> Result<Self> {
+        for (month, (counted, published)) in counts.months.iter().zip(published).enumerate() {
+            let counted = counted.each_ref().map(|masks| masks.iter().sum::<u64>());
+            ensure!(
+                counted == *published,
+                "month {month}: {counted:?} is not {published:?}"
+            );
+        }
+        let shared = |who: usize| {
+            counts
+                .months
+                .iter()
+                .map(|month| share_edits(&month[who]))
+                .collect()
+        };
+        let names = |mask: u8| {
+            let themes = THEMES.iter().enumerate();
+            themes
+                .filter(|(bit, _)| mask >> bit & 1 == 1)
+                .map(|(_, theme)| theme.id.clone())
+                .collect()
+        };
+        let surges = counts.surges.iter();
+        Ok(Self {
+            schema_version: 1,
+            wiki: request.wiki.to_string(),
+            snapshot: request.snapshot.to_string(),
+            search_dump,
+            start: "2001-01".to_string(),
+            themes: THEMES.iter().map(|theme| theme.id.clone()).collect(),
+            people: shared(0),
+            bots: shared(1),
+            surges: surges
+                .map(|(title, mask)| (title.clone(), names(*mask)))
+                .collect(),
+        })
+    }
+}
+
+pub(super) fn published_edits(directory: &Path, wiki: &str, months: usize) -> Result<Published> {
+    let mut published = vec![[0; 2]; months];
+    each_batch(&directory.join(wiki).join("gdp.parquet"), |batch| {
+        let months = batch.column("year_month")?.str()?;
+        let namespaces = batch.column("page_namespace")?.i32()?;
+        let types = batch.column("user_type")?.str()?;
+        let edits = batch
+            .column("total_edits")?
+            .cast(&polars::prelude::DataType::UInt64)?;
+        let edits = edits.u64()?;
+        for row in (0..batch.height()).filter(|&row| namespaces.get(row) == Some(0)) {
+            let month = months
+                .get(row)
+                .and_then(month_index)
+                .context("invalid month")?;
+            let month = published
+                .get_mut(month)
+                .context("month after the snapshot")?;
+            month[usize::from(types.get(row) == Some("bot"))] += edits.get(row).unwrap_or(0);
+        }
+        Ok(())
+    })?;
+    Ok(published)
+}

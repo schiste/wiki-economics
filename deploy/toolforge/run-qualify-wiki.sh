@@ -27,6 +27,8 @@ case "$qualification_root" in
 esac
 export WIKI_ECON_RUN_ID="${WIKI_ECON_RUN_ID:-qualify-$wiki-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 run_root="$qualification_root/$wiki/$WIKI_ECON_RUN_ID"
+# The subject topics are shared, while the data directory below is private to this run.
+export WIKI_ECON_ARTICLE_TOPICS_DIR="${WIKI_ECON_ARTICLE_TOPICS_DIR:-${WIKI_ECON_DATA_DIR:-/data/project/wiki-economics/data}/article-topics/2024-07}"
 export WIKI_ECON_DATA_DIR="$run_root/data"
 export WIKI_ECON_OUTPUT_DIR="$run_root/output"
 export WIKI_ECON_SITE_DIST_DIR="$run_root/site-dist"

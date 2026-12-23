@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod article_themes;
 mod artifact_receipt;
 mod atomic_json;
 mod bench;
@@ -1077,6 +1078,10 @@ impl MetricComputeOps for RealOps {
         candidate_dir: &Path,
     ) -> Result<()> {
         compute::compute_all_for_snapshot(wiki, version, data_dir, candidate_dir)
+    }
+
+    fn compute_candidate_themes(&self, request: article_themes::ThemeRequest<'_>) {
+        article_themes::prepare(request);
     }
 }
 

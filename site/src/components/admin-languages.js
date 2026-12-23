@@ -91,6 +91,9 @@ export function languageStatus(wiki, status, work = currentWork(status)) {
       : `${monthName(latestAvailable)} is available from Wikimedia.`,
     lifecycle.refresh === "paused" ? [] : [{action: "run", label: "Update now", options: {wiki, ...newest}}]);
   }
+  if (isPublic && published && truth.themes !== undefined && truth.themes !== published) {
+    return describe("wait", "Themes behind", `${truth.themes ? `The theme rings still show ${monthName(truth.themes)}` : "The theme rings are missing"}. Everything else is up to date. The next monthly update tries again, or use "Rebuild everything" under Advanced.`);
+  }
   return describe(isPublic ? "ok" : "off", isPublic ? "Up to date" : "Not public", isPublic ? "No action needed." : "This language is registered but inactive.");
 }
 
