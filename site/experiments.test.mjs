@@ -10,7 +10,7 @@ import {accents} from "./src/components/accents.js";
 import {articleUrl} from "./src/components/article-url.js";
 import {THEMES, growthRings, ringOutline, ringPoint, yearlyTotals} from "./src/components/ring-geometry.js";
 import {seating, seedPositions} from "./src/components/seed-head.js";
-import {guessCurve, guessError, guessYears, stayCurve} from "./src/components/stay-guess.js";
+import {dealRounds, newcomerClasses, remaining, scoreGuess} from "./src/components/stay-rounds.js";
 import {balancePoint, separate, themePulls} from "./src/components/theme-pull.js";
 
 const require = createRequire(import.meta.url);
@@ -130,14 +130,31 @@ test("only months above their recent average are heard", () => {
   assert.ok(accents([100, 100000]).every(v => v <= 1));
 });
 
-test("a guess is compared with the class year by year", () => {
-  assert.deepEqual(stayCurve([200, 50, 20]), [100, 25, 10]);
-  assert.deepEqual(guessYears(15), [1, 5, 15]);
-  assert.deepEqual(guessYears(2), [1, 2]);
-  assert.deepEqual(guessYears(1), [1]);
-  const guess = guessCurve([[1, 40], [3, 20]]);
-  assert.deepEqual(guess, [100, 40, 30, 20]);
-  assert.equal(guessError(guess, [100, 30, 30, 0]), 10);
+test("a game asks five different questions, starting at home, and never about the unfinished year", () => {
+  const group = size => Object.fromEntries(Array.from({length: 26}, (_, i) => [2001 + i, Array.from({length: 26 - i}, (_, n) => Math.round(size / (n + 1)))]));
+  const classes = newcomerClasses({months: 311, editions: {frwiki: {classes: group(1000)}, hawiki: {classes: group(200)}, yowiki: {classes: group(99)}}});
+  assert.ok(!classes.some(({wiki}) => wiki === "yowiki"), "fewer than 100 people cannot stand for 100");
+  assert.ok(classes.every(({joined, stayed}) => joined + stayed.length - 1 === 2025), "2026 is unfinished");
+  for (const random of [() => 0, () => 0.5, () => 0.999]) {
+    const rounds = dealRounds(classes, "hawiki", random);
+    assert.equal(rounds[0].wiki, "hawiki");
+    assert.equal(new Set(rounds.map(({wiki, joined}) => wiki + joined)).size, 5);
+    for (const {joined, years, stayed, answer} of rounds) {
+      assert.ok(years >= 1 && joined + years <= 2025);
+      assert.equal(answer, Math.round(100 * stayed[years] / stayed[0]));
+    }
+  }
+  const recent = classes.filter(({wiki, joined}) => wiki === "hawiki" && joined > 2019);
+  assert.equal(new Set(dealRounds(recent, "hawiki", () => 0.999).map(({joined}) => joined)).size, 5, "a young edition can still be played");
+});
+
+test("a guess loses five points for each person it is off", () => {
+  assert.equal(remaining([200, 50, 20], 1), 25);
+  assert.equal(remaining([200, 50, 20], 0.5), 62.5);
+  assert.equal(remaining([200, 50, 20], 2), 10);
+  assert.deepEqual(scoreGuess(19, 19), {points: 100, verdict: "Spot on!"});
+  assert.deepEqual(scoreGuess(29, 19), {points: 50, verdict: "Too hopeful."});
+  assert.deepEqual(scoreGuess(0, 60), {points: 0, verdict: "Too gloomy."});
 });
 
 test("article links point at the edition's own domain", () => {

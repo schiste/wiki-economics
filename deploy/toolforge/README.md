@@ -251,6 +251,9 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   bots. The site is rebuilt once all editions are done, or after a day if one
   keeps failing. Themes are defined in `config/article-themes.json`; after
   changing them, remove the JSON files so that every edition is counted again.
+  The daily `wiki-econ-log-trim` job shortens every `wiki-econ-*.out` and
+  `wiki-econ-*.err` log above 10 MiB to its newest 2 MiB. Logs written to in the
+  last three minutes wait until the next day.
   Scheduled production refresh still defaults `RAYON_NUM_THREADS` and
   `POLARS_MAX_THREADS` to `1`, matching its one-CPU request. The isolated
   four-CPU pipeline wrappers set both pools and the governor thread ceiling to

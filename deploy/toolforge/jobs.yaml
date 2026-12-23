@@ -149,6 +149,17 @@
   mem: 6Gi
   cpu: "4"
 
+# Toolforge only appends to job logs. Shorten the large ones once a day, at a
+# minute when no other scheduled job starts.
+- name: wiki-econ-log-trim
+  image: tool-wiki-economics/tool-wiki-economics:latest
+  command: node deploy/toolforge/trim-logs.cjs /data/project/wiki-economics
+  schedule: "21 4 * * *"
+  filelog: true
+  mount: all
+  mem: 512Mi
+  cpu: "0.25"
+
 # Re-run the stable-version value fingerprint guard between publications. A
 # same-snapshot drift is a publication blocker and is retained in the loud
 # fingerprint-drift-alert.json report for the admin/freshness surface.

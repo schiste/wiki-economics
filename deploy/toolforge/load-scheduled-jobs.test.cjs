@@ -64,7 +64,7 @@ test("normal job loading allowlists schedules and removes one-off definitions", 
     fs.writeFileSync(toolforge, `#!/bin/sh
 printf '%s\n' "$*" >> "${calls}"
 case "$1 $2" in
-  "jobs show") exit 0 ;;
+  "jobs show") [ "$3" != wiki-econ-pipeline-publish ] || echo "| Job type: | scheduled: 30 */2 * * * |"; exit 0 ;;
   *) exit 0 ;;
 esac
 `, {mode: 0o755});
@@ -86,6 +86,7 @@ esac
       `jobs load --job wiki-econ-admin-dispatcher ${manifest}`,
       `jobs load --job wiki-econ-artifact-scrub ${manifest}`,
       `jobs load --job wiki-econ-article-themes ${manifest}`,
+      `jobs load --job wiki-econ-log-trim ${manifest}`,
       `jobs load --job wiki-econ-fingerprint-check ${manifest}`,
     ]);
     for (const name of [
@@ -96,6 +97,7 @@ esac
       assert.ok(invocations.includes(`jobs delete ${name}`));
       assert.ok(!loaded.some((call) => call.includes(name)));
     }
+    assert.ok(!invocations.includes("jobs delete wiki-econ-pipeline-publish"), "a schedule set by an operator survives a reload");
   } finally {
     fs.rmSync(fixture, {recursive: true, force: true});
   }
@@ -115,6 +117,7 @@ test("scheduled job resources match the capacity admission source of truth", () 
     "wiki-econ-publish-ready": "publisher",
     "wiki-econ-artifact-scrub": "scrubber",
     "wiki-econ-article-themes": "isolated",
+    "wiki-econ-log-trim": "admin_dispatcher",
   };
   for (const [name, resourceClass] of Object.entries(classes)) {
     const request = jobResources(manifest, name);
