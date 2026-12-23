@@ -74,7 +74,7 @@ display(editionScore(experiments, {invalidation}))
 
 ## Guess who stays
 
-Thousands of people try editing each year. Bet on how many are still around later, then watch the class of that year thin out.
+A quick game. Thousands of people try editing Wikipedia every year, and most soon stop. Can you tell how many stay?
 
 ```js
 display(whoStays(experiments, requestedWiki, {invalidation}))
@@ -92,7 +92,7 @@ display(whoStays(experiments, requestedWiki, {invalidation}))
 - **Score:** monthly edits in all namespaces.
 - **People and bots:** “people” are registered, logged-out and temporary accounts; “bots” are accounts recognised as automated.
 - **Page surges:** the 20 largest week-over-week jumps in edits recorded for each edition.
-- **Who stays:** registered accounts by the year of their first edit. Someone “still edits” in a year if their last known edit is in that year or later. The unfinished current year is left out.
+- **Who stays:** registered accounts by the year of their first edit. Someone “still edits” in a year if their last known edit is in that year or later. The unfinished current year is left out, and so are groups of fewer than 100 newcomers. Each person your guess is off costs 5 of the 100 points.
 
 For exact figures, use [Content production](/gdp), [Edit variation](/edit-variation), [Edit distribution](/inequality) and [Editor cohorts](/cohorts).
 
