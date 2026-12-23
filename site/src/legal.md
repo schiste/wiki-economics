@@ -124,7 +124,6 @@ and [dependency inventory](https://github.com/schiste/wiki-economics/blob/main/d
 | Crate | Version | Role | License |
 | --- | --- | --- | --- |
 | `anyhow` | `1.0.104` | application error propagation and context | `MIT OR Apache-2.0` |
-| `bzip2` | `0.5.2` | streaming MediaWiki History decompression | `MIT OR Apache-2.0` |
 | `chrono` | `0.4.45` | UTC dates, timestamps, and snapshot boundaries | `MIT OR Apache-2.0` |
 | `clap` | `4.6.6` | command-line parsing | `MIT OR Apache-2.0` |
 | `flate2` | `1.1.9` | concatenated gzip decoding for logging dumps | `MIT OR Apache-2.0` |
