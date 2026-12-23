@@ -176,8 +176,8 @@
   #observablehq-main .stays { scroll-margin-top: 4.5rem; }
   #observablehq-main .stays header { gap: .5rem; padding: .6rem 1rem; font-size: .9rem; }
   #observablehq-main .stays-progress { gap: .25rem; }
-  #observablehq-main .stays-round { white-space: nowrap; }
-  #observablehq-main .stays-progress li { width: 1.6rem; height: 1.4rem; border-width: 1px; font-size: .7rem; }
+  #observablehq-main :is(.stays-round, .stays-score) { white-space: nowrap; }
+  #observablehq-main .stays-progress li { width: .9rem; height: .9rem; font-size: 0; }
   #observablehq-main .stays-board { gap: .75rem; padding: 1rem; }
   #observablehq-main .stays-seats { order: 2; max-width: 14.5rem; }
   #observablehq-main .stays-side { display: contents; }
