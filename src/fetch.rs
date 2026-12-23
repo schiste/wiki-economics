@@ -591,6 +591,11 @@ trait HttpTransport: Sync {
         sleep_before_retry(attempt, limited, after);
     }
 
+    /// Where dump files are mounted on this machine, if they are.
+    fn mirror_root(&self) -> Option<&Path> {
+        None
+    }
+
     fn head(&self, url: &str) -> Result<TransportHead>;
     fn get(&self, url: &str, range_start: Option<u64>) -> Result<TransportResponse>;
 }
@@ -1172,6 +1177,10 @@ fn read_filled<R: Read>(reader: &mut R, buf: &mut [u8]) -> Result<usize> {
 }
 
 impl HttpTransport for ReqwestTransport {
+    fn mirror_root(&self) -> Option<&Path> {
+        Some(Path::new(crate::dumps_mirror::ROOT))
+    }
+
     fn head(&self, url: &str) -> Result<TransportHead> {
         self.client
             .head(url)
@@ -1779,6 +1788,10 @@ pub(crate) fn stage_retained_snapshot_sources(
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error.into()),
         };
+        if metadata.file_type().is_symlink() {
+            // A link to the mounted dumps holds nothing worth moving.
+            continue;
+        }
         anyhow::ensure!(
             metadata.file_type().is_file(),
             "retained source input is not a regular file: {}",
@@ -1892,6 +1905,27 @@ fn adopt_source_download(
     Ok(current)
 }
 
+/// Stage a link to the mounted dump instead of downloading it. Ingest hashes
+/// what it reads and releases its input by removing the link.
+fn link_mounted_source<T: HttpTransport>(transport: &T, url: &str, dest: &Path) -> Result<bool> {
+    let Some(root) = transport.mirror_root() else {
+        return Ok(false);
+    };
+    let announced = probe_remote_file(transport, url)?.and_then(|remote| remote.content_length);
+    let Some(mounted) =
+        announced.and_then(|bytes| crate::dumps_mirror::local_copy(root, url, bytes))
+    else {
+        return Ok(false);
+    };
+    verify_bz2_magic(&mounted)?;
+    if fs::symlink_metadata(dest).is_ok() {
+        fs::remove_file(dest)?;
+    }
+    std::os::unix::fs::symlink(&mounted, dest)?;
+    info!(path = %mounted.display(), bytes = announced, "reading the mounted dump file");
+    Ok(true)
+}
+
 fn download_snapshot_source_with_transport<T: HttpTransport>(
     transport: &T,
     source: &SourceSpec,
@@ -1906,7 +1940,9 @@ fn download_snapshot_source_with_transport<T: HttpTransport>(
     let final_path = staging_dir.join(filename);
     let temp_path = adopt_source_download(&staging_dir, &source.source_id, run_id, &final_path)?;
 
-    download_file_with_transport(transport, source.url.as_str(), &temp_path, true)?;
+    if !link_mounted_source(transport, source.url.as_str(), &temp_path)? {
+        download_file_with_transport(transport, source.url.as_str(), &temp_path, true)?;
+    }
     if let Some(expected_size) = source.expected_size {
         let actual_size = fs::metadata(&temp_path)?.len();
         anyhow::ensure!(
@@ -2430,7 +2466,7 @@ pub(crate) fn cleanup_committed_source_window_inputs(
         let prefix = format!(".{}.", source.source_id);
         for entry in fs::read_dir(&staging_dir)? {
             let entry = entry?;
-            if !entry.file_type()?.is_file() {
+            if entry.file_type()?.is_dir() {
                 continue;
             }
             let name = entry.file_name();
@@ -4629,6 +4665,86 @@ mod tests {
             .expect_err("unsafe wiki identifier should fail");
 
         assert!(err.to_string().contains("invalid wiki database name"));
+        Ok(())
+    }
+
+    /// A machine that mounts the dumps, in front of the scripted web server.
+    struct MountedTransport {
+        web: FakeTransport,
+        root: PathBuf,
+    }
+
+    impl HttpTransport for MountedTransport {
+        fn mirror_root(&self) -> Option<&Path> {
+            Some(&self.root)
+        }
+
+        fn head(&self, url: &str) -> Result<TransportHead> {
+            self.web.head(url)
+        }
+
+        fn get(&self, url: &str, range_start: Option<u64>) -> Result<TransportResponse> {
+            self.web.get(url, range_start)
+        }
+    }
+
+    #[test]
+    fn mounted_dump_is_linked_when_complete_and_downloaded_otherwise() -> Result<()> {
+        init_test_tracing();
+        let (mount, data_dir) = (TestDir::new()?, TestDir::new()?);
+        let (plan, _) = SnapshotPlan::load_or_resolve(data_dir.path(), "testwiki", "2026-08")?;
+        let source = &plan.sources[0];
+        let payload = b"BZhpayload-by";
+        let relative = source.url.path().trim_start_matches('/');
+        let mounted = mount.path().join(relative);
+        fs::create_dir_all(mounted.parent().context("mounted parent")?)?;
+        let size = Some(payload.len() as u64);
+        let transport = MountedTransport {
+            web: FakeTransport::with_outcomes(
+                [
+                    ok_head(size, true),
+                    ok_head(size, true),
+                    ok_head(size, true),
+                ],
+                [ok_get(payload, true)],
+            ),
+            root: mount.path().to_path_buf(),
+        };
+        let stage = |run: &str| {
+            download_snapshot_source_with_transport(
+                &transport,
+                source,
+                data_dir.path(),
+                "testwiki",
+                run,
+            )
+        };
+
+        // Half-copied to the mount: the web server is still asked for it.
+        fs::write(&mounted, &payload[..4])?;
+        let staged = stage("run-1")?;
+        assert!(fs::symlink_metadata(&staged)?.is_file());
+        assert_eq!(transport.web.get_requests(), 1);
+
+        // Complete: linked, replacing the earlier download.
+        fs::write(&mounted, payload)?;
+        let staged = stage("run-2")?;
+        assert_eq!(fs::read_link(&staged)?, mounted);
+        assert_eq!(fs::read(&staged)?, payload);
+        assert_eq!(transport.web.get_requests(), 1);
+
+        // Releasing the staged input leaves the mounted file alone.
+        let target = TestDir::new()?;
+        let moved =
+            stage_retained_snapshot_sources(data_dir.path(), target.path(), "testwiki", "2026-08")?;
+        assert_eq!(moved, 0);
+        fs::remove_file(&staged)?;
+        assert_eq!(fs::read(&mounted)?, payload);
+        let real = build_transport()?;
+        assert_eq!(
+            real.mirror_root(),
+            Some(Path::new(crate::dumps_mirror::ROOT))
+        );
         Ok(())
     }
 

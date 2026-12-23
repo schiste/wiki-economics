@@ -37,6 +37,7 @@ struct FakePatrolTransport {
     response_last_modified: Option<String>,
     response_content_length: Option<u64>,
     dump_status_values: Mutex<VecDeque<Value>>,
+    mirror_root: Option<PathBuf>,
 }
 
 impl FakePatrolTransport {
@@ -50,6 +51,7 @@ impl FakePatrolTransport {
             response_last_modified: None,
             response_content_length: None,
             dump_status_values: Mutex::new(VecDeque::new()),
+            mirror_root: None,
         }
     }
 
@@ -85,6 +87,10 @@ impl FakePatrolTransport {
 }
 
 impl PatrolTransport for FakePatrolTransport {
+    fn mirror_root(&self) -> Option<&Path> {
+        self.mirror_root.as_deref()
+    }
+
     fn get(&self, url: &str, range_start: Option<u64>) -> Result<PatrolTransportResponse> {
         self.get_calls
             .lock()
@@ -3984,5 +3990,31 @@ fn compute_patrol_reports_missing_inputs_and_executes_rebuild_lookup_and_no_pend
         compute_patrol_for_snapshot(snapshot_wiki, snapshot, &data_dir, &output_dir, false, None)
             .expect_err("snapshot patrol inputs are intentionally absent");
     assert!(error.to_string().contains("patrol-fetch"));
+    Ok(())
+}
+
+#[test]
+fn mounted_logging_dump_is_read_without_a_download() -> Result<()> {
+    let (mount, data) = (TestDir::new()?, TestDir::new()?);
+    let body = gzip_bytes("<mediawiki></mediawiki>")?;
+    let spec = test_source_spec("testwiki", "2026-08", &body)?;
+    let mounted = mount.path().join(spec.url.path().trim_start_matches('/'));
+    fs::create_dir_all(mounted.parent().context("mounted parent")?)?;
+    fs::write(&mounted, &body)?;
+    let mut transport = FakePatrolTransport::new(Vec::new(), Vec::new());
+    transport.mirror_root = Some(mount.path().to_path_buf());
+
+    // Resume a partial copy, as an interrupted run would.
+    let dest = data.path().join("logging.xml.gz");
+    fs::write(&dest, &body[..5])?;
+    let source = download_logging_source(&transport, "testwiki", &spec, &dest)?;
+
+    assert_eq!(fs::read(&dest)?, body);
+    assert_eq!(source.downloaded_sha1, spec.sha1);
+    assert!(transport.get_calls().is_empty());
+    assert_eq!(
+        build_transport()?.mirror_root(),
+        Some(Path::new(crate::dumps_mirror::ROOT))
+    );
     Ok(())
 }

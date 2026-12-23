@@ -52,10 +52,12 @@
   mem: 1Gi
   cpu: "1"
 
+# Each start handles one language in a fresh container and an idle start ends
+# within seconds, so frequent starts keep the gap between languages short.
 - name: wiki-econ-fleet-small-a
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: deploy/toolforge/run-fleet-worker.sh small small-a --once
-  schedule: "5,35 * * * *"
+  schedule: "5-59/10 * * * *"
   filelog: true
   mount: all
   mem: 2Gi
@@ -64,7 +66,7 @@
 - name: wiki-econ-fleet-small-b
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: deploy/toolforge/run-fleet-worker.sh small small-b --once
-  schedule: "15,45 * * * *"
+  schedule: "9-59/10 * * * *"
   filelog: true
   mount: all
   mem: 2Gi
@@ -73,7 +75,7 @@
 - name: wiki-econ-fleet-medium
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: deploy/toolforge/run-fleet-worker.sh medium_large medium-1 --once
-  schedule: "25,55 * * * *"
+  schedule: "2-59/10 * * * *"
   filelog: true
   mount: all
   mem: 6Gi
@@ -82,7 +84,7 @@
 - name: wiki-econ-fleet-medium-b
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: deploy/toolforge/run-fleet-worker.sh medium_large medium-2 --once
-  schedule: "10,40 * * * *"
+  schedule: "7-59/10 * * * *"
   filelog: true
   mount: all
   mem: 6Gi

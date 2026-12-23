@@ -406,6 +406,11 @@ impl PatrolTransportResponse {
 }
 
 pub(crate) trait PatrolTransport: Sync {
+    /// Where dump files are mounted on this machine, if they are.
+    fn mirror_root(&self) -> Option<&Path> {
+        None
+    }
+
     fn get(&self, url: &str, range_start: Option<u64>) -> Result<PatrolTransportResponse>;
     fn get_json(&self, url: &str) -> Result<Value>;
 }
@@ -426,6 +431,10 @@ fn build_transport() -> Result<ReqwestPatrolTransport> {
 }
 
 impl PatrolTransport for ReqwestPatrolTransport {
+    fn mirror_root(&self) -> Option<&Path> {
+        Some(Path::new(crate::dumps_mirror::ROOT))
+    }
+
     fn get(&self, url: &str, range_start: Option<u64>) -> Result<PatrolTransportResponse> {
         let mut request = self.dump_client.get(url);
         if let Some(range_start) = range_start {
@@ -1785,7 +1794,19 @@ fn download_logging_source<T: PatrolTransport + ?Sized>(
     let url = source.url.as_str();
     let existing_size = dest_path.metadata().map(|meta| meta.len()).unwrap_or(0);
     info!(wiki = wiki, url = %url, resume_from = existing_size, "downloading patrol log dump");
-    let mut response = transport.get(url, (existing_size > 0).then_some(existing_size))?;
+    // The size and SHA-1 checks below apply to a mounted file as well.
+    let mounted = transport
+        .mirror_root()
+        .and_then(|root| crate::dumps_mirror::open(root, url, source.expected_size, existing_size));
+    let mut response = match mounted {
+        Some(file) => PatrolTransportResponse {
+            body: Box::new(file),
+            content_length: Some(source.expected_size),
+            etag: None,
+            last_modified: None,
+        },
+        None => transport.get(url, (existing_size > 0).then_some(existing_size))?,
+    };
     let expected_length = response.content_length;
     let etag = response.etag.take();
     let last_modified = response.last_modified.take();

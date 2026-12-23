@@ -14,6 +14,7 @@ mod cpu_qualification;
 mod cross_snapshot;
 mod dashboard;
 mod determinism;
+mod dumps_mirror;
 #[cfg(test)]
 mod end_to_end_tests;
 mod fetch;
