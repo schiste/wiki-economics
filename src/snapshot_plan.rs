@@ -52,11 +52,15 @@ const IDWIKI_EMPTY_YEARS: YearlySourcePolicy = YearlySourcePolicy {
 
 const YEARLY_SOURCE_POLICIES: &[(&str, YearlySourcePolicy)] = &[
     ("arwiki", SKIPS_2002),
+    ("bgwiki", SKIPS_2002),
     ("cebwiki", yearly_from("2005-01")),
     ("cswiki", yearly_from("2002-01")),
+    ("dawiki", yearly_from("2002-01")),
     ("fiwiki", yearly_from("2002-01")),
+    ("hewiki", yearly_from("2003-01")),
     ("huwiki", yearly_from("2003-01")),
     ("rowiki", yearly_from("2003-01")),
+    ("shwiki", yearly_from("2002-01")),
     ("srwiki", yearly_from("2003-01")),
     ("trwiki", yearly_from("2002-01")),
     ("fawiki", yearly_from("2003-01")),
@@ -644,6 +648,10 @@ mod tests {
             ("ukwiki", 2003),
             ("cswiki", 2002),
             ("fiwiki", 2002),
+            ("bgwiki", 2001),
+            ("dawiki", 2002),
+            ("hewiki", 2003),
+            ("shwiki", 2002),
             ("huwiki", 2003),
             ("rowiki", 2003),
             ("srwiki", 2003),
@@ -655,6 +663,7 @@ mod tests {
         ] {
             let expected = (first..=2026)
                 .filter(|&year| !(wiki == "idwiki" && matches!(year, 2001 | 2002)))
+                .filter(|&year| !(wiki == "bgwiki" && year == 2002))
                 .map(|year| format!("2026-11.{wiki}.{year}.tsv.bz2"))
                 .collect::<Vec<_>>();
             let plan = SnapshotPlan::resolve(wiki, "2026-11")?;
