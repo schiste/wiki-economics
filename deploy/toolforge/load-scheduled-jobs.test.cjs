@@ -54,6 +54,15 @@ test("fleet capacity uses a fixed controller and worker pool", () => {
   );
 });
 
+test("schedules avoid the range steps that Toolforge rejects", () => {
+  const manifest = fs.readFileSync(path.join(__dirname, "jobs.yaml"), "utf8");
+  const schedules = [...manifest.matchAll(/^  schedule: "([^"]+)"$/gm)].map((match) => match[1]);
+  assert.ok(schedules.length > 0);
+  for (const schedule of schedules) {
+    assert.doesNotMatch(schedule, /\d-\d+\//, `Toolforge cannot parse "${schedule}"`);
+  }
+});
+
 test("normal job loading allowlists schedules and removes one-off definitions", () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-jobs-load-"));
   try {
