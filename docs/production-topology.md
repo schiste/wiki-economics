@@ -53,7 +53,7 @@ short publisher Job
 ```
 
 Stages share the pinned snapshot and candidate run ID. The isolated monthly
-worker prepares one source at a time under the candidate directory. It must
+worker prepares up to four sources at a time under the candidate directory. It must
 never select a live snapshot or write through a published wiki symlink.
 Recovery preserves newer snapshots and ready candidates. Stage receipts permit unchanged work to be
 reused; explicit algorithm/schema versions force a recompute even when inputs
