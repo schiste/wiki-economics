@@ -671,6 +671,12 @@ mod tests {
     }
 
     #[test]
+    fn checksums_match_the_published_check_value() {
+        assert!(crc_tables() == CRC);
+        assert_eq!(checksum(b"123456789"), 0xfc89_1918);
+    }
+
+    #[test]
     fn unpacks_what_the_reference_library_packs() -> io::Result<()> {
         let source = include_bytes!("bz2_blocks.rs");
         let mut runs = b"a".repeat(1_000_000);
