@@ -24,6 +24,7 @@ scheduled_jobs=(
   wiki-econ-admin-dispatcher
   wiki-econ-artifact-scrub
   wiki-econ-article-themes
+  wiki-econ-log-trim
   wiki-econ-fingerprint-check
 )
 on_demand_jobs=(
@@ -55,6 +56,11 @@ delete_if_loaded() {
 }
 
 for job_name in "${on_demand_jobs[@]}"; do
+  # An operator can put an on-demand job on a schedule. A reload must not end it.
+  if [[ "$(toolforge jobs show "$job_name" 2>/dev/null)" == *"scheduled:"* ]]; then
+    echo "==> Keeping the operator's schedule: $job_name"
+    continue
+  fi
   delete_if_loaded "$job_name"
 done
 

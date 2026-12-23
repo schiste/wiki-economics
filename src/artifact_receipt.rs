@@ -666,9 +666,11 @@ fn warn_metric_outliers(frame: &DataFrame, metric: MetricId, row_offset: u64) ->
     ];
     const RADIUS: usize = 6;
     const MAX_NEIGHBORS: usize = RADIUS * 2;
-    const MAX_WARNINGS: usize = 20;
-    let mut emitted = 0;
-    for column in frame.columns() {
+    // One line per batch: publication reads thousands of batches in each run.
+    const MAX_COUNTED: usize = 20;
+    let mut found = 0;
+    let mut first = None;
+    'columns: for column in frame.columns() {
         let name = column.name().as_str();
         if SKIP_FIELDS.contains(&name) || !is_numeric_dtype(column.dtype()) || frame.height() < 7 {
             continue;
@@ -730,14 +732,17 @@ fn warn_metric_outliers(frame: &DataFrame, metric: MetricId, row_offset: u64) ->
                 }
             };
             if outlier {
-                #[rustfmt::skip]
-                warn!(metric = metric.as_str(), field = name, row = row_offset + row as u64, value, baseline = center, method, score, "robust metric outlier detected; publication continues with a warning");
-                emitted += 1;
-                if emitted >= MAX_WARNINGS {
-                    return Ok(());
+                found += 1;
+                first.get_or_insert((name, row, value, center, method, score));
+                if found == MAX_COUNTED {
+                    break 'columns;
                 }
             }
         }
+    }
+    if let Some((field, row, value, baseline, method, score)) = first {
+        #[rustfmt::skip]
+        warn!(metric = metric.as_str(), found, capped = found == MAX_COUNTED, field, row = row_offset + row as u64, value, baseline, method, score, "robust metric outliers detected; publication continues with a warning");
     }
     Ok(())
 }
