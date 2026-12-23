@@ -1,0 +1,16 @@
+name: Temporary branch binary
+on: {push: {branches: [agent/faster-steps]}}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9  # @stable as of pin
+        with: {toolchain: 1.98.0}
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32  # v2
+        with: {shared-key: toolforge-release, save-if: false}
+      - run: cargo build --release --locked && mkdir out && cp target/release/wiki-econ out/
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with: {name: bench, path: out, retention-days: 1}
