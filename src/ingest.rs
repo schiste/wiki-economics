@@ -241,8 +241,8 @@ pub(crate) fn ingest_source_id(src: &Path) -> Result<String> {
     Ok(source_id)
 }
 
-fn csv_read_options() -> CsvReadOptions {
-    let ingest_cols: Arc<[PlSmallStr]> = schema::INGEST_COLUMNS.iter().map(|&s| s.into()).collect();
+fn csv_read_options(columns: &[&str]) -> CsvReadOptions {
+    let ingest_cols: Arc<[PlSmallStr]> = columns.iter().map(|&s| s.into()).collect();
     CsvReadOptions::default()
         .with_has_header(false)
         .with_schema(Some(Arc::new(schema::dump_schema())))
@@ -256,20 +256,56 @@ fn csv_read_options() -> CsvReadOptions {
         })
 }
 
-fn parse_ingest_chunk(bytes: Vec<u8>) -> Result<DataFrame> {
+fn parse_ingest_chunk(bytes: Vec<u8>, columns: &[&str]) -> Result<DataFrame> {
     CsvReader::new(Cursor::new(bytes))
-        .with_options(csv_read_options())
+        .with_options(csv_read_options(columns))
         .finish()
+        .map_err(Into::into)
+}
+
+fn is_revision_create() -> Expr {
+    col("event_entity")
+        .eq(lit("revision"))
+        .and(col("event_type").eq(lit("create")))
+}
+
+/// Whether a dump line is an edit. The other lines are dropped before parsing.
+fn is_revision_create_line(line: &[u8]) -> bool {
+    let mut fields = line.splitn(5, |byte| *byte == b'\t').skip(2);
+    fields.next() == Some(b"revision") && fields.next() == Some(b"create")
+}
+
+/// The metric input columns, with the year and month that choose a partition.
+fn normalize_metric_input_chunk(df: DataFrame) -> Result<DataFrame> {
+    let flag = |name: &str| col(name).eq(lit("true"));
+    let date = |length: i32| col("event_timestamp").str().slice(lit(0), lit(length));
+    df.lazy()
+        .filter(is_revision_create())
+        .select([
+            col("event_timestamp"),
+            col("event_user_id").cast(DataType::Int64),
+            col("event_user_text_historical"),
+            col("event_user_text"),
+            col("event_user_is_bot_by"),
+            flag("event_user_is_anonymous"),
+            flag("event_user_is_temporary"),
+            col("page_id").cast(DataType::Int64),
+            col("page_title"),
+            col("page_namespace").cast(DataType::Int32),
+            col("revision_id").cast(DataType::Int64),
+            col("revision_text_bytes_diff").cast(DataType::Int64),
+            flag("revision_is_identity_reverted").alias("is_reverted"),
+            flag("revision_minor_edit").alias("is_minor"),
+            date(7).alias("year_month"),
+            date(4).cast(DataType::Int32).alias("year"),
+        ])
+        .collect()
         .map_err(Into::into)
 }
 
 fn normalize_revision_chunk(df: DataFrame) -> Result<DataFrame> {
     df.lazy()
-        .filter(
-            col("event_entity")
-                .eq(lit("revision"))
-                .and(col("event_type").eq(lit("create"))),
-        )
+        .filter(is_revision_create())
         .with_columns([
             col("event_user_id").cast(DataType::Int64),
             col("page_id").cast(DataType::Int64),
@@ -331,11 +367,11 @@ fn normalize_revision_chunk(df: DataFrame) -> Result<DataFrame> {
         .map_err(Into::into)
 }
 
-fn build_partition_index(df: &DataFrame) -> Result<BTreeMap<(i32, String), Vec<u32>>> {
+fn build_partition_index(df: &DataFrame) -> Result<BTreeMap<(i32, &str), Vec<u32>>> {
     let years = df.column("year")?.i32()?;
     let year_months = df.column("year_month")?.str()?;
 
-    let mut index: BTreeMap<(i32, String), Vec<u32>> = BTreeMap::new();
+    let mut index: BTreeMap<(i32, &str), Vec<u32>> = BTreeMap::new();
     for row_idx in 0..df.height() {
         let year = years
             .get(row_idx)
@@ -344,7 +380,7 @@ fn build_partition_index(df: &DataFrame) -> Result<BTreeMap<(i32, String), Vec<u
             .get(row_idx)
             .context("normalized chunk is missing year_month")?;
         index
-            .entry((year, year_month.to_string()))
+            .entry((year, year_month))
             .or_default()
             .push(row_idx as u32);
     }
@@ -400,7 +436,7 @@ fn write_partitioned_frames(
         let partition_df = normalized.take(&take_idx)?;
 
         if let Some(metric_input_root) = roots.metric_input.as_ref() {
-            let partition_dir = storage::month_partition_dir(metric_input_root, year, &year_month);
+            let partition_dir = storage::month_partition_dir(metric_input_root, year, year_month);
             let metric_input_path =
                 partition_dir.join(format!("{source_id}.part-{chunk_idx:05}.parquet"));
             let mut metric_input_df =
@@ -408,14 +444,14 @@ fn write_partitioned_frames(
             write_parquet(&mut metric_input_df, &metric_input_path, transaction_id)?;
             outputs.metric_input.push(metric_input_path);
         } else {
-            let partition_dir = storage::month_partition_dir(&roots.warehouse, year, &year_month);
+            let partition_dir = storage::month_partition_dir(&roots.warehouse, year, year_month);
             let warehouse_path =
                 partition_dir.join(format!("{source_id}.part-{chunk_idx:05}.parquet"));
             let mut warehouse_df = partition_df.clone();
             write_parquet(&mut warehouse_df, &warehouse_path, transaction_id)?;
             outputs.warehouse.push(warehouse_path);
 
-            let partition_dir = storage::month_partition_dir(&roots.analytical, year, &year_month);
+            let partition_dir = storage::month_partition_dir(&roots.analytical, year, year_month);
             let analytical_path =
                 partition_dir.join(format!("{source_id}.part-{chunk_idx:05}.parquet"));
             let mut analytical_df =
@@ -440,8 +476,11 @@ fn flush_chunk(
     }
 
     let bytes = std::mem::take(chunk_bytes);
-    let parsed = parse_ingest_chunk(bytes)?;
-    let normalized = normalize_revision_chunk(parsed)?;
+    let normalized = if roots.metric_input.is_some() {
+        normalize_metric_input_chunk(parse_ingest_chunk(bytes, schema::METRIC_SOURCE_COLUMNS)?)?
+    } else {
+        normalize_revision_chunk(parse_ingest_chunk(bytes, schema::INGEST_COLUMNS)?)?
+    };
     let rows = normalized.height();
     if rows == 0 {
         return Ok((0, LayerOutputs::default()));
@@ -493,8 +532,9 @@ fn convert_file_with_chunk_limit(
         SourceIdentityReader::open(src).context(format!("Cannot open {}", src.display()))?;
     let mut reader = Bz2Reader::new(source_reader);
 
-    let mut line = Vec::new();
     let mut chunk_bytes = Vec::with_capacity(INGEST_CHUNK_BYTES);
+    // Dropped lines still count, so that parts hold the same rows as before.
+    let mut chunk_source_bytes = 0usize;
     let mut chunk_idx = 0usize;
     let mut total_rows = 0usize;
     let mut analytical_paths = Vec::new();
@@ -503,14 +543,18 @@ fn convert_file_with_chunk_limit(
 
     let conversion = (|| -> Result<()> {
         loop {
-            line.clear();
-            let bytes_read = reader.read_until(b'\n', &mut line)?;
+            let line_start = chunk_bytes.len();
+            let bytes_read = reader.read_until(b'\n', &mut chunk_bytes)?;
             if bytes_read == 0 {
                 break;
             }
+            if !is_revision_create_line(&chunk_bytes[line_start..]) {
+                chunk_bytes.truncate(line_start);
+            }
 
-            chunk_bytes.extend_from_slice(&line);
-            if chunk_bytes.len() >= chunk_limit {
+            chunk_source_bytes += bytes_read;
+            if chunk_source_bytes >= chunk_limit {
+                chunk_source_bytes = 0;
                 let (rows, outputs) = flush_chunk(
                     &mut chunk_bytes,
                     roots,
@@ -1771,6 +1815,32 @@ mod tests {
 
         assert!(write_parquet(&mut frame, &dest, Some("test-run")).is_err());
         assert!(!temporary.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn metric_input_matches_the_same_columns_of_the_full_layout() -> Result<()> {
+        let mut minor = sample_row("2023-12-31 23:59:59.0", "", "101", "revision", "create");
+        minor = minor.replace("\tfalse\t", "\ttrue\t");
+        let rows = [
+            sample_row("2024-01-01 00:00:00.0", "42", "100", "revision", "create"),
+            sample_row("2024-01-01 00:00:00.0", "42", "", "page", "create"),
+            sample_row("2024-01-01 00:00:00.0", "42", "", "user", "rename"),
+            minor,
+        ];
+        let kept: Vec<bool> = rows
+            .iter()
+            .map(|row| is_revision_create_line(row.as_bytes()))
+            .collect();
+        assert_eq!(kept, [true, false, false, true]);
+        assert!(!is_revision_create_line(b"testwiki\t\trevision"));
+
+        let parse = |columns| parse_ingest_chunk(rows.join("\n").into_bytes(), columns);
+        let slim = normalize_metric_input_chunk(parse(schema::METRIC_SOURCE_COLUMNS)?)?;
+        let full = normalize_revision_chunk(parse(schema::INGEST_COLUMNS)?)?;
+        let columns = [schema::METRIC_INPUT_COLUMNS, &["year_month", "year"]].concat();
+        assert_eq!(slim.height(), 2);
+        assert!(slim.equals_missing(&full.select(columns)?));
         Ok(())
     }
 
