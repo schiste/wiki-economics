@@ -137,7 +137,7 @@ failed or invalid qualification stops the sequence at that edition. Cancelling
 its active request also stops automatic advance.
 
 Each qualification uses the latest completed dump available for that wiki and
-a source window of one. Work goes through the existing 6 GiB, one-CPU
+a source window of two. Work goes through the existing 6 GiB, two-CPU
 medium-worker pool. The resulting artifacts remain publication-ineligible and
 hidden. Each registered edition then appears in the admin language table with its
 current state, published month, and next step.

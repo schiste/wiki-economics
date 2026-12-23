@@ -28,11 +28,8 @@ export WIKI_ECON_SOURCE_WORKERS="${WIKI_ECON_SOURCE_WORKERS:-1}"
 export WIKI_ECON_MAX_ACTIVE_PARQUET_WRITERS="${WIKI_ECON_MAX_ACTIVE_PARQUET_WRITERS:-16}"
 export WIKI_ECON_REQUIRE_QUALIFIED_PROFILE=1
 if [ "$wiki" = "enwiki" ]; then
-  # Enwiki qualification is deliberately frozen to the smallest source
-  # window.  A wider window would increase transient NFS pressure before the
-  # qualification receipt has proved that it is safe under the fixed
-  # Toolforge envelope.
-  export WIKI_ECON_SOURCE_WINDOW_SIZE=1
+  # Matches the qualified window in config/capacity-qualification.json.
+  export WIKI_ECON_SOURCE_WINDOW_SIZE="${WIKI_ECON_SOURCE_WINDOW_SIZE:-4}"
 else
   export WIKI_ECON_SOURCE_WINDOW_SIZE="${WIKI_ECON_SOURCE_WINDOW_SIZE:-2}"
 fi

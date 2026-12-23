@@ -1362,6 +1362,30 @@ test("production execution mode queues heavy work and supports cancellation", as
   assert.equal(fs.existsSync(queuedPath), false);
 });
 
+test("an old failed publication does not block publishing for good", async (t) => {
+  const {module, host} = await startServer(t, {
+    ...LOCAL_ENV,
+    WIKI_ECON_ADMIN_EXECUTION_MODE: "queue",
+  }, undefined, ({outputDir}) => {
+    const history = path.join(outputDir, "_admin", "operations", "history");
+    const logPath = path.join(outputDir, "_admin", "operations", "logs", "admin-old-publish.log");
+    fs.mkdirSync(history, {recursive: true});
+    fs.mkdirSync(path.dirname(logPath), {recursive: true});
+    fs.writeFileSync(logPath, "Error: publication preflight is blocked");
+    fs.writeFileSync(path.join(history, "1-admin-old-publish.json"), JSON.stringify({
+      schemaVersion: 1, requestId: "admin-old-publish", runId: "admin-old-publish", action: "publish",
+      wiki: null, version: null, state: "failed", exitCode: 1, requestedAt: "2026-09-07T08:33:06Z",
+      updatedAt: "2026-09-07T08:34:06Z", finishedAt: "2026-09-07T08:34:06Z", logPath,
+    }));
+  });
+  const accepted = await invoke(module, {
+    method: "POST", url: "/api/publish",
+    headers: {host, "content-type": "application/json"}, body: "{}",
+  });
+  assert.equal(accepted.statusCode, 202, accepted.text());
+  assert.equal(JSON.parse(accepted.text()).operation.supersedesFailedRequestId, null);
+});
+
 test("non-retryable failures require explicit remediation acknowledgement", async (t) => {
   const lifecycle = {
     schema_version: 1,

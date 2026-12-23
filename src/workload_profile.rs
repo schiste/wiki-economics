@@ -959,8 +959,8 @@ mod tests {
         );
         selected.ensure_compute_qualified_with(false)?;
         selected.ensure_compute_qualified_with(true)?;
-        selected.ensure_source_qualified_with(1, true)?;
-        assert!(selected.ensure_source_qualified_with(2, true).is_err());
+        selected.ensure_source_qualified_with(2, true)?;
+        assert!(selected.ensure_source_qualified_with(3, true).is_err());
         selected.ensure_source_fetches_qualified(1)?;
         assert!(selected.ensure_source_fetches_qualified(2).is_err());
 
@@ -982,8 +982,8 @@ mod tests {
             WorkloadProfileName::Small,
             ProfileSelectionMode::Automatic,
         );
-        german.ensure_source_qualified_with(1, true)?;
-        assert!(german.ensure_source_qualified_with(2, true).is_err());
+        german.ensure_source_qualified_with(2, true)?;
+        assert!(german.ensure_source_qualified_with(3, true).is_err());
         assert!(
             profile(
                 "dewiki",

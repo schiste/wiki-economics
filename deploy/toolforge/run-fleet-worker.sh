@@ -38,6 +38,13 @@ else
   export WIKI_ECON_MEMORY_CEILING_BYTES="${WIKI_ECON_MEMORY_CEILING_BYTES:-6442450944}"
   export WIKI_ECON_MEMORY_RESERVE_BYTES="${WIKI_ECON_MEMORY_RESERVE_BYTES:-1610612736}"
 fi
+if [ "$resource_class" = medium_large ]; then
+  # jobs.yaml gives this class two processors: convert two source files at once.
+  export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-2}"
+  export POLARS_MAX_THREADS="${POLARS_MAX_THREADS:-2}"
+  export WIKI_ECON_THREAD_LIMIT="${WIKI_ECON_THREAD_LIMIT:-2}"
+  export WIKI_ECON_SOURCE_WORKERS="${WIKI_ECON_SOURCE_WORKERS:-2}"
+fi
 
 queue_dir="${WIKI_ECON_FLEET_QUEUE_DIR:-$WIKI_ECON_OUTPUT_DIR/_fleet}"
 worker_root="$queue_dir/workers/$worker_id"
