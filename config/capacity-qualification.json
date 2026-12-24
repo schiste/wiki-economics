@@ -281,6 +281,76 @@
       "required_bucket_counts": [256],
       "publication_eligible": true
     },
+    "bgwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "dawiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "etwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "euwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "hewiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "hywiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "kkwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "mswiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "skwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "uzwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
     "rowiki": {
       "qualified_workload_profiles": ["small"],
       "qualified_workload_bucket_counts": [256],
