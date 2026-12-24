@@ -1,0 +1,43 @@
+"""Read results and compare them with their records."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text())
+
+
+def file_problem(path: Path, record: dict) -> str | None:
+    """Compare a file with the size and SHA-256 in its record."""
+    if not path.is_file():
+        return f"{path.name} is missing"
+    if path.stat().st_size != record["bytes"]:
+        return f"{path.name} has the wrong size"
+    with path.open("rb") as handle:
+        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    return None if digest == record["sha256"] else f"{path.name} has changed"
+
+
+def themes_problem(path: Path, wiki: str, snapshot: str) -> str | None:
+    if not path.is_file():
+        return "article themes are missing"
+    themes = read_json(path)
+    if (themes["wiki"], themes["snapshot"]) != (wiki, snapshot):
+        return f"article themes are for {themes['wiki']} {themes['snapshot']}"
+    (year, month), (last_year, last_month) = (map(int, m.split("-")) for m in (themes["start"], snapshot))
+    if len(themes["people"]) != (last_year - year) * 12 + last_month - month + 1:
+        return "article themes do not cover every month"
+    if not sum(themes["people"][-1]):
+        return "article themes have no edits in the last month"
+    return None
+
+
+def row_limits(lifecycle: dict, wiki: str) -> dict[str, int]:
+    return {
+        metric: rule.get("minimum_rows_by_wiki", {}).get(wiki, rule["minimum_rows_per_wiki"])
+        for metric, rule in lifecycle["publication_contract"]["datasets"].items()
+    }

@@ -2109,7 +2109,7 @@ async function handleRequest(req, res) {
         writeJson(res, 400, { error: "Invalid version. Use YYYY-MM." });
         return;
       }
-      const operator = session?.username || "local-operator";
+      const operator = session?.username || process.env.WIKI_ECON_ADMIN_LOCAL_OPERATOR || "local-operator";
 
       if (action === "onboard-top50") {
         if (ADMIN_EXECUTION_MODE !== "queue") {

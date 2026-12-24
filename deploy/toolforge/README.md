@@ -472,6 +472,14 @@ that registry are used. The legacy `WIKI_ECON_ENABLED_WIKIS` name remains a
 backward-compatible alias. Paused imported wikis remain published and are not
 cleanup candidates; see [wiki lifecycle management](../../docs/wiki-lifecycle.md).
 
+### Submit admin requests over SSH
+
+`scripts/admin-request.sh` sends a request to the admin queue without a browser.
+It runs `admin-request.cjs` in the webservice container, which calls the admin
+page's own handler in its own process: the checks, queue and audit record are
+the same, no port is opened, and the web login is unchanged. The audit names the
+operator as `ssh-<user>`. Run it without arguments for the list of commands.
+
 ### Monitor admin operations
 
 Admin operation records are nested under `output/_admin/operations/queued`,

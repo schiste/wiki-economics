@@ -1,0 +1,122 @@
+---
+name: onboard-language
+description: Add new Wikipedia language editions ("projects" or "wikis") to wiki-economics on Toolforge, from choosing them to checking that they are live and scheduled for monthly updates. Use when the user asks to onboard, add, process or publish a language or project that is not on the site yet. For languages already on the site, use update-language.
+---
+
+# Onboard a language
+
+A language is onboarded when its figures are on the live site **and** the
+monthly schedule will refresh it. A job that ended without an error proves
+neither. `scripts/check-toolforge-wikis.sh` does; report its result.
+
+## Rules
+
+- All fetching, processing and comparing of data happens on Toolforge, small
+  one-off lookups and waiting loops included. Tests run in GitHub CI. The Mac
+  is only for editing code, Git and starting remote work.
+- Merging, deploying and promoting each need the user's yes in the chat.
+- Never edit `config/wiki-lifecycle.json` or the queues on Toolforge by hand,
+  and never lower an integrity check to get a language through.
+- Do not deploy while test runs are going: a run whose program changes stops.
+
+Run remote commands as:
+
+```sh
+ssh -o BatchMode=yes login.toolforge.org 'become wiki-economics bash -s' < script.sh
+```
+
+## 1. Choose and register
+
+1. Read the live registry, `/data/project/wiki-economics/config/wiki-lifecycle.json`.
+   The copy in Git is only the starting version. Languages waiting for a test
+   have `publication=hidden` and `refresh=qualification`.
+2. Missing ones are registered by `onboard` in step 2.
+3. Compare the history files in
+   `/public/dumps/public/other/mediawiki_history/<month>/<wiki>/` with
+   `YEARLY_SOURCE_POLICIES` in `src/snapshot_plan.rs`. An edition with yearly
+   files that starts after 2001, or skips a year, needs an entry there first
+   and that change must be deployed. Check two months; they should agree.
+
+## 2. Test privately
+
+Requests go to the project's own queue over SSH. No browser is needed; it is
+the same as using the admin page.
+
+```sh
+scripts/admin-request.sh onboard etwiki   # not registered yet
+scripts/admin-request.sh test etwiki      # registered and hidden
+scripts/admin-request.sh status
+```
+
+Send them all at once if you like: workers take them one at a time, each in a
+fresh container, and leave room for the hourly jobs. Do not run several
+languages in one container of your own: the disk cache of the first ones counts
+as used memory and the memory guard then refuses the next.
+
+If one fails, read its log in
+`/data/project/wiki-economics/output/_admin/operations/logs/<request>.log`, fix
+the cause and send `test` again.
+
+## 3. Check the test on Toolforge
+
+```sh
+scripts/check-toolforge-wikis.sh tested etwiki kkwiki
+```
+
+Every language must say `OK`. The check compares each result file with its
+receipt, and looks for all statistics, the newest month and the article themes.
+Then judge what it cannot:
+
+- Row counts that make sense next to a live language of similar size.
+- `minimums_to_set`: the row minimums needed at promotion, about 90% of what
+  was measured. A small language legitimately has fewer rows. A large one with
+  few rows has a data problem, so do not hide it with a lower minimum.
+
+## 4. Allow it to update by itself
+
+Add each language that passed to `wikis` in
+`config/capacity-qualification.json`, using the `size` that the check printed
+as its workload profile (copy the `rowiki` entry for `small`). This file is
+compiled into the program, so it must be merged **and** deployed: without it
+the monthly update refuses the language.
+
+Open a pull request, let CI pass, ask the user, then follow
+`toolforge-deploy`. The image and the program both carry this file, so update
+both. A deploy after the test does not require testing again.
+
+## 5. Promote
+
+Ask the user, naming the languages. Then promote the exact run that was
+checked, with the row minimums from step 3, one language after another:
+
+```sh
+scripts/admin-request.sh promote etwiki run=<run> page_weekly_edits=4000000 wait
+```
+
+This publishes the language and schedules its monthly updates. Wait for each
+one to succeed: a promotion changes the registry, so one that was queued at the
+same time is refused. The publisher then runs by itself; registrations follow
+at 48 minutes past the hour.
+
+## 6. Prove it is live
+
+```sh
+scripts/check-toolforge-wikis.sh live etwiki kkwiki
+```
+
+Run it once more without names: every other language must still say `OK`. The
+scheduler counts new languages only after its next run (midnight UTC, daily
+from the 1st to the 15th, then every third day), so say so if that line is
+still open. Finally open a new language on the public site and look at a chart.
+
+## 7. Clean up
+
+Delete scratch files that you created, on Toolforge and on the Mac. Once a language is live, its test run under
+`~/capacity/qualifications/<wiki>/<run>` can lose its bulky files (`.parquet`,
+`.tmp`, `.download`), but keep `qualification.json` and the logs: the project's
+records refer to them. Look before deleting anything you did not create.
+
+## Report
+
+Say which languages are live, which are not and why, what the check printed,
+and what was not checked. Never report "done" from a job's exit code.
