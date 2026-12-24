@@ -859,8 +859,8 @@ fn site_source_inputs(site_dir: &Path) -> Result<Vec<TrackedPath>> {
     Ok(inputs)
 }
 
-// A registration refresh can arrive without a new Parquet publication. Both
-// cache levels must see it before the site builder decides to skip defaults.
+// Both cache levels must see a changed registration report before the site
+// builder decides to skip defaults.
 fn registration_inputs(
     output_dir: &Path,
     dashboard_wikis: &std::collections::BTreeSet<String>,
@@ -871,10 +871,9 @@ fn registration_inputs(
         .map(String::as_str)
         .chain(std::iter::once("svwiki").filter(|wiki| !dashboard_wikis.contains(*wiki)))
     {
-        let relative = format!("_staging/account-creations/{wiki}.json");
-        let account_report = output_dir.join(&relative);
-        if account_report.try_exists()? {
-            inputs.push(TrackedPath::new(format!("data/{relative}"), account_report));
+        if let Some(report) = crate::registrations::report_path(output_dir, wiki)? {
+            let identity = format!("data/{}", report.display());
+            inputs.push(TrackedPath::new(identity, output_dir.join(report)));
         }
     }
     Ok(inputs)
@@ -2001,10 +2000,12 @@ mod tests {
         record_site(&output, &site, &dist)?;
 
         fs::create_dir_all(output.join("nlwiki"))?;
-        fs::write(output.join("nlwiki/article_themes.json"), "{}")?;
-        assert!(!site_is_reusable(&output, &site, &dist)?);
-        record_site(&output, &site, &dist)?;
-        assert!(site_is_reusable(&output, &site, &dist)?);
+        for report in ["article_themes.json", "account_creations.json"] {
+            fs::write(output.join("nlwiki").join(report), "{}")?;
+            assert!(!site_is_reusable(&output, &site, &dist)?);
+            record_site(&output, &site, &dist)?;
+            assert!(site_is_reusable(&output, &site, &dist)?);
+        }
 
         let defaults_receipt = output.join("_stages/dashboard-defaults.json");
         let original_defaults_receipt = fs::read(&defaults_receipt)?;

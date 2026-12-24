@@ -34,6 +34,7 @@ mod parity_tests;
 mod patrol;
 mod publication;
 mod read_ahead;
+mod registrations;
 mod resource_governor;
 mod retained_activity_migration;
 mod retained_monthly_migration;
@@ -1085,6 +1086,10 @@ impl MetricComputeOps for RealOps {
 
     fn compute_candidate_themes(&self, request: article_themes::ThemeRequest<'_>) {
         article_themes::prepare(request);
+    }
+
+    fn count_candidate_registrations(&self, request: article_themes::ThemeRequest<'_>) {
+        registrations::prepare(request);
     }
 }
 

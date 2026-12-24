@@ -396,6 +396,10 @@ function wikiOperationalTruth({wiki, definitions, lifecycle, dataDir, outputDir,
     },
     // The month of the theme rings, which can fall behind the other results.
     themes: readJson(path.join(outputDir, wiki, "article_themes.json"))?.snapshot ?? null,
+    // The month of the new accounts, for the same reason. Before a language's
+    // first update with this count, its report is still in the staging folder.
+    registrations: (readJson(path.join(outputDir, wiki, "account_creations.json"))
+      ?? readJson(path.join(outputDir, "_staging", "account-creations", `${wiki}.json`)))?.snapshot ?? null,
     candidate,
     qualification,
     workloadProfile,
