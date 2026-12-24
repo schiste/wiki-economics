@@ -18,11 +18,11 @@ data=$base/data
 for argument in "$@"; do
   wiki=${argument%%=*}
   tested=$base/capacity/qualifications/$wiki/${argument#*=}
-  [ -d "$tested/data/patrol/$wiki" ] || { echo "No tested sources: $wiki" >&2; exit 1; }
   if [ -e "$data/patrol/$wiki" ]; then
     echo "kept $wiki (already there)"
     continue
   fi
+  [ -d "$tested/data/patrol/$wiki" ] || { echo "No tested sources: $wiki" >&2; exit 1; }
   copy=$(mktemp -d "$data/patrol/.$wiki.XXXXXX")
   cp -R "$tested/data/patrol/$wiki/." "$copy/"
   diff -qr "$tested/data/patrol/$wiki" "$copy"
