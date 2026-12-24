@@ -516,6 +516,12 @@
       "paths": ["src/compute/mod.rs"],
       "reason": "Add current-year editor cohort output to lifecycle orchestration; page-week metric semantics, schemas, and output bytes remain unchanged.",
       "base_commit": "3cc99000241340176cc3131d22b211c919383413"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/weekly/mod.rs"],
+      "reason": "Join small row groups in memory before secondary routing; every row keeps its bucket and order, and reconciled page-week output is unchanged.",
+      "base_commit": "6864aa7d092807b8bdacce97f3ab4d5550bb8198"
     }
   ]
 }

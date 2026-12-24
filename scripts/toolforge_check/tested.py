@@ -10,9 +10,12 @@ from toolforge_check.records import file_problem, read_json, row_limits, themes_
 
 
 def newest_receipt(root: Path, wiki: str) -> Path | None:
-    found = (root / "capacity/qualifications" / wiki).glob(
-        f"*/output/_qualifications/{wiki}/*/*/qualification.json"
-    )
+    """Workers test in the shared output folder, or for English in a folder per run."""
+    runs = f"_qualifications/{wiki}/*/*/qualification.json"
+    found = [
+        *(root / "output").glob(runs),
+        *(root / "capacity/qualifications" / wiki).glob(f"*/output/{runs}"),
+    ]
     return max(found, key=lambda path: path.stat().st_mtime, default=None)
 
 

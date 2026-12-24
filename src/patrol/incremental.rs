@@ -246,18 +246,12 @@ pub(super) fn compute(
         )
         .cloned()
         .collect::<BTreeSet<_>>();
-    let all_revision_files = all_revision_partitions
-        .values()
-        .flatten()
-        .cloned()
-        .collect::<Vec<_>>();
     let source_indexes = patrol_try!(ensure_source_indexes(
         wiki,
         &generation_root,
         &patrol_artifacts,
         &revision_digests,
         &all_revision_partitions,
-        &all_revision_files,
         &cache,
     ));
     let groups_digest =
@@ -469,12 +463,12 @@ fn ensure_source_indexes(
     patrol_artifacts: &BTreeMap<String, &generation::MonthArtifact>,
     revision_digests: &BTreeMap<String, String>,
     all_revision_partitions: &BTreeMap<i32, Vec<PathBuf>>,
-    all_revision_files: &[PathBuf],
     cache: &crate::cross_snapshot::CrossSnapshotCache,
 ) -> Result<BTreeMap<String, SourceMonthIndex>> {
     let mut indexes = BTreeMap::new();
     let mut rebuild = Vec::new();
-    let mut shared_fallback_ids = HashSet::new();
+    let mut action_months = Vec::new();
+    let mut revision_ids = HashSet::new();
 
     for (month, artifact) in patrol_artifacts {
         if let Some(index) = patrol_try!(load_reusable_source_index(
@@ -488,34 +482,46 @@ fn ensure_source_indexes(
             continue;
         }
 
-        let (_, revision_ids, revision_lookup) = patrol_try!(load_source_month_context(
-            month,
-            artifact,
-            generation_root,
-            all_revision_partitions,
-        ));
-        shared_fallback_ids.extend(
-            revision_ids
-                .into_iter()
-                .filter(|revision_id| !revision_lookup.contains_key(revision_id)),
-        );
+        let (_, month_revision_ids) =
+            patrol_try!(load_source_month_events(month, artifact, generation_root));
+        revision_ids.extend(month_revision_ids);
+        action_months
+            .push(parse_year_month_key(month).context("invalid patrol source action month")?);
         rebuild.push((month, *artifact));
     }
 
-    let shared_fallback = patrol_try!(load_shared_revision_fallback(
+    // Look every reference up in one pass. The history months near the actions
+    // hold almost all of them; only what is still missing needs the others.
+    // Each history file is read at most once, however many months are rebuilt.
+    let mut revision_lookup = patrol_try!(load_revision_subset_by_ids_near_pending_months(
+        all_revision_partitions,
+        &action_months,
+        &revision_ids,
+    ));
+    revision_ids.retain(|revision_id| !revision_lookup.contains_key(revision_id));
+    let searched = collect_nearby_lookup_months(all_revision_partitions, &action_months)
+        .into_iter()
+        .collect::<HashSet<_>>();
+    let remaining_files = all_revision_partitions
+        .iter()
+        .filter(|(month, _)| !searched.contains(month))
+        .flat_map(|(_, files)| files.iter().cloned())
+        .collect::<Vec<_>>();
+    let fallback = patrol_try!(load_shared_revision_fallback(
         wiki,
-        all_revision_files,
-        &shared_fallback_ids,
+        &remaining_files,
+        &revision_ids,
         load_revision_subset_by_ids_once,
     ));
     info!(
         wiki,
         reusable_source_months = indexes.len(),
         rebuilt_source_months = rebuild.len(),
-        shared_fallback_revision_ids = shared_fallback_ids.len(),
-        shared_fallback_matches = shared_fallback.len(),
+        shared_fallback_revision_ids = revision_ids.len(),
+        shared_fallback_matches = fallback.len(),
         "prepared bounded patrol source-index rebuild"
     );
+    revision_lookup.extend(fallback);
 
     for (month, artifact) in rebuild {
         let index = patrol_try!(build_source_index(
@@ -524,8 +530,7 @@ fn ensure_source_indexes(
             artifact,
             generation_root,
             revision_digests,
-            all_revision_partitions,
-            &shared_fallback,
+            &revision_lookup,
             cache,
         ));
         indexes.insert(month.clone(), index);
@@ -561,24 +566,18 @@ fn load_reusable_source_index(
     Ok(None)
 }
 
-fn load_source_month_context(
+fn load_source_month_events(
     action_month: &str,
     artifact: &generation::MonthArtifact,
     generation_root: &Path,
-    all_revision_partitions: &BTreeMap<i32, Vec<PathBuf>>,
-) -> Result<(DataFrame, HashSet<i64>, HashMap<i64, RevisionMeta>)> {
+) -> Result<(DataFrame, HashSet<i64>)> {
     let path = generation::artifact_path(generation_root, artifact)?;
     let patrol_df = read_parquet_df(&path, Some(patrol_projection()))?;
     let action_month_key =
         parse_year_month_key(action_month).context("invalid patrol source action month")?;
-    let pending = HashSet::from([action_month_key]);
-    let revision_ids = collect_patrolled_revision_ids(&patrol_df, &pending)?;
-    let revision_lookup = patrol_try!(load_revision_subset_by_ids_near_pending_months(
-        all_revision_partitions,
-        &[action_month_key],
-        &revision_ids,
-    ));
-    Ok((patrol_df, revision_ids, revision_lookup))
+    let revision_ids =
+        collect_patrolled_revision_ids(&patrol_df, &HashSet::from([action_month_key]))?;
+    Ok((patrol_df, revision_ids))
 }
 
 fn load_shared_revision_fallback<F>(
@@ -608,18 +607,16 @@ fn build_source_index(
     artifact: &generation::MonthArtifact,
     generation_root: &Path,
     revision_digests: &BTreeMap<String, String>,
-    all_revision_partitions: &BTreeMap<i32, Vec<PathBuf>>,
-    shared_fallback: &HashMap<i64, RevisionMeta>,
+    shared_lookup: &HashMap<i64, RevisionMeta>,
     cache: &crate::cross_snapshot::CrossSnapshotCache,
 ) -> Result<SourceMonthIndex> {
-    let (patrol_df, revision_ids, mut revision_lookup) = patrol_try!(load_source_month_context(
+    let (patrol_df, revision_ids) = patrol_try!(load_source_month_events(
         action_month,
         artifact,
         generation_root,
-        all_revision_partitions,
     ));
-
-    extend_lookup_from_shared(&revision_ids, shared_fallback, &mut revision_lookup);
+    let mut revision_lookup = HashMap::with_capacity(revision_ids.len());
+    extend_lookup_from_shared(&revision_ids, shared_lookup, &mut revision_lookup);
     let unresolved_revision_ids = patrol_try!(u64::try_from(
         revision_ids
             .iter()

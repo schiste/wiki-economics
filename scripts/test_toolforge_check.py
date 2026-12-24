@@ -50,8 +50,8 @@ class CheckToolforgeWikisTests(unittest.TestCase):
     def themes(self, wiki: str) -> dict:
         return {"wiki": wiki, "snapshot": NEWEST, "start": "2001-01", "people": [[0, 0], [0, 0], [1, 0]]}
 
-    def add_tested(self) -> Path:
-        folder = self.root / f"capacity/qualifications/newwiki/run/output/_qualifications/newwiki/{NEWEST}/run"
+    def add_tested(self, output: str = "capacity/qualifications/newwiki/run/output") -> Path:
+        folder = self.root / output / f"_qualifications/newwiki/{NEWEST}/run"
         write(folder / "newwiki/article_themes.json", self.themes("newwiki"))
         write(folder / "qualification.json", {
             "wiki": "newwiki", "snapshot": NEWEST, "run_id": "run", "workload_profile": {"profile": "small"},
@@ -90,6 +90,11 @@ class CheckToolforgeWikisTests(unittest.TestCase):
         code, text = self.run_check("tested", "newwiki")
         self.assertEqual(code, 0, text)
         self.assertIn('minimums_to_set={"patrol": 51}', text)
+
+    def test_finds_a_test_that_ran_in_the_shared_output_folder(self) -> None:
+        self.add_tested("output")
+        code, text = self.run_check("tested", "newwiki")
+        self.assertEqual(code, 0, text)
 
     def test_tested_language_fails_on_a_changed_file(self) -> None:
         folder = self.add_tested()

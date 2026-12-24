@@ -1577,6 +1577,35 @@ pub(super) fn parquet_paths_row_count(paths: &[PathBuf]) -> Result<u64> {
     })
 }
 
+/// Read the next rows of a primary bucket, joining its small row groups.
+///
+/// Compaction writes one row group per source partition, so an English primary
+/// bucket holds hundreds of them. Routing each on its own wrote as many tiny
+/// row groups into every secondary file and measured resources each time.
+/// Joined rows never exceed the batch size that routing memory is reserved for.
+fn next_joined_batch(
+    reader: &mut storage::SequentialParquetReader,
+    carried: &mut Option<DataFrame>,
+) -> Result<Option<DataFrame>> {
+    let mut joined = carried.take();
+    while let Some(batch) = reader.next_batch()? {
+        match joined.as_mut() {
+            Some(frame) if frame.height() + batch.height() <= WEEKLY_ROUTING_BATCH_ROWS => {
+                frame.vstack_mut(&batch)?;
+            }
+            Some(_) => {
+                *carried = Some(batch);
+                break;
+            }
+            None => joined = Some(batch),
+        }
+    }
+    if let Some(frame) = joined.as_mut() {
+        frame.rechunk_mut();
+    }
+    Ok(joined)
+}
+
 pub(super) fn route_primary_to_secondary_buckets(
     runs: &WeeklyRunDir,
     primary_path: &Path,
@@ -1623,7 +1652,8 @@ pub(super) fn route_primary_to_secondary_buckets(
             "primary bucket {primary_bucket} footer row count changed before secondary routing"
         );
 
-        while let Some(batch) = reader.next_batch()? {
+        let mut carried = None;
+        while let Some(batch) = next_joined_batch(&mut reader, &mut carried)? {
             let page_ids = batch.column("page_id")?.i64()?;
             let mut row_indices: Vec<Vec<IdxSize>> = (secondary_start..secondary_end)
                 .map(|_| Vec::new())
@@ -2689,6 +2719,94 @@ mod governed_routing_tests {
                 .to_string()
                 .contains("could not admit one weekly route worker")
         );
+    }
+
+    #[test]
+    fn joined_batches_keep_every_row_in_order_within_the_batch_limit() -> Result<()> {
+        let root = TestDir::new()?;
+        let path = root.path().join("primary.parquet");
+        let sizes = [
+            1,
+            2,
+            WEEKLY_ROUTING_BATCH_ROWS - 3,
+            1,
+            WEEKLY_ROUTING_BATCH_ROWS,
+            5,
+        ];
+        let mut next_id = 0_i64;
+        let mut frames = Vec::new();
+        for size in sizes {
+            let end = next_id + i64::try_from(size)?;
+            frames.push(df!("page_id" => (next_id..end).collect::<Vec<_>>())?);
+            next_id = end;
+        }
+        let mut writer = ParquetWriter::new(File::create(&path)?).batched(frames[0].schema())?;
+        for frame in &frames {
+            writer.write_batch(frame)?;
+        }
+        writer.finish()?;
+
+        let mut reader =
+            storage::SequentialParquetReader::new(&path, None, WEEKLY_ROUTING_BATCH_ROWS)?;
+        let mut carried = None;
+        let mut heights = Vec::new();
+        let mut ids = Vec::new();
+        while let Some(batch) = next_joined_batch(&mut reader, &mut carried)? {
+            heights.push(batch.height());
+            ids.extend(batch.column("page_id")?.i64()?.into_no_null_iter());
+        }
+        assert_eq!(
+            heights,
+            [WEEKLY_ROUTING_BATCH_ROWS, 1, WEEKLY_ROUTING_BATCH_ROWS, 5]
+        );
+        assert!(ids.into_iter().eq(0..next_id));
+        Ok(())
+    }
+
+    #[test]
+    fn routing_more_rows_than_one_batch_appends_to_the_same_files() -> Result<()> {
+        let root = TestDir::new()?;
+        let runs = WeeklyRunDir::new(root.path(), "testwiki", None)?;
+        let governor = ResourceGovernor::new(
+            budget(),
+            GovernorPaths::new(root.path().to_path_buf(), None),
+        );
+        let config = WeeklyAggregationConfig::new_two_level(32, 8, None)?;
+        let rows = WEEKLY_ROUTING_BATCH_ROWS + 1_000;
+        let mut frame = df!(
+            "page_id" => (0..i64::try_from(rows)?).collect::<Vec<_>>(),
+            "edits" => vec![1_u32; rows],
+        )?;
+        let primary_path = runs.primary_path(0);
+        ParquetWriter::new(File::create(&primary_path)?).finish(&mut frame)?;
+        let routing = route_primary_to_secondary_buckets(
+            &runs,
+            &primary_path,
+            0,
+            &config,
+            BucketTotals {
+                rows,
+                edits: i64::try_from(rows)?,
+            },
+            &governor,
+            &mut ResourcePeak::default(),
+        )?;
+
+        let mut routed = Vec::new();
+        for (secondary, path) in routing.paths.iter().enumerate() {
+            let path = path.as_deref().context("every bucket receives rows")?;
+            let frame = ParquetReader::new(File::open(path)?).finish()?;
+            for page_id in frame.column("page_id")?.i64()?.into_no_null_iter() {
+                assert_eq!(
+                    stable_weekly_secondary_bucket(Some(page_id), 32, 8),
+                    secondary
+                );
+                routed.push(page_id);
+            }
+        }
+        routed.sort_unstable();
+        assert!(routed.into_iter().eq(0..i64::try_from(rows)?));
+        Ok(())
     }
 
     #[test]
