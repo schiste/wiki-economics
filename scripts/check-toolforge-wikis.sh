@@ -16,7 +16,7 @@ cd "$(dirname "$0")"
   echo 'set -euo pipefail; folder=$(mktemp -d); trap '"'"'rm -rf "$folder"'"'"' EXIT'
   # shellcheck disable=SC2016
   echo 'base64 -d <<"PACKAGE" | tar -xzf - -C "$folder"'
-  COPYFILE_DISABLE=1 tar --exclude __pycache__ -czf - toolforge_check | base64
+  COPYFILE_DISABLE=1 tar --no-xattrs --exclude __pycache__ -czf - toolforge_check | base64
   echo PACKAGE
   # shellcheck disable=SC2016
   echo 'cd "$folder"'
