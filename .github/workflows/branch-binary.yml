@@ -1,0 +1,15 @@
+name: Branch binary
+on: {push: {branches: [agent/faster-weekly-and-patrol]}}
+permissions: {contents: read}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9
+        with: {toolchain: 1.98.0}
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+        with: {workspaces: ". -> target", shared-key: toolforge-release, save-if: false}
+      - run: cargo build --release --locked --bin wiki-econ
+      - uses: actions/upload-artifact@v4
+        with: {name: binary, path: target/release/wiki-econ, retention-days: 1}
