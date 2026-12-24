@@ -10,6 +10,15 @@ for argument in "$@"; do
 done
 
 cd "$(dirname "$0")"
-COPYFILE_DISABLE=1 tar --exclude __pycache__ -cf - toolforge_check |
-  ssh -o BatchMode=yes "${TOOLFORGE_SSH_TARGET:-login.toolforge.org}" \
-    "become wiki-economics bash -c 'd=\$(mktemp -d) && trap \"rm -rf \$d\" EXIT && tar -xf - -C \$d && cd \$d && python3 -B -m toolforge_check $*'"
+# Send one script that unpacks the package, runs it and removes it again.
+{
+  # shellcheck disable=SC2016 # expanded on Toolforge
+  echo 'set -euo pipefail; folder=$(mktemp -d); trap '"'"'rm -rf "$folder"'"'"' EXIT'
+  # shellcheck disable=SC2016
+  echo 'base64 -d <<"PACKAGE" | tar -xzf - -C "$folder"'
+  COPYFILE_DISABLE=1 tar --exclude __pycache__ -czf - toolforge_check | base64
+  echo PACKAGE
+  # shellcheck disable=SC2016
+  echo 'cd "$folder"'
+  echo "python3 -B -m toolforge_check $*"
+} | ssh -o BatchMode=yes "${TOOLFORGE_SSH_TARGET:-login.toolforge.org}" 'become wiki-economics bash -s'
