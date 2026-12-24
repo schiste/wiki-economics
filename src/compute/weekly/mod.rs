@@ -2764,6 +2764,52 @@ mod governed_routing_tests {
     }
 
     #[test]
+    fn routing_more_rows_than_one_batch_appends_to_the_same_files() -> Result<()> {
+        let root = TestDir::new()?;
+        let runs = WeeklyRunDir::new(root.path(), "testwiki", None)?;
+        let governor = ResourceGovernor::new(
+            budget(),
+            GovernorPaths::new(root.path().to_path_buf(), None),
+        );
+        let config = WeeklyAggregationConfig::new_two_level(32, 8, None)?;
+        let rows = WEEKLY_ROUTING_BATCH_ROWS + 1_000;
+        let mut frame = df!(
+            "page_id" => (0..i64::try_from(rows)?).collect::<Vec<_>>(),
+            "edits" => vec![1_u32; rows],
+        )?;
+        let primary_path = runs.primary_path(0);
+        ParquetWriter::new(File::create(&primary_path)?).finish(&mut frame)?;
+        let routing = route_primary_to_secondary_buckets(
+            &runs,
+            &primary_path,
+            0,
+            &config,
+            BucketTotals {
+                rows,
+                edits: i64::try_from(rows)?,
+            },
+            &governor,
+            &mut ResourcePeak::default(),
+        )?;
+
+        let mut routed = Vec::new();
+        for (secondary, path) in routing.paths.iter().enumerate() {
+            let path = path.as_deref().context("every bucket receives rows")?;
+            let frame = ParquetReader::new(File::open(path)?).finish()?;
+            for page_id in frame.column("page_id")?.i64()?.into_no_null_iter() {
+                assert_eq!(
+                    stable_weekly_secondary_bucket(Some(page_id), 32, 8),
+                    secondary
+                );
+                routed.push(page_id);
+            }
+        }
+        routed.sort_unstable();
+        assert!(routed.into_iter().eq(0..i64::try_from(rows)?));
+        Ok(())
+    }
+
+    #[test]
     fn secondary_bucket_path_requires_files_only_for_nonempty_buckets() -> Result<()> {
         assert_eq!(required_secondary_bucket_path(0, None, 3, 4)?, None);
         let error = required_secondary_bucket_path(1, None, 3, 4)
