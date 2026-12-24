@@ -34,8 +34,8 @@ report it.
    every third day. It queues each `published` and `scheduled` language when
    Wikimedia has finished the new month's files.
 2. Workers take one language at a time, by size: small, medium_large, isolated.
-3. Each finished language is published without waiting for the others.
-4. Registrations follow at 48 minutes past the hour.
+3. Each finished language is published without waiting for the others, with its
+   article themes and new accounts.
 
 So a language that is behind early in the month is normally waiting. Find out
 which step it is at before doing anything:

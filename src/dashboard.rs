@@ -124,11 +124,10 @@ fn publish_account_creation_staging_report(
     wiki: &str,
 ) -> Result<()> {
     crate::snapshot_plan::WikiId::new(wiki)?;
-    let relative = format!("_staging/account-creations/{wiki}.json");
-    let source = input_dir.join(&relative);
-    if !source.try_exists()? {
+    let Some(source) = crate::registrations::report_path(input_dir, wiki)? else {
         return Ok(());
-    }
+    };
+    let source = input_dir.join(source);
     let value: Value = serde_json::from_slice(
         &fs::read(&source)
             .with_context(|| format!("missing account-creation staging report {source:?}"))?,
@@ -140,7 +139,7 @@ fn publish_account_creation_staging_report(
     );
     validate_account_creation_staging_report(&value)?;
 
-    let destination = destination_dir.join(relative);
+    let destination = destination_dir.join(format!("_staging/account-creations/{wiki}.json"));
     if source == destination {
         return Ok(());
     }
@@ -2329,6 +2328,17 @@ mod tests {
             )?,
             fs::read(dutch)?
         );
+        // A report published with the edition replaces the older staged one.
+        localized["snapshot"] = json!("2026-02");
+        let own = input.path().join("nlwiki/account_creations.json");
+        crate::atomic_json::write(&own, &localized)?;
+        materialize_into(input.path(), destination.path())?;
+        let shown: Value = serde_json::from_slice(&fs::read(
+            destination
+                .path()
+                .join("_staging/account-creations/nlwiki.json"),
+        )?)?;
+        assert_eq!(shown["snapshot"], "2026-02");
         report["rows"][0]["accounts_without_edits"] = json!(11);
         fs::write(&report_path, serde_json::to_vec(&report)?)?;
         let rejected = TestDir::new()?;

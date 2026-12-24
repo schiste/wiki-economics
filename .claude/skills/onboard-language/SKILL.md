@@ -103,8 +103,7 @@ scripts/admin-request.sh promote etwiki run=<run> page_weekly_edits=4000000 wait
 
 This publishes the language and schedules its monthly updates. Wait for each
 one to succeed: a promotion changes the registry, so one that was queued at the
-same time is refused. The publisher then runs by itself; registrations follow
-at 48 minutes past the hour.
+same time is refused. The publisher then runs by itself.
 
 If the publisher says `ready index fields do not match the candidate receipt`,
 the sources were added after the promotion. Send

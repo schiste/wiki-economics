@@ -252,6 +252,11 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   keeps its previous themes; the admin page then shows a warning. Themes are
   defined in `config/article-themes.json`; after changing them, use "Rebuild
   everything" on each language.
+  The same preparation counts new accounts per month (stage
+  `account_creations`). It reads the history already ingested and the mounted
+  logging dump. The report, `account_creations.json`, sits next to the
+  edition's other results. A failed count is repeated once; after that the
+  edition keeps its previous report and the admin page shows a warning.
   The daily `wiki-econ-log-trim` job shortens every `wiki-econ-*.out` and
   `wiki-econ-*.err` log above 10 MiB to its newest 2 MiB. Logs written to in the
   last three minutes wait until the next day.

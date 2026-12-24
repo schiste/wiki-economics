@@ -147,6 +147,7 @@ test("operational truth separates a healthy publication from a failed newer cand
   });
 
   writeJson(path.join(outputDir, "nlwiki", "article_themes.json"), {schema_version: 1, wiki: "nlwiki", snapshot: "2026-06"});
+  writeJson(path.join(outputDir, "_staging", "account-creations", "nlwiki.json"), {schema_version: 2, wiki: "nlwiki", snapshot: "2026-05"});
   const result = buildOperationalTruth({
     root,
     dataDir,
@@ -175,6 +176,7 @@ test("operational truth separates a healthy publication from a failed newer cand
     cutoff: "2026-08",
   });
   assert.equal(result.wikis.nlwiki.themes, "2026-06");
+  assert.equal(result.wikis.nlwiki.registrations, "2026-05");
   assert.equal(result.wikis.nlwiki.metrics.published.complete, true);
   assert.equal(result.wikis.nlwiki.metrics.candidate.complete, true);
   assert.equal(result.wikis.nlwiki.candidate.stages[0].durationMs, 93);

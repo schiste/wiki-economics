@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 from toolforge_check.records import file_problem, read_json, row_limits, themes_problem
+from toolforge_check.registrations import registrations_problem
 
 
 def newest_receipt(root: Path, wiki: str) -> Path | None:
@@ -48,6 +49,7 @@ def check_tested(root: Path, wiki: str, lifecycle: dict, newest: str) -> tuple[l
             minimums[metric] = proposed_minimum(rows[metric])
     problems += filter(None, (file_problem(path.parent / a["path"], a) for a in receipt["artifacts"]))
     problems.append(themes_problem(path.parent / wiki / "article_themes.json", wiki, receipt["snapshot"]))
+    problems.append(registrations_problem(path.parent, wiki, receipt["snapshot"]))
     size = receipt["workload_profile"]["profile"]
     detail = (
         f"run={receipt['run_id']} snapshot={receipt['snapshot']} size={size}"

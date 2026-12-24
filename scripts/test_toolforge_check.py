@@ -53,6 +53,7 @@ class CheckToolforgeWikisTests(unittest.TestCase):
     def add_tested(self, output: str = "capacity/qualifications/newwiki/run/output") -> Path:
         folder = self.root / output / f"_qualifications/newwiki/{NEWEST}/run"
         write(folder / "newwiki/article_themes.json", self.themes("newwiki"))
+        write(folder / "newwiki/account_creations.json", {"wiki": "newwiki", "snapshot": NEWEST})
         write(folder / "qualification.json", {
             "wiki": "newwiki", "snapshot": NEWEST, "run_id": "run", "workload_profile": {"profile": "small"},
             "artifacts": [
@@ -72,7 +73,7 @@ class CheckToolforgeWikisTests(unittest.TestCase):
             },
         }}})
         write(output / "livewiki/article_themes.json", self.themes("livewiki"))
-        write(output / "_staging/account-creations/livewiki.json", {"snapshot": NEWEST})
+        write(output / "livewiki/account_creations.json", {"wiki": "livewiki", "snapshot": NEWEST})
         write(self.root / "site-dist/browser-data/gdp/livewiki.parquet", "x")
         policy = {"schema_version": 1, "workload_profile_admission": {}, "wikis": {"livewiki": {}} if capacity is None else capacity}
         write(self.root / "app/current/wiki-econ", f"\0\1{json.dumps(policy)}\0tail")
@@ -125,12 +126,15 @@ class CheckToolforgeWikisTests(unittest.TestCase):
 
     def test_missing_registrations_and_old_public_month_fail(self) -> None:
         self.add_live()
-        (self.root / "output/_staging/account-creations/livewiki.json").unlink()
+        (self.root / "output/livewiki/account_creations.json").unlink()
         self.public["summary"]["publishedSnapshots"]["livewiki"] = "2001-02"
         code, text = self.run_check("live")
         self.assertEqual(code, 1)
         self.assertIn("registrations for 2001-03 are missing", text)
         self.assertIn("public site reports 2001-02", text)
+        staged = self.root / "output/_staging/account-creations/livewiki.json"
+        write(staged, {"wiki": "livewiki", "snapshot": NEWEST})
+        self.assertNotIn("registrations", self.run_check("live")[1])
 
     def test_scheduler_that_missed_a_language_or_stopped_fails(self) -> None:
         self.add_live(seen=0)

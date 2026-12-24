@@ -1747,7 +1747,7 @@ fn account_creation_staging_report_uses_creation_cohorts_and_lifetime_edits() ->
     let mut logging_source = gzip_bytes(&logging[..split_at])?;
     logging_source.extend(gzip_bytes(&logging[split_at..])?);
     let transport = Arc::new(FakePatrolTransport::new(
-        vec![logging_source],
+        vec![logging_source.clone(), logging_source],
         vec![json!({"query": {"usergroups": []}})],
     ));
     let _transport = install_test_transport(transport);
@@ -1756,6 +1756,19 @@ fn account_creation_staging_report_uses_creation_cohorts_and_lifetime_edits() ->
         .join("staging/account-creations/accountwiki.json");
     build_account_creation_staging_report(wiki, snapshot, &data_dir, &destination)?;
     let report: Value = serde_json::from_slice(&fs::read(destination)?)?;
+    let candidate = root.path().join("candidate");
+    crate::orchestration::MetricComputeOps::count_candidate_registrations(
+        &crate::RealOps,
+        crate::article_themes::ThemeRequest {
+            wiki,
+            snapshot,
+            data_dir: &data_dir,
+            output_dir: root.path(),
+            candidate_dir: &candidate,
+        },
+    );
+    let prepared = fs::read(candidate.join(wiki).join("account_creations.json"))?;
+    assert_eq!(serde_json::from_slice::<Value>(&prepared)?, report);
     assert_eq!(report["schema_version"], 2);
     assert_eq!(report["wiki"], wiki);
     assert_eq!(report["snapshot"], snapshot);

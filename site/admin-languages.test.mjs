@@ -40,6 +40,12 @@ test("a language whose themes fell behind says so", () => {
   assert.match(read(status).find("eswiki").detail, /still show January 2026/);
   truth.themes = null;
   assert.match(read(status).find("eswiki").detail, /are missing/);
+  truth.themes = truth.snapshots.published;
+  truth.registrations = truth.snapshots.published;
+  assert.equal(read(status).find("eswiki").label, "Up to date");
+  truth.registrations = "2026-01";
+  assert.equal(read(status).find("eswiki").label, "New accounts behind");
+  assert.match(read(status).find("eswiki").detail, /new-account figures still show January 2026/);
 });
 
 test("languages that failed for one reason make one task", () => {

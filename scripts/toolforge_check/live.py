@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from toolforge_check.records import file_problem, read_json, row_limits, themes_problem
+from toolforge_check.registrations import registrations_problem
 
 
 def check_live(root: Path, wiki: str, context: dict) -> tuple[list[str], str]:
@@ -33,7 +34,5 @@ def check_live(root: Path, wiki: str, context: dict) -> tuple[list[str], str]:
     if not (root / "site-dist/browser-data/gdp" / f"{wiki}.parquet").is_file():
         problems.append("has no data file on the site")
     problems.append(themes_problem(root / "output" / wiki / "article_themes.json", wiki, snapshot))
-    accounts = root / "output/_staging/account-creations" / f"{wiki}.json"
-    if not accounts.is_file() or read_json(accounts)["snapshot"] != snapshot:
-        problems.append(f"registrations for {snapshot} are missing")
+    problems.append(registrations_problem(root / "output", wiki, snapshot))
     return [p for p in problems if p], f"snapshot={snapshot} run={proof['candidate_run_id']}"
