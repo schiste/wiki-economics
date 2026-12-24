@@ -12,7 +12,8 @@ neither. `scripts/check-toolforge-wikis.sh` does; report its result.
 ## Rules
 
 - All fetching, processing and comparing of data happens on Toolforge, small
-  one-off lookups included. The Mac is for code, Git and starting remote work.
+  one-off lookups and waiting loops included. Tests run in GitHub CI. The Mac
+  is only for editing code, Git and starting remote work.
 - Merging, deploying and promoting each need the user's yes in the chat.
 - Never edit `config/wiki-lifecycle.json` or the queues on Toolforge by hand,
   and never lower an integrity check to get a language through.
