@@ -62,6 +62,11 @@ export WIKI_ECON_MAX_ACTIVE_PARQUET_WRITERS=8
 export WIKI_ECON_WEEKLY_PRIMARY_BUCKET_COUNT=64
 export WIKI_ECON_WEEKLY_SECONDARY_BUCKET_COUNT=32
 export WIKI_ECON_PERSISTENT_STORAGE_RESERVE_BYTES=268435456000
+# Hand large freed blocks back to the system at once. Otherwise the memory kept
+# from sorting the history adds to the calculations and passes the 6 GiB limit.
+export MALLOC_MMAP_THRESHOLD_=1048576
+export MALLOC_TRIM_THRESHOLD_=16777216
+export MALLOC_ARENA_MAX=4
 if [ "$rebuild" -eq 1 ]; then
   export WIKI_ECON_PREPARE_REBUILD=1
 else

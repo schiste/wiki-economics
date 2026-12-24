@@ -86,8 +86,16 @@ both. A deploy after the test does not require testing again.
 
 ## 5. Promote
 
-Ask the user, naming the languages. Then promote the exact run that was
-checked, with the row minimums from step 3, one language after another:
+Ask the user, naming the languages. First give production the edit-review
+source files of the runs that were checked. The publisher needs them, and
+promoting without them stops publication for **every** language:
+
+```sh
+scripts/add-review-sources.sh etwiki=<run> kkwiki=<run>
+```
+
+Then promote the exact run that was checked, with the row minimums from step 3,
+one language after another:
 
 ```sh
 scripts/admin-request.sh promote etwiki run=<run> page_weekly_edits=4000000 wait
@@ -97,6 +105,11 @@ This publishes the language and schedules its monthly updates. Wait for each
 one to succeed: a promotion changes the registry, so one that was queued at the
 same time is refused. The publisher then runs by itself; registrations follow
 at 48 minutes past the hour.
+
+If the publisher says `ready index fields do not match the candidate receipt`,
+the sources were added after the promotion. Send
+`scripts/admin-request.sh prepare etwiki <month>` for each language: it
+recomputes nothing and renews the index entry.
 
 ## 6. Prove it is live
 
