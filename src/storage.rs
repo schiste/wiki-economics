@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use polars::io::parquet::metadata::FileMetadataRef;
 use polars::prelude::{DataFrame, ParallelStrategy, ParquetReader, SerReader};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -9,7 +10,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 #[cfg(target_os = "linux")]
@@ -18,6 +19,7 @@ use std::num::NonZeroU64;
 pub const ANALYTICAL_DIRNAME: &str = "parquet";
 pub const WAREHOUSE_DIRNAME: &str = "warehouse";
 pub const METRIC_INPUT_DIRNAME: &str = "metric-input";
+const DISK_THREADS: usize = 8;
 const MARKERS_DIRNAME: &str = "_markers";
 const SNAPSHOTS_DIRNAME: &str = "_snapshots";
 const SNAPSHOT_STATE_DIRNAME: &str = "snapshots";
@@ -365,7 +367,7 @@ pub(crate) fn write_generation_manifest(
         let marker = marker_path_in(&analytical, &source.source_id);
         let stored =
             read_stored_marker(&marker)?.context("generation source marker disappeared")?;
-        let fragment = |layer, output| {
+        let fragment = |layer, output: &StoredOutput| {
             fragment_from_stored_output(
                 data_dir,
                 wiki,
@@ -375,14 +377,12 @@ pub(crate) fn write_generation_manifest(
                 output,
             )
         };
-        for output in &stored.analytical_outputs {
-            fragments.push(fragment(GenerationLayer::Analytical, output)?);
-        }
-        for output in &stored.warehouse_outputs {
-            fragments.push(fragment(GenerationLayer::Warehouse, output)?);
-        }
-        for output in &stored.metric_input_outputs {
-            fragments.push(fragment(GenerationLayer::MetricInput, output)?);
+        for (layer, outputs) in [
+            (GenerationLayer::Analytical, &stored.analytical_outputs),
+            (GenerationLayer::Warehouse, &stored.warehouse_outputs),
+            (GenerationLayer::MetricInput, &stored.metric_input_outputs),
+        ] {
+            fragments.extend(side_by_side(outputs, |output| fragment(layer, output))?);
         }
     }
     fragments.sort();
@@ -1956,6 +1956,21 @@ fn analytical_root_identity(
     }
 }
 
+/// Do `work` for every item, several at a time, and keep the results in order.
+///
+/// This is for work that mostly waits for the shared disk, so it uses more
+/// threads than there are processors.
+pub(crate) fn side_by_side<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(&T) -> Result<R> + Sync,
+) -> Result<Vec<R>> {
+    static THREADS: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
+        let threads = rayon::ThreadPoolBuilder::new().num_threads(DISK_THREADS);
+        threads.build().expect("disk threads should start")
+    });
+    THREADS.install(|| items.par_iter().map(&work).collect())
+}
+
 pub fn sha256_file(path: &Path) -> Result<(u64, String)> {
     let mut file = File::open(path)?;
     prepare_sequential_read(&file);
@@ -2410,7 +2425,7 @@ fn validate_stored_outputs(
     }
     let mut recorded = std::collections::BTreeSet::new();
     let mut actual_total = 0_u64;
-    let mut footer_rows = Vec::with_capacity(outputs.len());
+    let mut paths = Vec::with_capacity(outputs.len());
     for output in outputs {
         let Ok(path) = checked_stored_path(data_dir, &output.path) else {
             return false;
@@ -2430,18 +2445,14 @@ fn validate_stored_outputs(
             return false;
         };
         actual_total = total;
-        let Ok(file) = File::open(&path) else {
-            return false;
-        };
-        let Ok(rows) = ParquetReader::new(file).num_rows() else {
-            return false;
-        };
-        footer_rows.push((u64::try_from(rows).ok(), output.rows));
-        recorded.insert(path);
+        recorded.insert(path.clone());
+        paths.push(path);
     }
+    let footer_rows = side_by_side(&paths, |path| {
+        Ok(ParquetReader::new(File::open(path)?).num_rows()? as u64)
+    });
     let recorded_outputs_are_valid = footer_rows
-        .iter()
-        .all(|(actual, stored)| *actual == Some(*stored))
+        .is_ok_and(|rows| rows.iter().eq(outputs.iter().map(|output| &output.rows)))
         && recorded.len() == outputs.len()
         && actual_total == expected_rows;
     if !recorded_outputs_are_valid || !require_exact_source_inventory {

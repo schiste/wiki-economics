@@ -80,7 +80,7 @@ default generation. Key dependency roles are:
 | **Polars** | Dataframe operations — lazy evaluation, CSV/Parquet I/O, aggregations, joins |
 | **Rayon** | Parallel iteration for multi-wiki processing |
 | **Reqwest** | HTTP client for downloading dumps, with retry and resume support |
-| **bzip2** | Streaming decompression of `.tsv.bz2` dump files |
+| **bzip2** | Reference packer in tests; `src/bz2_blocks.rs` unpacks the dump files |
 | **Clap** | CLI argument parsing (subcommands: `fetch`, `ingest`, `compute`, `merge`, `run`, `bench`) |
 | **Tracing** | Structured logging with stable fields (wiki, metric, rows, bytes, elapsed_ms) |
 | **Anyhow** | Error handling |

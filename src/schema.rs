@@ -118,6 +118,26 @@ pub const INGEST_COLUMNS: &[&str] = &[
     "revision_tags",
 ];
 
+/// The dump columns behind `METRIC_INPUT_COLUMNS`, and those that select revisions.
+pub const METRIC_SOURCE_COLUMNS: &[&str] = &[
+    "event_entity",
+    "event_type",
+    "event_timestamp",
+    "event_user_id",
+    "event_user_text_historical",
+    "event_user_text",
+    "event_user_is_bot_by",
+    "event_user_is_anonymous",
+    "event_user_is_temporary",
+    "page_id",
+    "page_title",
+    "page_namespace",
+    "revision_id",
+    "revision_minor_edit",
+    "revision_text_bytes_diff",
+    "revision_is_identity_reverted",
+];
+
 /// Richer normalized revision-create warehouse layer.
 pub const WAREHOUSE_COLUMNS: &[&str] = &[
     "wiki_db",

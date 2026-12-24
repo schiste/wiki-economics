@@ -4,7 +4,6 @@ use super::ThemeRequest;
 use super::topics::{MASKS, month_index};
 use crate::storage::{GenerationLayer, PartitionSpec, SequentialParquetReader};
 use anyhow::{Context, Result};
-use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 const BATCH_ROWS: usize = 250_000;
@@ -47,8 +46,7 @@ pub(super) fn count(
     let count = |(month, partition): &(usize, PartitionSpec)| {
         Ok((*month, count_month(partition, pages, titles.get(month))?))
     };
-    let counted = partitions.par_iter().map(count);
-    let counted = counted.collect::<Result<Vec<_>>>()?;
+    let counted = crate::storage::side_by_side(partitions, count)?;
     let mut total = Counts {
         months: vec![[vec![0; MASKS], vec![0; MASKS]]; months],
         surges: BTreeMap::new(),

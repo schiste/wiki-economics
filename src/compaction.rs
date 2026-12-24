@@ -214,17 +214,31 @@ fn fragment_month(fragment: &GenerationFragment) -> Result<(i32, String)> {
     Ok((year, month.to_string()))
 }
 
+fn fragment_bytes(fragments: &[GenerationFragment]) -> u64 {
+    fragments.iter().map(|fragment| fragment.bytes).sum()
+}
+
 fn pack_fragment_groups(
     inputs: Vec<GenerationFragment>,
     target_bytes: u64,
 ) -> Result<Vec<Vec<GenerationFragment>>> {
+    pack_groups(inputs, target_bytes, |input| input.bytes)
+}
+
+/// Split a list into runs that stay within the target size where possible.
+fn pack_groups<T>(
+    inputs: Vec<T>,
+    target_bytes: u64,
+    bytes: impl Fn(&T) -> u64,
+) -> Result<Vec<Vec<T>>> {
     let mut packed = Vec::new();
     let mut group = Vec::new();
     let mut group_bytes = 0_u64;
     for input in inputs {
+        let input_bytes = bytes(&input);
         if !group.is_empty()
             && group_bytes
-                .checked_add(input.bytes)
+                .checked_add(input_bytes)
                 .context("compaction group byte count overflow")?
                 > target_bytes
         {
@@ -232,7 +246,7 @@ fn pack_fragment_groups(
             group_bytes = 0;
         }
         group_bytes = group_bytes
-            .checked_add(input.bytes)
+            .checked_add(input_bytes)
             .context("compaction group byte count overflow")?;
         group.push(input);
     }
@@ -279,11 +293,15 @@ fn compact_group(
             .checked_add(fragment.rows)
             .context("compaction input row count overflow")
     })?;
-    let mut frame = None;
-    for input in inputs {
+    let frames = storage::side_by_side(inputs, |input| {
         let path = checked_path(context.data_dir, &input.path)?;
-        append_frame(&mut frame, read_fragment(&path)?)?;
+        let frame = read_fragment(&path)?;
         storage::discard_path_cache(&path);
+        Ok(frame)
+    });
+    let mut frame = None;
+    for input in frames? {
+        append_frame(&mut frame, input)?;
     }
     let mut frame = frame.context("compaction group has no input frame")?;
     ensure!(
@@ -535,7 +553,7 @@ fn compacted_relative(fragment: &GenerationFragment) -> Result<PathBuf> {
 }
 
 fn validate_outputs_at(root: &Path, manifest: &CompactionManifest) -> Result<()> {
-    for fragment in &manifest.compacted_fragments {
+    storage::side_by_side(&manifest.compacted_fragments, |fragment| {
         let path = root.join(compacted_relative(fragment)?);
         let metadata = fs::metadata(&path)
             .with_context(|| format!("compacted fragment is missing: {}", path.display()))?;
@@ -550,8 +568,9 @@ fn validate_outputs_at(root: &Path, manifest: &CompactionManifest) -> Result<()>
         );
         let (_, sha256) = storage::sha256_file(&path)?;
         ensure!(sha256 == fragment.sha256, "compacted fragment hash changed");
-    }
-    Ok(())
+        Ok(())
+    })
+    .map(drop)
 }
 
 pub(crate) fn read_manifest(
@@ -696,23 +715,31 @@ fn compact_generation_with_fault(
                 .or_default()
                 .push(fragment.clone());
         }
-        let mut compacted = Vec::new();
+        let mut groups = Vec::new();
         for ((year, month), inputs) in by_month {
-            let context = CompactGroupContext {
-                data_dir,
-                staging_root: &staging,
-                final_root: &final_root,
-                year,
-                month: &month,
-                maximum_bytes: policy.maximum_bytes,
-            };
-            for (shard, group) in pack_fragment_groups(inputs, policy.target_bytes)?
-                .into_iter()
-                .enumerate()
-            {
-                let output = compact_group(&context, shard, &group)?;
-                compacted.push(output);
+            let shards = pack_fragment_groups(inputs, policy.target_bytes)?;
+            for (shard, group) in shards.into_iter().enumerate() {
+                groups.push((year, month.clone(), shard, group));
             }
+        }
+        // A batch is merged at once, and is no larger than one full group.
+        let batches = pack_groups(groups, policy.target_bytes, |(.., group)| {
+            fragment_bytes(group)
+        })?;
+        let mut compacted = Vec::new();
+        for batch in batches {
+            let outputs = storage::side_by_side(&batch, |(year, month, shard, group)| {
+                let context = CompactGroupContext {
+                    data_dir,
+                    staging_root: &staging,
+                    final_root: &final_root,
+                    year: *year,
+                    month,
+                    maximum_bytes: policy.maximum_bytes,
+                };
+                compact_group(&context, *shard, group)
+            });
+            compacted.extend(outputs?);
         }
         compacted.sort();
         let mut source_fragments = source_manifest.fragments.clone();
@@ -880,22 +907,25 @@ pub(crate) fn retire_source_fragments(
     };
     let compacted_root = metric_input_root(data_dir, wiki, snapshot)?.join(COMPACTED_DIRNAME);
     validate_outputs_at(&compacted_root, &manifest)?;
-    let mut removed = 0_usize;
-    let mut parents = BTreeSet::new();
-    for fragment in manifest.source_fragments {
+    let removed = storage::side_by_side(&manifest.source_fragments, |fragment| {
         let path = checked_path(data_dir, &fragment.path)?;
-        if path.is_file() {
-            parents.extend(path.ancestors().skip(1).take(2).map(Path::to_path_buf));
-            fs::remove_file(path)?;
-            removed = removed.saturating_add(1);
+        let present = path.is_file();
+        if present {
+            fs::remove_file(&path)?;
         }
-    }
+        Ok(present.then_some(path))
+    })?;
+    let removed: Vec<PathBuf> = removed.into_iter().flatten().collect();
+    let parents: BTreeSet<&Path> = removed
+        .iter()
+        .flat_map(|path| path.ancestors().skip(1).take(2))
+        .collect();
     for parent in parents.into_iter().rev() {
-        if parent.is_dir() && fs::read_dir(&parent)?.next().is_none() {
-            fs::remove_dir(&parent)?;
+        if parent.is_dir() && fs::read_dir(parent)?.next().is_none() {
+            fs::remove_dir(parent)?;
         }
     }
-    Ok(removed)
+    Ok(removed.len())
 }
 
 #[cfg(test)]

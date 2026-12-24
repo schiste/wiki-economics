@@ -372,11 +372,7 @@ fn inspect_receipted_output(
 fn inspect_all(paths: &[TrackedPath]) -> Result<Vec<ArtifactIdentity>> {
     let mut sorted = paths.to_vec();
     sorted.sort_by(|left, right| left.identity.cmp(&right.identity));
-    let mut identities = Vec::with_capacity(sorted.len());
-    for path in &sorted {
-        identities.push(inspect(path)?);
-    }
-    Ok(identities)
+    crate::storage::side_by_side(&sorted, inspect)
 }
 
 fn inspect_receipted_outputs(
@@ -386,10 +382,9 @@ fn inspect_receipted_outputs(
 ) -> Result<Vec<ArtifactIdentity>> {
     let mut sorted = paths.to_vec();
     sorted.sort_by(|left, right| left.identity.cmp(&right.identity));
-    sorted
-        .iter()
-        .map(|path| inspect_receipted_output(path, algorithm_version, input_fingerprint))
-        .collect()
+    crate::storage::side_by_side(&sorted, |path| {
+        inspect_receipted_output(path, algorithm_version, input_fingerprint)
+    })
 }
 
 fn deterministic_artifacts(records: &[ArtifactIdentity]) -> Vec<DeterministicArtifact<'_>> {

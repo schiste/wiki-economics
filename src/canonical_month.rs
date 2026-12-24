@@ -1,9 +1,9 @@
 use anyhow::{Context, Result, ensure};
-use polars::prelude::{DataFrame, DataType};
+use polars::prelude::{
+    BooleanChunked, DataFrame, DataType, Int32Chunked, Int64Chunked, StringChunked,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ pub(crate) const LOGICAL_SCHEMA_VERSION: u32 = 3;
 pub(crate) const ENCODING_VERSION: &str = "metric-input-canonical-row-v2-historical-actor";
 const RECEIPT_SCHEMA_VERSION: u32 = 1;
 const BATCH_ROWS: usize = 100_000;
+const DIGEST_BYTES: usize = 1 << 16;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -39,17 +40,17 @@ pub(crate) struct MonthInventory {
     pub(crate) identities: Vec<MonthIdentity>,
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct CanonicalRow {
-    event_timestamp: Option<String>,
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+struct CanonicalRow<'a> {
+    event_timestamp: Option<&'a str>,
     event_user_id: Option<i64>,
-    event_user_text_historical: Option<String>,
-    event_user_text: Option<String>,
-    event_user_is_bot_by: Option<String>,
+    event_user_text_historical: Option<&'a str>,
+    event_user_text: Option<&'a str>,
+    event_user_is_bot_by: Option<&'a str>,
     event_user_is_anonymous: Option<bool>,
     event_user_is_temporary: Option<bool>,
     page_id: Option<i64>,
-    page_title: Option<String>,
+    page_title: Option<&'a str>,
     page_namespace: Option<i32>,
     revision_id: Option<i64>,
     revision_text_bytes_diff: Option<i64>,
@@ -57,119 +58,106 @@ struct CanonicalRow {
     is_minor: Option<bool>,
 }
 
-impl CanonicalRow {
-    fn from_frame(frame: &DataFrame, row: usize) -> Result<Self> {
+impl CanonicalRow<'_> {
+    fn encode(&self, bytes: &mut Vec<u8>) {
+        encode_string(bytes, self.event_timestamp);
+        encode(bytes, self.event_user_id.map(i64::to_be_bytes));
+        encode_string(bytes, self.event_user_text_historical);
+        encode_string(bytes, self.event_user_text);
+        encode_string(bytes, self.event_user_is_bot_by);
+        encode(
+            bytes,
+            self.event_user_is_anonymous.map(|value| [u8::from(value)]),
+        );
+        encode(
+            bytes,
+            self.event_user_is_temporary.map(|value| [u8::from(value)]),
+        );
+        encode(bytes, self.page_id.map(i64::to_be_bytes));
+        encode_string(bytes, self.page_title);
+        encode(bytes, self.page_namespace.map(i32::to_be_bytes));
+        encode(bytes, self.revision_id.map(i64::to_be_bytes));
+        encode(bytes, self.revision_text_bytes_diff.map(i64::to_be_bytes));
+        encode(bytes, self.is_reverted.map(|value| [u8::from(value)]));
+        encode(bytes, self.is_minor.map(|value| [u8::from(value)]));
+    }
+}
+
+fn encode<const N: usize>(bytes: &mut Vec<u8>, value: Option<[u8; N]>) {
+    bytes.push(u8::from(value.is_some()));
+    bytes.extend(value.into_iter().flatten());
+}
+
+fn encode_string(bytes: &mut Vec<u8>, value: Option<&str>) {
+    encode(bytes, value.map(|value| (value.len() as u64).to_be_bytes()));
+    bytes.extend_from_slice(value.unwrap_or_default().as_bytes());
+}
+
+/// The typed columns of one batch, looked up once instead of for every row.
+struct Columns {
+    rows: usize,
+    event_timestamp: StringChunked,
+    event_user_id: Int64Chunked,
+    event_user_text_historical: StringChunked,
+    event_user_text: StringChunked,
+    event_user_is_bot_by: StringChunked,
+    event_user_is_anonymous: BooleanChunked,
+    event_user_is_temporary: BooleanChunked,
+    page_id: Int64Chunked,
+    page_title: StringChunked,
+    page_namespace: Int32Chunked,
+    revision_id: Int64Chunked,
+    revision_text_bytes_diff: Int64Chunked,
+    is_reverted: BooleanChunked,
+    is_minor: BooleanChunked,
+}
+
+impl Columns {
+    fn new(frame: &DataFrame) -> Result<Self> {
         Ok(Self {
-            event_timestamp: string_at(frame, "event_timestamp", row)?,
-            event_user_id: i64_at(frame, "event_user_id", row)?,
-            event_user_text_historical: string_at(frame, "event_user_text_historical", row)?,
-            event_user_text: string_at(frame, "event_user_text", row)?,
-            event_user_is_bot_by: string_at(frame, "event_user_is_bot_by", row)?,
-            event_user_is_anonymous: bool_at(frame, "event_user_is_anonymous", row)?,
-            event_user_is_temporary: bool_at(frame, "event_user_is_temporary", row)?,
-            page_id: i64_at(frame, "page_id", row)?,
-            page_title: string_at(frame, "page_title", row)?,
-            page_namespace: i32_at(frame, "page_namespace", row)?,
-            revision_id: i64_at(frame, "revision_id", row)?,
-            revision_text_bytes_diff: i64_at(frame, "revision_text_bytes_diff", row)?,
-            is_reverted: bool_at(frame, "is_reverted", row)?,
-            is_minor: bool_at(frame, "is_minor", row)?,
+            rows: frame.height(),
+            event_timestamp: frame.column("event_timestamp")?.str()?.clone(),
+            event_user_id: frame.column("event_user_id")?.i64()?.clone(),
+            event_user_text_historical: frame.column("event_user_text_historical")?.str()?.clone(),
+            event_user_text: frame.column("event_user_text")?.str()?.clone(),
+            event_user_is_bot_by: frame.column("event_user_is_bot_by")?.str()?.clone(),
+            event_user_is_anonymous: frame.column("event_user_is_anonymous")?.bool()?.clone(),
+            event_user_is_temporary: frame.column("event_user_is_temporary")?.bool()?.clone(),
+            page_id: frame.column("page_id")?.i64()?.clone(),
+            page_title: frame.column("page_title")?.str()?.clone(),
+            page_namespace: frame.column("page_namespace")?.i32()?.clone(),
+            revision_id: frame.column("revision_id")?.i64()?.clone(),
+            revision_text_bytes_diff: frame.column("revision_text_bytes_diff")?.i64()?.clone(),
+            is_reverted: frame.column("is_reverted")?.bool()?.clone(),
+            is_minor: frame.column("is_minor")?.bool()?.clone(),
         })
     }
 
-    fn update_digest(&self, digest: &mut Sha256) {
-        encode_string(digest, self.event_timestamp.as_deref());
-        encode_i64(digest, self.event_user_id);
-        encode_string(digest, self.event_user_text_historical.as_deref());
-        encode_string(digest, self.event_user_text.as_deref());
-        encode_string(digest, self.event_user_is_bot_by.as_deref());
-        encode_bool(digest, self.event_user_is_anonymous);
-        encode_bool(digest, self.event_user_is_temporary);
-        encode_i64(digest, self.page_id);
-        encode_string(digest, self.page_title.as_deref());
-        encode_i32(digest, self.page_namespace);
-        encode_i64(digest, self.revision_id);
-        encode_i64(digest, self.revision_text_bytes_diff);
-        encode_bool(digest, self.is_reverted);
-        encode_bool(digest, self.is_minor);
-    }
-}
-
-fn string_at(frame: &DataFrame, name: &str, row: usize) -> Result<Option<String>> {
-    Ok(frame
-        .column(name)
-        .with_context(|| format!("canonical month input is missing {name}"))?
-        .str()
-        .with_context(|| format!("canonical month column {name} is not String"))?
-        .get(row)
-        .map(str::to_owned))
-}
-
-fn i64_at(frame: &DataFrame, name: &str, row: usize) -> Result<Option<i64>> {
-    Ok(frame
-        .column(name)
-        .with_context(|| format!("canonical month input is missing {name}"))?
-        .i64()
-        .with_context(|| format!("canonical month column {name} is not Int64"))?
-        .get(row))
-}
-
-fn i32_at(frame: &DataFrame, name: &str, row: usize) -> Result<Option<i32>> {
-    Ok(frame
-        .column(name)
-        .with_context(|| format!("canonical month input is missing {name}"))?
-        .i32()
-        .with_context(|| format!("canonical month column {name} is not Int32"))?
-        .get(row))
-}
-
-fn bool_at(frame: &DataFrame, name: &str, row: usize) -> Result<Option<bool>> {
-    Ok(frame
-        .column(name)
-        .with_context(|| format!("canonical month input is missing {name}"))?
-        .bool()
-        .with_context(|| format!("canonical month column {name} is not Boolean"))?
-        .get(row))
-}
-
-fn encode_marker(digest: &mut Sha256, present: bool) {
-    digest.update([u8::from(present)]);
-}
-
-fn encode_string(digest: &mut Sha256, value: Option<&str>) {
-    encode_marker(digest, value.is_some());
-    if let Some(value) = value {
-        digest.update((value.len() as u64).to_be_bytes());
-        digest.update(value.as_bytes());
-    }
-}
-
-fn encode_i64(digest: &mut Sha256, value: Option<i64>) {
-    encode_marker(digest, value.is_some());
-    if let Some(value) = value {
-        digest.update(value.to_be_bytes());
-    }
-}
-
-fn encode_i32(digest: &mut Sha256, value: Option<i32>) {
-    encode_marker(digest, value.is_some());
-    if let Some(value) = value {
-        digest.update(value.to_be_bytes());
-    }
-}
-
-fn encode_bool(digest: &mut Sha256, value: Option<bool>) {
-    encode_marker(digest, value.is_some());
-    if let Some(value) = value {
-        digest.update([u8::from(value)]);
+    fn row(&self, row: usize) -> CanonicalRow<'_> {
+        CanonicalRow {
+            event_timestamp: self.event_timestamp.get(row),
+            event_user_id: self.event_user_id.get(row),
+            event_user_text_historical: self.event_user_text_historical.get(row),
+            event_user_text: self.event_user_text.get(row),
+            event_user_is_bot_by: self.event_user_is_bot_by.get(row),
+            event_user_is_anonymous: self.event_user_is_anonymous.get(row),
+            event_user_is_temporary: self.event_user_is_temporary.get(row),
+            page_id: self.page_id.get(row),
+            page_title: self.page_title.get(row),
+            page_namespace: self.page_namespace.get(row),
+            revision_id: self.revision_id.get(row),
+            revision_text_bytes_diff: self.revision_text_bytes_diff.get(row),
+            is_reverted: self.is_reverted.get(row),
+            is_minor: self.is_minor.get(row),
+        }
     }
 }
 
 struct SortedRun {
     reader: storage::SequentialParquetReader,
-    batch: Option<DataFrame>,
+    /// The batch that holds the current row; `None` after the last row.
+    columns: Option<Columns>,
     row: usize,
-    previous: Option<CanonicalRow>,
 }
 
 impl SortedRun {
@@ -186,36 +174,45 @@ impl SortedRun {
         );
         let reader = reader_result?;
         validate_schema(&reader.schema_frame()?)?;
-        Ok(Self {
+        let mut run = Self {
             reader,
-            batch: None,
+            columns: None,
             row: 0,
-            previous: None,
-        })
+        };
+        run.columns = run.next_columns()?;
+        Ok(run)
     }
 
-    fn next_row(&mut self) -> Result<Option<CanonicalRow>> {
-        loop {
-            if let Some(batch) = &self.batch
-                && self.row < batch.height()
-            {
-                let row = CanonicalRow::from_frame(batch, self.row)?;
-                self.row += 1;
-                if let Some(previous) = &self.previous {
-                    ensure!(
-                        previous <= &row,
-                        "canonical month input fragment violates the logical row order"
-                    );
-                }
-                self.previous = Some(row.clone());
-                return Ok(Some(row));
-            }
-            self.batch = self.reader.next_batch()?;
+    fn next_columns(&mut self) -> Result<Option<Columns>> {
+        let batch = self.reader.next_batch()?;
+        let batch = batch.filter(|batch| batch.height() > 0);
+        batch.as_ref().map(Columns::new).transpose()
+    }
+
+    fn current(&self) -> Option<CanonicalRow<'_>> {
+        self.columns.as_ref().map(|columns| columns.row(self.row))
+    }
+
+    fn advance(&mut self) -> Result<()> {
+        let columns = self.columns.take().context("no current canonical row")?;
+        let previous = columns.row(self.row);
+        self.row += 1;
+        let next = if self.row < columns.rows {
+            None
+        } else {
             self.row = 0;
-            if self.batch.is_none() {
-                return Ok(None);
-            }
-        }
+            Some(self.next_columns()?)
+        };
+        let following = match &next {
+            None => Some(columns.row(self.row)),
+            Some(next) => next.as_ref().map(|next| next.row(0)),
+        };
+        ensure!(
+            following.is_none_or(|following| previous <= following),
+            "canonical month input fragment violates the logical row order"
+        );
+        self.columns = next.unwrap_or(Some(columns));
+        Ok(())
     }
 }
 
@@ -285,32 +282,32 @@ pub(crate) fn compute(
         .iter()
         .map(|path| SortedRun::new(path))
         .collect::<Result<Vec<_>>>()?;
-    let mut heap = BinaryHeap::new();
-    for (run, reader) in runs.iter_mut().enumerate() {
-        if let Some(row) = reader.next_row()? {
-            heap.push(Reverse((row, run)));
-        }
-    }
     let mut digest = Sha256::new();
     digest_header(&mut digest);
+    let mut encoded = Vec::new();
     let mut rows = 0_u64;
-    while let Some(Reverse((row, run))) = heap.pop() {
+    loop {
+        let current = runs.iter().enumerate();
+        let current = current.filter_map(|(run, reader)| Some((reader.current()?, run)));
+        let Some((row, run)) = current.min() else {
+            break;
+        };
         let timestamp = row
             .event_timestamp
-            .as_deref()
             .context("canonical month row has no event timestamp")?;
         ensure!(
             timestamp.starts_with(event_month),
             "canonical month row escaped event-month partition"
         );
-        row.update_digest(&mut digest);
-        rows = rows
-            .checked_add(1)
-            .context("canonical month row overflow")?;
-        if let Some(next) = runs[run].next_row()? {
-            heap.push(Reverse((next, run)));
+        row.encode(&mut encoded);
+        if encoded.len() >= DIGEST_BYTES {
+            digest.update(&encoded);
+            encoded.clear();
         }
+        rows += 1;
+        runs[run].advance()?;
     }
+    digest.update(&encoded);
     ensure!(rows > 0, "canonical month cannot be empty");
     Ok(MonthIdentity {
         schema_version: RECEIPT_SCHEMA_VERSION,
@@ -475,13 +472,12 @@ pub(crate) fn ensure_snapshot_inventory(
         !partitions.is_empty(),
         "compacted generation has no metric-input months"
     );
-    let mut identities = Vec::with_capacity(partitions.len());
-    for partition in partitions {
-        let identity = compute(wiki, &partition.year_month, partition.files)?;
+    let identities = storage::side_by_side(&partitions, |partition| {
+        let identity = compute(wiki, &partition.year_month, partition.files.clone())?;
         let path = receipt_path(data_dir, wiki, snapshot, &identity.event_month)?;
         write_receipt(&path, &identity)?;
-        identities.push(identity);
-    }
+        Ok(identity)
+    })?;
     let inventory = MonthInventory {
         schema_version: RECEIPT_SCHEMA_VERSION,
         wiki: wiki.to_string(),
@@ -625,6 +621,32 @@ mod tests {
         let duplicate = duplicate?;
         assert_ne!(duplicate.digest, left.digest);
         assert_eq!(duplicate.rows, 5);
+        Ok(())
+    }
+
+    #[test]
+    fn digest_matches_an_independent_implementation() -> Result<()> {
+        let root = TestDir::new()?;
+        let path = root.path().join("month.parquet");
+        parquet(&path, &[1, 2])?;
+        let identity = compute("testwiki", "2024-02", vec![path])?;
+        // Computed in Python from the encoding rules.
+        let expected = "3e9f5139b9cf8c59d82470f6c832eb4f1ae34516af763096a35abf2bbb3a8306";
+        assert_eq!(identity.digest, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn row_order_is_checked_across_batches() -> Result<()> {
+        let root = TestDir::new()?;
+        let path = root.path().join("month.parquet");
+        let mut revisions: Vec<i64> = (0..BATCH_ROWS as i64 + 1).collect();
+        parquet(&path, &revisions)?;
+        let identity = compute("testwiki", "2024-02", vec![path.clone()])?;
+        assert_eq!(identity.rows, revisions.len() as u64);
+        revisions[BATCH_ROWS] = 5;
+        parquet(&path, &revisions)?;
+        assert!(compute("testwiki", "2024-02", vec![path]).is_err());
         Ok(())
     }
 
