@@ -30,8 +30,7 @@ ssh -o BatchMode=yes login.toolforge.org 'become wiki-economics bash -s' < scrip
 1. Read the live registry, `/data/project/wiki-economics/config/wiki-lifecycle.json`.
    The copy in Git is only the starting version. Languages waiting for a test
    have `publication=hidden` and `refresh=qualification`.
-2. Register missing ones on the admin page
-   (`https://wiki-economics.toolforge.org/admin`).
+2. Missing ones are registered by `onboard` in step 2.
 3. Compare the history files in
    `/public/dumps/public/other/mediawiki_history/<month>/<wiki>/` with
    `YEARLY_SOURCE_POLICIES` in `src/snapshot_plan.rs`. An edition with yearly
@@ -40,25 +39,23 @@ ssh -o BatchMode=yes login.toolforge.org 'become wiki-economics bash -s' < scrip
 
 ## 2. Test privately
 
-Check the room first with `kubectl get pods`: the account has 24 GB, a lane
-uses 6 GB, and the hourly registrations and the publisher need 6 GB too. Keep
-to two lanes, or one while another heavy job runs.
+Requests go to the project's own queue over SSH. No browser is needed; it is
+the same as using the admin page.
 
 ```sh
-ssh -o BatchMode=yes login.toolforge.org 'become wiki-economics bash -c "mkdir -p ~/scratch/onboard && cat > ~/scratch/onboard/new.sh && chmod +x ~/scratch/onboard/new.sh && mv ~/scratch/onboard/new.sh ~/scratch/onboard/lane.sh"' \
-  < .claude/skills/onboard-language/scripts/lane.sh
-# then, as the tool account, once per lane (a, b) with the same list:
-toolforge jobs run onboard-a --image tool-wiki-economics/tool-wiki-economics:latest \
-  --command "/data/project/wiki-economics/scratch/onboard/lane.sh a 2026-11 etwiki kkwiki" \
-  --mem 6Gi --cpu 2 --mount all --no-filelog
+scripts/admin-request.sh onboard etwiki   # not registered yet
+scripts/admin-request.sh test etwiki      # registered and hidden
+scripts/admin-request.sh status
 ```
 
-Keep the `mv`: writing over a script that a lane is running breaks that lane.
+Send them all at once if you like: workers take them one at a time, each in a
+fresh container, and leave room for the hourly jobs. Do not run several
+languages in one container of your own: the disk cache of the first ones counts
+as used memory and the memory guard then refuses the next.
 
-Results are in `~/scratch/onboard/results`, one line per language. For a
-failure, read the end of
-`~/capacity/qualifications/<wiki>/<run>/logs/qualification.log`, fix the cause,
-remove `claims/<wiki>` and run it again.
+If one fails, read its log in
+`/data/project/wiki-economics/output/_admin/operations/logs/<request>.log`, fix
+the cause and send `test` again.
 
 ## 3. Check the test on Toolforge
 
@@ -70,7 +67,6 @@ Every language must say `OK`. The check compares each result file with its
 receipt, and looks for all statistics, the newest month and the article themes.
 Then judge what it cannot:
 
-- `exit=0` in `results`, and no `oom_kill` in the job.
 - Row counts that make sense next to a live language of similar size.
 - `minimums_to_set`: the row minimums needed at promotion, about 90% of what
   was measured. A small language legitimately has fewer rows. A large one with
@@ -90,12 +86,17 @@ both. A deploy after the test does not require testing again.
 
 ## 5. Promote
 
-Ask the user, naming the languages. On the admin page open each language and
-promote the exact run that was checked, as published and **scheduled**, with
-the row minimums from step 3. If a login is needed, the user does it.
+Ask the user, naming the languages. Then promote the exact run that was
+checked, with the row minimums from step 3, one language after another:
 
-The publisher then runs by itself; registrations follow at 48 minutes past the
-hour. Expect a few hours for several languages.
+```sh
+scripts/admin-request.sh promote etwiki run=<run> page_weekly_edits=4000000 wait
+```
+
+This publishes the language and schedules its monthly updates. Wait for each
+one to succeed: a promotion changes the registry, so one that was queued at the
+same time is refused. The publisher then runs by itself; registrations follow
+at 48 minutes past the hour.
 
 ## 6. Prove it is live
 
@@ -110,8 +111,7 @@ still open. Finally open a new language on the public site and look at a chart.
 
 ## 7. Clean up
 
-Delete `~/scratch/onboard`, the finished `onboard-*` jobs, and your own files
-on the Mac. Once a language is live, its test run under
+Delete scratch files that you created, on Toolforge and on the Mac. Once a language is live, its test run under
 `~/capacity/qualifications/<wiki>/<run>` can lose its bulky files (`.parquet`,
 `.tmp`, `.download`), but keep `qualification.json` and the logs: the project's
 records refer to them. Look before deleting anything you did not create.

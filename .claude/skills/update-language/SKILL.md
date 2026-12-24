@@ -53,8 +53,8 @@ Log files keep old runs. Match the run ID and time before believing an error.
 ## 3. Step in only where needed
 
 - **Waiting for Wikimedia or a worker:** do nothing; say when it runs next.
-- **In quarantine:** read the recorded error, fix the cause, then retry that
-  task on the admin page.
+- **In quarantine:** read the recorded error, fix the cause, then retry it:
+  `scripts/admin-request.sh retry <wiki> <task>`.
 - **"no production capacity qualification" or "not publication-eligible":** the
   deployed program lacks an entry; do step 4 of `onboard-language`.
 - **A yearly file is missing:** compare the folder with `YEARLY_SOURCE_POLICIES`
@@ -63,7 +63,7 @@ Log files keep old runs. Match the run ID and time before believing an error.
 - **Fewer rows than the minimum:** treat it as a data problem until you have
   shown why the drop is real.
 - **A rebuild after a code change:** deploy first (`toolforge-deploy`), then
-  prepare the exact month on the admin page. Try one small language and check
+  `scripts/admin-request.sh prepare <wiki> <month> wait`. Try one small language and check
   it before starting the rest.
 
 Before a rebuild, note the language's current rows and run from
