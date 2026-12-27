@@ -52,11 +52,11 @@
   mem: 1Gi
   cpu: "1"
 
-# Each start handles one language in a fresh container and an idle start ends
-# within seconds, so frequent starts keep the gap between languages short.
+# A start takes languages one after another while its container has free memory,
+# for up to 50 minutes. An idle start ends within seconds.
 - name: wiki-econ-fleet-small-a
   image: tool-wiki-economics/tool-wiki-economics:latest
-  command: deploy/toolforge/run-fleet-worker.sh small small-a --once
+  command: deploy/toolforge/run-fleet-chain.sh small small-a
   schedule: "5,15,25,35,45,55 * * * *"
   filelog: true
   mount: all
@@ -65,7 +65,7 @@
 
 - name: wiki-econ-fleet-small-b
   image: tool-wiki-economics/tool-wiki-economics:latest
-  command: deploy/toolforge/run-fleet-worker.sh small small-b --once
+  command: deploy/toolforge/run-fleet-chain.sh small small-b
   schedule: "9,19,29,39,49,59 * * * *"
   filelog: true
   mount: all
@@ -74,7 +74,7 @@
 
 - name: wiki-econ-fleet-medium
   image: tool-wiki-economics/tool-wiki-economics:latest
-  command: deploy/toolforge/run-fleet-worker.sh medium_large medium-1 --once
+  command: deploy/toolforge/run-fleet-chain.sh medium_large medium-1
   schedule: "2,12,22,32,42,52 * * * *"
   filelog: true
   mount: all
@@ -83,7 +83,7 @@
 
 - name: wiki-econ-fleet-medium-b
   image: tool-wiki-economics/tool-wiki-economics:latest
-  command: deploy/toolforge/run-fleet-worker.sh medium_large medium-2 --once
+  command: deploy/toolforge/run-fleet-chain.sh medium_large medium-2
   schedule: "7,17,27,37,47,57 * * * *"
   filelog: true
   mount: all

@@ -2094,6 +2094,29 @@ impl SequentialParquetReader {
         })
     }
 
+    /// Read neighbouring small row groups in one request, up to the batch size.
+    ///
+    /// Every request opens the file again and passes over all earlier row
+    /// groups, so hundreds of tiny ones cost far more than their rows.
+    pub(crate) fn joining_row_groups(mut self, maximum_batch_rows: usize) -> Self {
+        let mut joined: Vec<ParquetBatchSlice> = Vec::new();
+        for slice in std::mem::take(&mut self.slices) {
+            match joined.last_mut() {
+                Some(last) if last.rows + slice.rows <= maximum_batch_rows => {
+                    last.rows += slice.rows;
+                    // Row groups follow each other in the file. Without both
+                    // ranges the cache is released when the reader closes.
+                    let ranges = last.completed_byte_range.zip(slice.completed_byte_range);
+                    last.completed_byte_range =
+                        ranges.map(|((start, _), (next, length))| (start, next + length - start));
+                }
+                _ => joined.push(slice),
+            }
+        }
+        self.slices = joined;
+        self
+    }
+
     pub(crate) fn rows(&self) -> usize {
         self.rows
     }
@@ -2705,6 +2728,44 @@ mod tests {
             parallel_values.extend(batch.column("key")?.i64()?.into_no_null_iter());
         }
         assert_eq!(parallel_values, [1, 2, 3, 4, 5]);
+        Ok(())
+    }
+
+    #[test]
+    fn sequential_parquet_reader_joins_small_row_groups_within_the_batch_size() -> Result<()> {
+        let directory = TestDir::new()?;
+        let path = directory.path().join("joined.parquet");
+        let mut writer: Option<polars::io::parquet::write::BatchedWriter<File>> = None;
+        let mut next = 0_i64;
+        for size in [1, 2, 7, 1, 23, 5] {
+            let frame = df!("key" => (next..next + size).collect::<Vec<_>>())?;
+            next += size;
+            if writer.is_none() {
+                writer = Some(ParquetWriter::new(File::create(&path)?).batched(frame.schema())?);
+            }
+            writer
+                .as_mut()
+                .context("writer was created above")?
+                .write_batch(&frame)?;
+        }
+        writer.context("fixture has rows")?.finish()?;
+
+        let mut reader = SequentialParquetReader::new(&path, None, 10)?.joining_row_groups(10);
+        // Joined ranges end where their last complete row group ends.
+        for pair in reader.slices.windows(2) {
+            let ranges = (pair[0].completed_byte_range, pair[1].completed_byte_range);
+            if let (Some((start, length)), Some((next, _))) = ranges {
+                assert!(start + length <= next);
+            }
+        }
+        let mut heights = Vec::new();
+        let mut values = Vec::new();
+        while let Some(batch) = reader.next_batch()? {
+            heights.push(batch.height());
+            values.extend(batch.column("key")?.i64()?.into_no_null_iter());
+        }
+        assert_eq!(heights, [10, 1, 10, 10, 8]);
+        assert!(values.into_iter().eq(0..next));
         Ok(())
     }
 

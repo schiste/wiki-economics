@@ -12,6 +12,7 @@ Compare manual reviews with estimated automatic patrols and see how many editors
 
 ```js
 import {filterRows, aggregatePatrolByPeriod, makeRowsLoader, makeJsonLoader, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading} from "./components/filters.js"
+import {periodAxis} from "./components/period-axis.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
 const meta = await FileAttachment("data/meta_patrol.json").json()
@@ -111,14 +112,14 @@ Number of logged patrol events in each selected calendar period. One revision ca
 </div>
 
 ```js
-const tick = Math.max(1, Math.floor(data.length / 20))
+const periodTicks = periodAxis(data.map(d => d.period))
 ```
 
 ```js
 withExport(Plot.plot({
   width,
   height: 320,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tick === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {grid: true, label: "Patrol events"},
   marks: [
     Plot.barY(data, {x: "period", y: "total_patrols", fill: "steelblue"}),
@@ -152,7 +153,7 @@ How many revisions appear to have been reviewed?
 withExport(Plot.plot({
   width,
   height: 320,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tick === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {grid: true, label: "% of revisions patrolled", domain: [0, 100]},
   marks: [
     Plot.areaY(coverageData, {x: "period", y: "adjusted_coverage_pct", fill: "#d49a37", fillOpacity: 0.08}),
@@ -190,14 +191,14 @@ How long do logged reviews take?
 
 ```js
 const latData = data.filter(d => d.median_latency_hours != null)
-const latTick = Math.max(1, Math.floor(latData.length / 20))
+const latencyPeriodTicks = periodAxis(latData.map(d => d.period))
 ```
 
 ```js
 latData.length ? withExport(Plot.plot({
   width,
   height: 320,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % latTick === 0},
+  x: {type: "band", ...latencyPeriodTicks(width)},
   y: {grid: true, label: "Hours to patrol"},
   marks: [
     Plot.areaY(latData, {x: "period", y: "p90_latency_hours", fill: "tomato", fillOpacity: 0.1}),
@@ -239,7 +240,7 @@ const fragData = data
 fragData.length ? withExport(Plot.plot({
   width,
   height: 320,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tick === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {grid: true, label: "% of patrollers needed for 50% of work"},
   marks: [
     Plot.areaY(fragData, {x: "period", y: "fragility_pct", fill: "var(--theme-foreground-focus)", fillOpacity: 0.12}),
@@ -282,7 +283,7 @@ const stackData = data.flatMap(d => [
 withExport(Plot.plot({
   width,
   height: 320,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % (tick * 2) === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {grid: true, label: "Patrol events"},
   color: {legend: true, domain: ["New pages", "Diffs"], range: ["#397fbd", "#d49a37"]},
   marks: [

@@ -10,7 +10,7 @@
 }
 :root[data-theme="light"] .experiment { --exp-people: #b9822b; --exp-bots: #3674a8; }
 :root[data-theme="dark"] .experiment { --exp-people: #c08a35; --exp-bots: #4f86c0; }
-#observablehq-main .experiment h2 { max-width: none; margin: 0 0 .4rem; border: 0; font: 600 clamp(1.5rem, 3.2vw, 2.2rem)/1.15 var(--wk-serif); }
+#observablehq-main .experiment h2 { max-width: none; margin: 0 0 .4rem; border: 0; font: 600 clamp(1.35rem, 2.4vw, 1.75rem)/1.2 var(--wk-serif); }
 #observablehq-main .experiment > p { max-width: 62ch; margin-top: 0; color: var(--wk-text-secondary); }
 #observablehq-main .exp-button {
   min-height: 2.5rem; padding: .4rem 1rem; border: 1px solid var(--wk-border-accent); border-radius: var(--wk-radius);
@@ -73,6 +73,7 @@
 #observablehq-main .tug-dot { cursor: pointer; transition: transform .8s ease-in-out, opacity .3s; outline: none; }
 #observablehq-main .tug-dot circle { fill: var(--theme-background); stroke: var(--tug); stroke-width: 2; }
 #observablehq-main .tug-dot text { fill: var(--wk-text-primary); font: 11px var(--wk-sans); }
+#observablehq-main .tug-dot .tug-long { font-size: 7.5px; }
 #observablehq-main .tug-dot:hover circle, #observablehq-main .tug-dot:focus-visible circle { stroke: var(--wk-text-primary); }
 #observablehq-main .tug-dot[aria-pressed="true"] circle { fill: var(--wk-text-primary); stroke: var(--wk-text-primary); }
 #observablehq-main .tug-dot[aria-pressed="true"] text { fill: var(--theme-background); font-weight: 600; }
@@ -169,6 +170,7 @@
 @media (max-width: 860px) {
   #observablehq-main .tree-axis { font-size: 25px; }
   #observablehq-main .tug-dot text { font-size: 14px; }
+  #observablehq-main .tug-dot .tug-long { font-size: 9.5px; }
   #observablehq-main .experiment { margin-bottom: 3.5rem; scroll-margin-top: 4.5rem; }
   #observablehq-main .rings, #observablehq-main .tug, #observablehq-main .flower, #observablehq-main .stays-board { grid-template-columns: minmax(0, 1fr); }
   #observablehq-main .rings-caption { min-height: 15rem; }

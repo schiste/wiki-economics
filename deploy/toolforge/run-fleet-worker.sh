@@ -99,6 +99,11 @@ process.exit(ready?.schema_version === 2
 NODE
 }
 
+# Tell run-fleet-chain.sh that this start found work.
+report_work() {
+  if [ -n "${WIKI_ECON_WORKER_HANDLED_FILE:-}" ]; then echo handled >> "$WIKI_ECON_WORKER_HANDLED_FILE"; fi
+}
+
 # Admin requests use the same fixed resource class as the worker. The isolated
 # class is capacity-admitted before this point and handles only lifecycle-pinned
 # work; its candidate rebuild command also applies the isolated preparation profile.
@@ -107,7 +112,7 @@ node "${WIKI_ECON_ADMIN_DISPATCHER:-$ROOT/deploy/toolforge/admin-dispatcher.cjs}
 admin_status=$?
 set -e
 case "$admin_status" in
-  0) exit 0 ;;
+  0) report_work; exit 0 ;;
   75) ;;
   *) exit "$admin_status" ;;
 esac
@@ -231,6 +236,7 @@ process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.tas
   trap - EXIT INT TERM
   unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT WIKI_ECON_PREPARE_REBUILD
   publish_requested
+  report_work
 
   if [ "$once" -eq 1 ]; then
     exit 0

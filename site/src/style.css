@@ -1911,8 +1911,9 @@ body.wk-loading .wk-progress-status {
 }
 .comparison-controls, .comparison-wikis { min-width:0; font: var(--wk-control-font); }
 .comparison-wikis { border:0; margin:0; padding:0; }
-.comparison-wikis > div { display:flex; gap:.1rem .7rem; flex-wrap:wrap; }
-.comparison-wikis label { display:flex; align-items:center; gap:.25rem; min-height:var(--wk-control-height); cursor:pointer; }
+.comparison-wikis > div, .edition-chips { display:flex; align-items:center; gap:var(--wk-control-gap); flex-wrap:wrap; }
+.edition-chips { margin:0; padding:0; list-style:none; }
+.edition-chips li { margin:0; padding:0; }
 .comparison-options { margin-top:.8rem; }
 .comparison-option { min-width:0; display:grid; gap:.3rem; max-width:100%; }
 .comparison-option[hidden], .comparison-controls.filters-collapsed :is(.comparison-options,.comparison-wikis) { display:none; }

@@ -13,6 +13,7 @@ Select two to five editions. Compare editor counts, percentages or changes from 
 ```js
 import {filterSummary} from "./components/filter-summary.js"
 import {editionName} from "./components/filters.js"
+import {editionChips} from "./components/edition-chips.js"
 import {comparisonYears, readComparison, comparisonURL, comparisonSeries} from "./components/compare.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
@@ -21,7 +22,7 @@ const wikis = Object.keys(editions).filter(wiki => editions[wiki].history.length
   .sort((a, b) => editionName(a).localeCompare(editionName(b)))
 const years = comparisonYears(editions, wikis)
 const initial = readComparison(location.search, wikis, years)
-const boxes = wikis.map(wiki => html`<input type="checkbox" value=${wiki} checked=${initial.wikis.includes(wiki)}>`)
+const editionsInput = editionChips(wikis, initial.wikis)
 const metricInput = html`<select aria-label="Metric">
   <option value="newcomers" selected=${initial.metric === "newcomers"}>New editors by first edit year</option>
   <option value="retention" selected=${initial.metric === "retention"}>Editor survival by cohort age</option>
@@ -37,9 +38,7 @@ const cohortLabel = html`<label class="comparison-option">First-edit cohort ${co
 const status = html`<span role="status"></span>`
 const controls = html`<form class="filters-bar comparison-controls" aria-label="Comparison filters">
   <div class="filter-fields">
-  <fieldset class="comparison-wikis"><legend>Wikipedia editions</legend>
-    <div>${boxes.map(box => html`<label>${box}${editionName(box.value)}</label>`)}</div>
-  </fieldset>
+  ${editionsInput}
   <div class="comparison-options">
     <label class="comparison-option">Metric ${metricInput}</label>
     <label class="comparison-option">Measurement ${modeInput}</label>
@@ -50,7 +49,7 @@ const controls = html`<form class="filters-bar comparison-controls" aria-label="
 </form>`
 Object.defineProperty(controls, "value", {
   get: () => ({
-    wikis: boxes.filter(box => box.checked).map(box => box.value),
+    wikis: editionsInput.value,
     metric: metricInput.value,
     mode: modeInput.value,
     cohort: cohortInput.value ? Number(cohortInput.value) : undefined,
@@ -58,7 +57,6 @@ Object.defineProperty(controls, "value", {
 })
 function syncComparison() {
   const selection = controls.value
-  for (const box of boxes) box.disabled = selection.wikis.length >= 5 && !box.checked
   cohortLabel.hidden = selection.metric !== "retention"
   status.textContent = selection.wikis.length < 2
     ? "Showing no comparison. Choose at least two editions."

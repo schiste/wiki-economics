@@ -10,6 +10,7 @@ See how many editors make half the edits and how that share changes over time.
 
 ```js
 import {aggregateInequalityByPeriod, makeRowsLoader, makeJsonLoader, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
+import {periodAxis} from "./components/period-axis.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
 const meta = await FileAttachment("data/meta_inequality.json").json()
@@ -51,7 +52,7 @@ if (useDefaults) {
 } finally {
   doneLoading()
 }
-const tickStep = Math.max(1, Math.floor(ineqData.length / 20))
+const periodTicks = periodAxis(ineqData.map(d => d.period))
 const latest = ineqData.length > 0 ? ineqData[ineqData.length - 1] : null
 const metricValue = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : "—"
 ```
@@ -106,7 +107,7 @@ const fragility = ineqData
 fragility.length ? withExport(Plot.plot({
   width,
   height: 400,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {grid: true, label: "% of editors needed for 50% of output"},
   marks: [
     Plot.areaY(fragility, {x: "period", y: "fragility_pct", fill: "steelblue", fillOpacity: 0.2}),
@@ -140,7 +141,7 @@ How evenly are edits spread across individual editors?
 ineqData.some(d => Number.isFinite(d.gini)) ? withExport(Plot.plot({
   width,
   height: 400,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {grid: true, label: "Gini coefficient", domain: [0, 1]},
   marks: [
     Plot.areaY(ineqData, {x: "period", y: "gini", fill: "tomato", fillOpacity: 0.2}),
@@ -173,7 +174,7 @@ The standard Gini coefficient is applied directly to every editor's total edits 
 withExport(Plot.plot({
   width,
   height: 400,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {grid: true, label: "Theil T index"},
   marks: [
     Plot.areaY(ineqData, {x: "period", y: "theil", fill: "var(--theme-foreground-focus)", fillOpacity: 0.15}),
@@ -204,7 +205,7 @@ The Theil T index is an entropy-based inequality measure computed directly from 
 ineqData.some(d => Number.isFinite(d.palma)) ? withExport(Plot.plot({
   width,
   height: 400,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {grid: true, label: "Palma ratio"},
   marks: [
     Plot.areaY(ineqData, {x: "period", y: "palma", fill: "orange", fillOpacity: 0.2}),

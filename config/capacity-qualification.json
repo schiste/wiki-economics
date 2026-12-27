@@ -393,6 +393,55 @@
       "required_bucket_counts": [256],
       "publication_eligible": true
     },
+    "bewiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "kawiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "slwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "tawiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "azbwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "minwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "nnwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
     "cywiki": {
       "qualified_workload_profiles": ["small"],
       "qualified_workload_bucket_counts": [256],

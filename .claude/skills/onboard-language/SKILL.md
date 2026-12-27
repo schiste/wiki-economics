@@ -48,8 +48,8 @@ scripts/admin-request.sh test etwiki      # registered and hidden
 scripts/admin-request.sh status
 ```
 
-Send them all at once if you like: workers take them one at a time, each in a
-fresh container, and leave room for the hourly jobs. Do not run several
+Send them all at once if you like: workers take them one after another
+and start a fresh container when memory fills up or a test fails. Do not run several
 languages in one container of your own: the disk cache of the first ones counts
 as used memory and the memory guard then refuses the next.
 

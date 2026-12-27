@@ -1,4 +1,4 @@
-/** The tool's static server sends raw files without HTTP gzip encoding. */
+/** The server does not compress WebAssembly, so the site ships it compressed. */
 export async function compressedWasmResponse(compressedUrl, rawUrl, {
   fetchImpl = (...args) => fetch(...args),
   DecompressionStreamImpl = globalThis.DecompressionStream,

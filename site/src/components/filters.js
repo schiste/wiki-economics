@@ -27,6 +27,7 @@ import {installExploration} from "./explore.js";
 installExploration();
 
 import {filterSummary} from "./filter-summary.js";
+import {isValidPeriod, normalizeRangeSelection, openRange} from "./filter-range.js";
 import {readPersistedFilters, writePersistedFilters} from "./filter-storage.js";
 import {editionName, createWikiPicker, bucketActions, rangeActions} from "./filter-controls.js";
 export {editionName, createWikiPicker, bucketActions};
@@ -244,7 +245,6 @@ export function fmtBytes(n) {
 
 const USER_TYPE_OPTIONS = ["registered", "temporary", "anonymous", "bot"];
 const GRANULARITY_OPTIONS = ["month", "quarter", "year"];
-const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /**
  * Read filter overrides from the page's URL query string, so a shared link
@@ -347,10 +347,6 @@ function fallbackRange(rangeByWiki, maxMonth = null) {
   };
 }
 
-function isValidPeriod(period) {
-  return typeof period === "string" && PERIOD_RE.test(period);
-}
-
 function normalizeAllowedSelection(selected, allowedValues, fallbackValues) {
   if (Array.isArray(selected)) {
     return selected.filter(value => allowedValues.includes(value));
@@ -364,21 +360,6 @@ function normalizeNamespaces(selected, allowedValues, fallbackValues) {
   }
   const fallback = fallbackValues.filter(value => allowedValues.includes(value));
   return fallback.length > 0 ? fallback : (allowedValues.length > 0 ? [allowedValues[0]] : []);
-}
-
-function normalizeRangeSelection(selection, range) {
-  if (!range) return {startPeriod: "", endPeriod: ""};
-  let startPeriod = isValidPeriod(selection?.startPeriod) ? selection.startPeriod : range.mn;
-  let endPeriod = isValidPeriod(selection?.endPeriod) ? selection.endPeriod : range.mx;
-  if (range.mn && startPeriod < range.mn) startPeriod = range.mn;
-  if (range.mx && startPeriod > range.mx) startPeriod = range.mx;
-  if (range.mn && endPeriod < range.mn) endPeriod = range.mn;
-  if (range.mx && endPeriod > range.mx) endPeriod = range.mx;
-  if (startPeriod && endPeriod && startPeriod > endPeriod) {
-    startPeriod = range.mn;
-    endPeriod = range.mx;
-  }
-  return {startPeriod, endPeriod};
 }
 
 function persistedRangeForWiki(persisted, wiki) {
@@ -639,6 +620,8 @@ export function createFilterBar({
     return v;
   }
 
+  const availableRange = wiki => rangeByWiki.get(wiki) ?? fallbackRange(rangeByWiki, derivedMaxMonth);
+
   // Filter description (updated on every change)
   const description = html`<span role="status"></span>`;
   const descEl = filterSummary(description);
@@ -692,13 +675,11 @@ export function createFilterBar({
     }
     updateDesc();
     const value = getValue();
+    const range = openRange(value, availableRange(value.wiki));
     const existing = readPersistedFilters() ?? {};
     const persistedRanges = {
       ...(existing.rangeByWiki ?? {}),
-      [value.wiki]: {
-        startPeriod: value.startPeriod,
-        endPeriod: value.endPeriod
-      }
+      [value.wiki]: range
     };
     const persistedNamespaces = {
       ...(existing.namespacesByWiki ?? {}),
@@ -710,19 +691,17 @@ export function createFilterBar({
       wiki: value.wiki,
       userTypes: value.userTypes,
       granularity: value.granularity,
-      startPeriod: value.startPeriod,
-      endPeriod: value.endPeriod,
+      ...range,
       namespaces: value.namespaces,
       rangeByWiki: persistedRanges,
       namespacesByWiki: persistedNamespaces,
       extra
     });
-    writeUrlFilters(value, extraKeys, new URLSearchParams(location.search));
+    writeUrlFilters({...value, ...range}, extraKeys, new URLSearchParams(location.search));
     container.dispatchEvent(new Event("input", {bubbles: true}));
   };
 
-  const presets = rangeActions(startInput, endInput, () =>
-    rangeByWiki.get(wikiInput.value) ?? fallbackRange(rangeByWiki, derivedMaxMonth), dispatch);
+  const presets = rangeActions(startInput, endInput, () => availableRange(wikiInput.value), dispatch);
   dateRange.after(presets);
   const reset = html`<button type="button" class="view-action">Reset filters</button>`;
   reset.onclick = () => {
@@ -791,7 +770,7 @@ export function createFilterBar({
     const currentPersisted = readPersistedFilters();
 
     // Update date range
-    const r = rangeByWiki.get(w) ?? fallbackRange(rangeByWiki, derivedMaxMonth);
+    const r = availableRange(w);
     const storedRange = normalizeRangeSelection(persistedRangeForWiki(currentPersisted, w), r);
     const si = startInput.querySelector("input");
     const ei = endInput.querySelector("input");
@@ -827,7 +806,9 @@ export function createFilterBar({
 
   // Set initial description and make the first-paint state shareable
   updateDesc();
-  writeUrlFilters(getValue(), extraKeys, new URLSearchParams(location.search));
+  const initialValue = getValue();
+  writeUrlFilters({...initialValue, ...openRange(initialValue, availableRange(initialValue.wiki))},
+    extraKeys, new URLSearchParams(location.search));
 
   return container;
 }

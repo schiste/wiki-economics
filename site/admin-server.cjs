@@ -3,7 +3,7 @@
 // - Local/dev mode: loopback-only API for scripts/dev.sh and Observable preview.
 // - VPS mode: authenticated /admin page plus authenticated /admin-api/* routes.
 
-const {streamFile} = require("./file-response.cjs");
+const {sendFile, streamFile} = require("./file-response.cjs");
 const {sendStatus} = require("./admin-status-response.cjs");
 const {matchesEntityTag, staticCacheControl, staticEntityTag} = require("./static-cache.cjs");
 const http = require("http");
@@ -389,7 +389,7 @@ function serveStaticAssetFrom(req, res, pathname, root, {isPrivate = false} = {}
   const headers = {
     "Content-Type": staticContentType(filePath),
     "Cache-Control": staticCacheControl(pathname, isPrivate),
-    ...(isPrivate ? {Vary: "Cookie"} : {}),
+    Vary: isPrivate ? "Cookie, Accept-Encoding" : "Accept-Encoding",
     ETag: staticEntityTag(filePath),
   };
   if (matchesEntityTag(req.headers["if-none-match"], headers.ETag)) {
@@ -398,12 +398,7 @@ function serveStaticAssetFrom(req, res, pathname, root, {isPrivate = false} = {}
     res.end();
     return true;
   }
-  res.writeHead(200, headers);
-  if (req.method === "HEAD") {
-    res.end();
-    return true;
-  }
-  streamFile(filePath, res);
+  sendFile(req, res, filePath, headers);
   return true;
 }
 

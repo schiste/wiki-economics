@@ -525,6 +525,10 @@ fn params_and_helper_functions_cover_edge_cases() {
         wiki_to_api_domain("frwiki"),
         Some("fr.wikipedia.org".to_string())
     );
+    assert_eq!(
+        wiki_to_api_domain("zh_min_nanwiki"),
+        Some("zh-min-nan.wikipedia.org".to_string())
+    );
     assert_eq!(wiki_to_api_domain("wiki"), None);
     assert_eq!(
         classify_user_type(Some("group"), false, false),

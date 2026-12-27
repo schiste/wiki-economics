@@ -407,7 +407,7 @@ test("hosted mode serves the isolated admin release without exposing its assets"
   for (const url of ["/_import/admin-app.0a1b2c3d.js", "/admin-assets/_import/admin-app.0a1b2c3d.js"]) {
     const hashed = await invoke(module, {url, headers: authenticated});
     assert.equal(hashed.getHeader("cache-control"), "private, max-age=31536000, immutable", url);
-    assert.equal(hashed.getHeader("vary"), "Cookie", url);
+    assert.equal(hashed.getHeader("vary"), "Cookie, Accept-Encoding", url);
     assert.equal((await invoke(module, {url, headers: {host}})).statusCode, 404, url);
   }
   const generatedRootAsset = await invoke(module, {url: "/_observablehq/client.js", headers: authenticated});

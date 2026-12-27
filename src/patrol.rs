@@ -1972,7 +1972,9 @@ fn fetch_autopatrol_groups<T: PatrolTransport + ?Sized>(
 
 fn wiki_to_api_domain(wiki: &str) -> Option<String> {
     if wiki != "wiki" && wiki.ends_with("wiki") {
-        return Some(format!("{}.wikipedia.org", &wiki[..wiki.len() - 4]));
+        // Database names use underscores where addresses use hyphens.
+        let code = wiki[..wiki.len() - 4].replace('_', "-");
+        return Some(format!("{code}.wikipedia.org"));
     }
     None
 }

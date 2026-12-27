@@ -15,6 +15,7 @@ import * as Inputs from "npm:@observablehq/inputs"
 import * as Plot from "npm:@observablehq/plot"
 import {compactFilters} from "./components/filter-summary.js"
 import {countAxis, fmtNum, toPeriod, createWikiPicker, editionName} from "./components/filters.js"
+import {periodAxis} from "./components/period-axis.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope, accountReportIndex} from "./components/account-cohorts.js"
 
@@ -121,7 +122,7 @@ const totalExcludedIndefinitelyBlocked = d3.sum(data, d => d.excluded_indefinite
 const conversion = totalCreated > 0 ? totalWithEdits / totalCreated : null
 const indefiniteBlockRate = totalCreated > 0 ? totalIndefinitelyBlocked / totalCreated : null
 const latest = data.at(-1)
-const tickStep = Math.max(1, Math.floor(data.length / 18))
+const periodTicks = periodAxis(data.map(d => d.period))
 ```
 
 ```js
@@ -168,7 +169,7 @@ report ? withExport(Plot.plot({
   width,
   marginLeft: countAxis.marginLeft,
   height: 380,
-  x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width), label: "Creation period"},
   y: {...countAxis.y, label: "Permanent local accounts created", zero: true},
   marks: [
     Plot.areaY(data, {x: "period", y: "accounts_created", fill: "#6baed6", fillOpacity: 0.2}),
@@ -193,7 +194,7 @@ report && accountScope !== ACCOUNT_SCOPE_EXCLUDE_INDEFINITE ? withExport(Plot.pl
   marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: ["Made at least one edit", "No edits in the snapshot"], range: ["#7f1d1d", "#fca5a5"]},
-  x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width), label: "Creation period"},
   y: {...countAxis.y, label: "Accounts indefinitely locally blocked at cutoff", zero: true},
   marks: [
     Plot.barY(indefinitelyBlockedSplit, {x: "period", y: "accounts", fill: "status", order: ["Made at least one edit", "No edits in the snapshot"]}),
@@ -248,7 +249,7 @@ report ? withExport(Plot.plot({
   marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: ["Made at least one edit", "No edits in the snapshot"], range: ["#2171b5", "#cbd5e1"]},
-  x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width), label: "Creation period"},
   y: {...countAxis.y, label: "Permanent local accounts", zero: true},
   marks: [
     Plot.barY(split, {x: "period", y: "accounts", fill: "status", order: ["Made at least one edit", "No edits in the snapshot"]}),
@@ -269,7 +270,7 @@ report ? withExport(Plot.plot({
   width,
   height: 320,
   marginLeft: 55,
-  x: {type: "band", label: "Creation period", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width), label: "Creation period"},
   y: {grid: true, tickFormat: d => (100 * d).toFixed(0) + "%", label: "Ever edited", domain: [0, 1]},
   marks: [
     Plot.lineY(firstEditShares, {x: "period", y: "share", stroke: "#258b80", strokeWidth: 2}),

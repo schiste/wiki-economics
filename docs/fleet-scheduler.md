@@ -48,6 +48,12 @@ snapshot profile.
   always select it and cannot be overridden into another class. Its stages run
   sequentially so the large monthly pipeline stays within the per-job limit.
 
+A small or medium worker takes the next waiting language as soon as it finishes
+one (`deploy/toolforge/run-fleet-chain.sh`). It stops when the queue is empty,
+after 50 minutes, when a language fails, or when a fifth of its memory is in
+use. The next scheduled start then continues in a fresh container. The
+isolated worker still takes one language per start.
+
 The NFS-safe capacity admission layer accounts for both dimensions of the
 16-CPU/24-GiB namespace quota and enforces the 4-CPU cap and unchanged 6-GiB
 per-job memory ceiling. It reserves the 512 MiB web service, 512 MiB

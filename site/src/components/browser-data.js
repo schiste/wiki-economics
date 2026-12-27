@@ -139,6 +139,9 @@ export function makeRowsLoader(metrics, {
   }
 
   return async function loadRows(wiki, range = {}) {
+    // The decoder does not depend on the index, so fetch both together. A
+    // failure surfaces where the decoder is awaited below.
+    if (decode === decodeParquet) decoder().catch(() => {});
     const {index, url} = await indexAndUrl();
     const entries = selectBrowserEntries(index, metrics, wiki, {...range, optionalMetrics});
     const key = JSON.stringify([index.generation, index.cache_schema_version, wiki,

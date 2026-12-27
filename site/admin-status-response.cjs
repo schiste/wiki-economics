@@ -2,6 +2,7 @@
 
 const {promisify} = require("node:util");
 const {gzip} = require("node:zlib");
+const {acceptsGzip} = require("./file-response.cjs");
 
 const compress = promisify(gzip);
 // As much of a finished job's log as the admin page shows.
@@ -28,13 +29,6 @@ function compactStatus(status) {
   };
 }
 
-function acceptsGzip(header) {
-  return String(header || "").split(",").some((entry) => {
-    const [coding, ...parameters] = entry.trim().toLowerCase().split(/\s*;\s*/);
-    return coding === "gzip" && !parameters.some((parameter) => /^q=0(?:\.0*)?$/.test(parameter));
-  });
-}
-
 async function sendStatus(req, res, status) {
   const body = Buffer.from(JSON.stringify(compactStatus(status)));
   const compressed = acceptsGzip(req.headers["accept-encoding"]);
@@ -48,4 +42,4 @@ async function sendStatus(req, res, status) {
   res.end(payload);
 }
 
-module.exports = {FINISHED_LOG_CHARACTERS, acceptsGzip, compactStatus, sendStatus};
+module.exports = {FINISHED_LOG_CHARACTERS, compactStatus, sendStatus};
