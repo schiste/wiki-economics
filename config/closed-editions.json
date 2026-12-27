@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "description": "Wikipedias that Wikimedia has closed to editing. Their newest month only moves when global maintenance touches them, so an old one is not a sign of stale data.",
+  "wikis": [
+    "aawiki", "akwiki", "chowiki", "crwiki", "howiki", "hzwiki", "iiwiki", "kjwiki",
+    "klwiki", "krwiki", "lrcwiki", "mhwiki", "muswiki", "nawiki", "ngwiki", "pihwiki"
+  ]
+}

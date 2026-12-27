@@ -7064,13 +7064,23 @@ fn snapshot_month_index(value: &str) -> Result<i32> {
     Ok(year * 12 + month)
 }
 
+fn is_closed_edition(wiki: &str) -> Result<bool> {
+    let closed: serde_json::Value =
+        serde_json::from_str(include_str!("../config/closed-editions.json"))?;
+    let wikis = closed["wikis"]
+        .as_array()
+        .context("closed editions are not a list")?;
+    Ok(wikis.iter().any(|name| name == wiki))
+}
+
 fn validate_snapshot_cutoff(wiki: &str, snapshot: &str, cutoff: &str) -> Result<()> {
     // MediaWiki history generations can contain the partial calendar month after
     // their version label. Permit that bounded lead, while still rejecting data
-    // from a later generation or a cutoff more than two months behind.
+    // from a later generation or a cutoff more than two months behind. Nobody
+    // can edit a closed edition, so its cutoff may be any earlier month.
     let lag = snapshot_month_index(snapshot)? - snapshot_month_index(cutoff)?;
     ensure!(
-        (-1..=2).contains(&lag),
+        (-1..=2).contains(&lag) || (lag > 2 && is_closed_edition(wiki)?),
         "{wiki} cutoff {cutoff} is not plausible for snapshot {snapshot}"
     );
     Ok(())
@@ -15813,6 +15823,8 @@ mod tests {
         assert!(validate_snapshot_cutoff("nlwiki", "2026-07", "2026-08").is_ok());
         assert!(validate_snapshot_cutoff("nlwiki", "2026-07", "2026-09").is_err());
         assert!(validate_snapshot_cutoff("nlwiki", "2026-07", "2026-04").is_err());
+        assert!(validate_snapshot_cutoff("aawiki", "2026-11", "2026-02").is_ok());
+        assert!(validate_snapshot_cutoff("aawiki", "2026-11", "2027-01").is_err());
         for (kind, dtype) in [
             (Kind::String, DataType::String),
             (Kind::I32, DataType::Int32),

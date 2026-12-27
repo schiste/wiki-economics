@@ -7,6 +7,9 @@ import json
 from pathlib import Path
 
 
+SEARCH_DUMPS = Path("/public/dumps/public/other/cirrus_search_index")
+
+
 def read_json(path: Path) -> dict:
     return json.loads(path.read_text())
 
@@ -24,7 +27,9 @@ def file_problem(path: Path, record: dict) -> str | None:
 
 def themes_problem(path: Path, wiki: str, snapshot: str) -> str | None:
     if not path.is_file():
-        return "article themes are missing"
+        # Without a single article an edition has no search dump to count themes from.
+        has_search_dump = any(SEARCH_DUMPS.glob(f"*/index_name={wiki}_content"))
+        return "article themes are missing" if has_search_dump or not SEARCH_DUMPS.is_dir() else None
     themes = read_json(path)
     if (themes["wiki"], themes["snapshot"]) != (wiki, snapshot):
         return f"article themes are for {themes['wiki']} {themes['snapshot']}"
