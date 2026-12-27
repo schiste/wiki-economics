@@ -4137,23 +4137,34 @@ fn lookup_ready_candidate(
     Ok(discovered)
 }
 
+/// How many languages to authenticate at once. Each one reads dozens of small
+/// files over the network and hardly computes.
+const READY_CHECK_WORKERS: usize = 8;
+
 fn latest_ready_candidates(
     data_dir: &Path,
     output_dir: &Path,
     lifecycle_path: &Path,
 ) -> Result<Vec<(ReadyWikiCandidate, PathBuf)>> {
     let registry = load_lifecycle(lifecycle_path)?;
+    let wikis = registry
+        .wikis
+        .into_iter()
+        .filter(|(_, lifecycle)| {
+            lifecycle.publication == "published"
+                && matches!(lifecycle.refresh.as_str(), "scheduled" | "manual")
+        })
+        .map(|(wiki, _)| wiki)
+        .collect::<Vec<_>>();
+    let candidates = crate::in_parallel::map_in_order(&wikis, READY_CHECK_WORKERS, |wiki| {
+        indexed_latest_ready_candidate(data_dir, output_dir, wiki)
+    });
     let mut selected = Vec::new();
-    for (wiki, lifecycle) in registry.wikis {
-        if lifecycle.publication != "published"
-            || !matches!(lifecycle.refresh.as_str(), "scheduled" | "manual")
-        {
-            continue;
-        }
-        let Some(candidate) = indexed_latest_ready_candidate(data_dir, output_dir, &wiki)? else {
+    for (wiki, candidate) in wikis.iter().zip(candidates) {
+        let Some(candidate) = candidate? else {
             continue;
         };
-        let current = storage::current_snapshot_version(data_dir, &wiki)?;
+        let current = storage::current_snapshot_version(data_dir, wiki)?;
         ensure!(
             current
                 .as_deref()
@@ -4189,6 +4200,63 @@ fn preflight_site_source_dir(site_dist_dir: &Path, configured: Option<PathBuf>) 
     })
 }
 
+/// What one published language adds to the no-op digest.
+enum ActiveIdentity {
+    /// Neither refreshed nor active: it has no part in the digest.
+    Unmanaged,
+    /// A newer candidate waits, so the publication is not a no-op.
+    NotNewest,
+    Active(String),
+}
+
+fn active_identity(
+    data_dir: &Path,
+    output_dir: &Path,
+    wiki: &str,
+    lifecycle: &LifecycleWiki,
+    require_newest_active: bool,
+) -> Result<ActiveIdentity> {
+    let Some(active_relative) = active_candidate_relative(output_dir, wiki)? else {
+        if !matches!(lifecycle.refresh.as_str(), "scheduled" | "manual") {
+            return Ok(ActiveIdentity::Unmanaged);
+        }
+        if require_newest_active {
+            return Ok(ActiveIdentity::NotNewest);
+        }
+        let snapshot = storage::current_snapshot_version(data_dir, wiki)?
+            .with_context(|| format!("managed wiki {wiki} has no selected snapshot"))?;
+        return Ok(ActiveIdentity::Active(format!("legacy:{wiki}={snapshot}")));
+    };
+    let active_dir = output_dir.join(&active_relative);
+    let ready: ReadyWikiCandidate = read_json(&active_dir.join("ready.json"))?;
+    validate_ready_candidate_metadata(data_dir, &active_dir, &ready)?;
+    ensure!(
+        storage::current_snapshot_version(data_dir, wiki)?.as_deref()
+            == Some(ready.snapshot.as_str()),
+        "active ready candidate and snapshot pointer disagree for {wiki}"
+    );
+    if require_newest_active {
+        let (newest, newest_dir) = indexed_latest_ready_candidate(data_dir, output_dir, wiki)?
+            .context("active candidate has no indexed ready receipt")?;
+        if newest_dir != active_dir
+            || newest.snapshot != ready.snapshot
+            || newest.run_id != ready.run_id
+        {
+            return Ok(ActiveIdentity::NotNewest);
+        }
+    }
+    let reference = active_ready_reference(data_dir, output_dir, wiki)?
+        .context("active candidate has no authenticated ready reference")?;
+    ensure!(
+        reference.candidate_relative == active_relative,
+        "active ready reference path changed while composing publication digest"
+    );
+    Ok(ActiveIdentity::Active(format!(
+        "{wiki}={}",
+        reference.ready_receipt_sha256
+    )))
+}
+
 fn publication_noop_digest(
     data_dir: &Path,
     output_dir: &Path,
@@ -4212,48 +4280,22 @@ fn publication_noop_digest_for_site(
     site_dir: &Path,
 ) -> Result<Option<String>> {
     let registry = load_lifecycle(lifecycle_path)?;
+    let published = registry
+        .wikis
+        .iter()
+        .filter(|(_, lifecycle)| lifecycle.publication == "published")
+        .collect::<Vec<_>>();
+    let observed =
+        crate::in_parallel::map_in_order(&published, READY_CHECK_WORKERS, |(wiki, lifecycle)| {
+            active_identity(data_dir, output_dir, wiki, lifecycle, require_newest_active)
+        });
     let mut identities = Vec::new();
-    for (wiki, lifecycle) in &registry.wikis {
-        if lifecycle.publication != "published" {
-            continue;
+    for identity in observed {
+        match identity? {
+            ActiveIdentity::Unmanaged => {}
+            ActiveIdentity::NotNewest => return Ok(None),
+            ActiveIdentity::Active(identity) => identities.push(identity),
         }
-        let Some(active_relative) = active_candidate_relative(output_dir, wiki)? else {
-            if !matches!(lifecycle.refresh.as_str(), "scheduled" | "manual") {
-                continue;
-            }
-            if require_newest_active {
-                return Ok(None);
-            }
-            let snapshot = storage::current_snapshot_version(data_dir, wiki)?
-                .with_context(|| format!("managed wiki {wiki} has no selected snapshot"))?;
-            identities.push(format!("legacy:{wiki}={snapshot}"));
-            continue;
-        };
-        let active_dir = output_dir.join(&active_relative);
-        let ready: ReadyWikiCandidate = read_json(&active_dir.join("ready.json"))?;
-        validate_ready_candidate_metadata(data_dir, &active_dir, &ready)?;
-        ensure!(
-            storage::current_snapshot_version(data_dir, wiki)?.as_deref()
-                == Some(ready.snapshot.as_str()),
-            "active ready candidate and snapshot pointer disagree for {wiki}"
-        );
-        if require_newest_active {
-            let (newest, newest_dir) = indexed_latest_ready_candidate(data_dir, output_dir, wiki)?
-                .context("active candidate has no indexed ready receipt")?;
-            if newest_dir != active_dir
-                || newest.snapshot != ready.snapshot
-                || newest.run_id != ready.run_id
-            {
-                return Ok(None);
-            }
-        }
-        let reference = active_ready_reference(data_dir, output_dir, wiki)?
-            .context("active candidate has no authenticated ready reference")?;
-        ensure!(
-            reference.candidate_relative == active_relative,
-            "active ready reference path changed while composing publication digest"
-        );
-        identities.push(format!("{wiki}={}", reference.ready_receipt_sha256));
     }
     identities.sort();
     let (_, lifecycle_sha256) = storage::sha256_file(lifecycle_path)?;
