@@ -2104,13 +2104,11 @@ impl SequentialParquetReader {
             match joined.last_mut() {
                 Some(last) if last.rows + slice.rows <= maximum_batch_rows => {
                     last.rows += slice.rows;
+                    // Row groups follow each other in the file. Without both
+                    // ranges the cache is released when the reader closes.
+                    let ranges = last.completed_byte_range.zip(slice.completed_byte_range);
                     last.completed_byte_range =
-                        match (last.completed_byte_range, slice.completed_byte_range) {
-                            (Some((start, _)), Some((next, length))) => {
-                                Some((start, next + length - start))
-                            }
-                            (first, second) => first.or(second),
-                        };
+                        ranges.map(|((start, _), (next, length))| (start, next + length - start));
                 }
                 _ => joined.push(slice),
             }
