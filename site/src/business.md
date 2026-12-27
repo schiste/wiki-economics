@@ -12,6 +12,7 @@ Follow new editors from their first edit to later milestones. The charts also sh
 
 ```js
 import {queryGrouped, filterRows, filterActivityTiers, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, countAxis, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateChurn, aggregateCohorts, aggregateFunnel, wikiMatches} from "./components/filters.js"
+import {periodAxis} from "./components/period-axis.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {aggregateEditSurvival} from "./components/business-metrics.js"
 
@@ -256,7 +257,6 @@ const totalAllEditors = d3.sum(tierAgg, d => d.editors)
 const totalPowerEditors = d3.sum(tierAgg.filter(d => d.tier === powerTier), d => d.editors)
 const overallConversion = totalAllEditors > 0 && activityTiers.includes(powerTier) ? totalPowerEditors / totalAllEditors : null
 
-const tickStep = Math.max(1, Math.floor(churnData.length / 20))
 ```
 
 ```js
@@ -310,7 +310,7 @@ How is the editing workforce distributed across activity levels? The five edit-c
 </div>
 
 ```js
-const funnelTick = Math.max(1, Math.floor(tierAgg.filter(d => d.tier === tierOrder[0]).length / 20))
+const tierPeriodTicks = periodAxis(tierAgg.map(d => d.period))
 ```
 
 ```js
@@ -319,7 +319,7 @@ withExport(Plot.plot({
   marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
+  x: {type: "band", ...tierPeriodTicks(width)},
   y: {...countAxis.y, label: "Editors"},
   marks: [
     Plot.areaY(tierAgg.filter(d => tierOrder.includes(d.tier)), {
@@ -460,7 +460,7 @@ The rate counts edits without a recorded identity revert within the published ob
 </div>
 
 ```js
-const survTick = Math.max(1, Math.floor(survivalByPeriod.length / 20))
+const survivalPeriodTicks = periodAxis(survivalByPeriod.map(d => d.period))
 const survivalSeries = breakdown ? survivalByType : survivalByPeriod
 const survivalTypeColor = {
   legend: true,
@@ -476,7 +476,7 @@ survivalTierDataUnavailable
   width,
   height: 360,
   color: breakdown ? survivalTypeColor : undefined,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % survTick === 0},
+  x: {type: "band", ...survivalPeriodTicks(width)},
   y: {grid: true, label: "Edit survival rate", domain: [0, 1], percent: true},
   marks: [
     Plot.lineY(survivalSeries, {
@@ -522,7 +522,7 @@ withExport(Plot.plot({
   marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
+  x: {type: "band", ...tierPeriodTicks(width)},
   y: {...countAxis.y, label: "Net bytes"},
   marks: [
     Plot.lineY(tierAgg.filter(d => tierOrder.includes(d.tier)), {
@@ -558,14 +558,14 @@ Compares talk-page editing activity with content-page reverts across all relevan
 </div>
 
 ```js
-const eqTick = Math.max(1, Math.floor(eqByPeriod.length / 20))
+const talkPeriodTicks = periodAxis(eqByPeriod.map(d => d.period))
 ```
 
 ```js
 withExport(Plot.plot({
   width,
   height: 360,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % eqTick === 0},
+  x: {type: "band", ...talkPeriodTicks(width)},
   y: {grid: true, label: "Talk edits / Content reverts"},
   marks: [
     Plot.areaY(eqByPeriod, {x: "period", y: "ratio", fill: "var(--wk-teal)", fillOpacity: 0.15}),
@@ -609,7 +609,7 @@ withExport(Plot.plot({
   marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: tierOrder, range: ["#bdd7e7", "#6baed6", "#3182bd", "#08519c", "#022a5a"]},
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % funnelTick === 0},
+  x: {type: "band", ...tierPeriodTicks(width)},
   y: {...countAxis.y, label: "Net bytes per editor"},
   marks: [
     Plot.lineY(bytesPerEditorByTier, {x: "period", y: "bytes_per_editor", stroke: "tier", strokeWidth: 1.5}),

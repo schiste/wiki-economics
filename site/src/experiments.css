@@ -10,7 +10,7 @@
 }
 :root[data-theme="light"] .experiment { --exp-people: #b9822b; --exp-bots: #3674a8; }
 :root[data-theme="dark"] .experiment { --exp-people: #c08a35; --exp-bots: #4f86c0; }
-#observablehq-main .experiment h2 { max-width: none; margin: 0 0 .4rem; border: 0; font: 600 clamp(1.5rem, 3.2vw, 2.2rem)/1.15 var(--wk-serif); }
+#observablehq-main .experiment h2 { max-width: none; margin: 0 0 .4rem; border: 0; font: 600 clamp(1.35rem, 2.4vw, 1.75rem)/1.2 var(--wk-serif); }
 #observablehq-main .experiment > p { max-width: 62ch; margin-top: 0; color: var(--wk-text-secondary); }
 #observablehq-main .exp-button {
   min-height: 2.5rem; padding: .4rem 1rem; border: 1px solid var(--wk-border-accent); border-radius: var(--wk-radius);

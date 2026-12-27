@@ -3,7 +3,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {gunzipSync} = require("node:zlib");
-const {FINISHED_LOG_CHARACTERS, acceptsGzip, compactStatus, sendStatus} = require("./admin-status-response.cjs");
+const {acceptsGzip} = require("./file-response.cjs");
+const {FINISHED_LOG_CHARACTERS, compactStatus, sendStatus} = require("./admin-status-response.cjs");
 
 const long = "x".repeat(200000) + "the end";
 const status = () => ({

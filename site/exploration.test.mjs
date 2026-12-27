@@ -41,6 +41,6 @@ test("edition labels match the roster when browsers omit language names", async 
   const roster = JSON.parse(await readFile(new URL("./src/top-wikipedias.json", import.meta.url), "utf8"));
   const controls = await readFile(new URL("./src/components/edition-name.js", import.meta.url), "utf8");
   for (const {code, name} of roster.editions.filter(d => ["war", "ceb", "arz", "zh-min-nan", "simple"].includes(d.code))) {
-    assert.ok(controls.includes('wiki === "' + code.replaceAll("-", "_") + 'wiki") return "' + name + '"'));
+    assert.ok(controls.includes(code.replaceAll("-", "_") + 'wiki: "' + name + '"'));
   }
 });

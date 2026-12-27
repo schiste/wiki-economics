@@ -7,7 +7,8 @@ toc: false
 import {withExport, pageExportBar} from "./components/exports.js"
 import {html} from "npm:htl@1.0.0"
 import {articleUrl} from "./components/article-url.js"
-import {fmtBytes, fmtNum, createWikiPicker} from "./components/filters.js"
+import {fmtBytes, fmtNum, createWikiPicker, editionName} from "./components/filters.js"
+import {periodAxis} from "./components/period-axis.js"
 
 const portfolio = await FileAttachment("portfolio.json").json()
 const ranking = await FileAttachment("top-wikipedias.json").json()
@@ -21,17 +22,14 @@ const top50Wikis = ranking.editions.map(({rank, code, name}) => ({
 }))
 const top50WikiIds = new Set(top50Wikis.map(({wiki}) => wiki))
 const publishedWikiIds = new Set((portfolio.wikis ?? []).map(({wiki}) => wiki))
-const wikiNames = {
-  ...Object.fromEntries(top50Wikis.map(({wiki, name}) => [wiki, name])),
-  afwiki: "Afrikaans", hawiki: "Hausa", swwiki: "Swahili", yowiki: "Yoruba",
-}
-const wikis = (portfolio.wikis ?? []).map(({wiki}) => ({wiki, name: wikiNames[wiki] ?? wiki}))
+const wikis = (portfolio.wikis ?? []).map(({wiki}) => ({wiki, name: editionName(wiki)}))
 const outsideTop50 = wikis.filter(({wiki}) => !top50WikiIds.has(wiki))
+  .sort((a, b) => a.name.localeCompare(b.name))
 const publishedTop50Count = top50Wikis.filter(({wiki}) => publishedWikiIds.has(wiki)).length
 const productiveShare = latestOutput.total_edits > 0
   ? latestOutput.productive_edits / latestOutput.total_edits * 100
   : null
-const picker = createWikiPicker(wikis.map(d => d.wiki), wikis[0]?.wiki, false)
+const picker = createWikiPicker(wikis.map(d => d.wiki), "enwiki", false)
 const openEdition = html`<a class="portfolio-action primary">View community</a>`
 function updateDestination() {
   openEdition.href = "/labor?wiki=" + encodeURIComponent(picker.value)
@@ -52,7 +50,7 @@ function displayTitle(title) {
   <h1>Who builds Wikipedia?</h1>
   <p class="portfolio-deck">Editing activity across ${wikis.length} editions, from ${coverageStart} to ${portfolio.maxMonth ?? "the latest available month"}.</p>
 
-  ${portfolio.earlierEditions.length ? html`<p><strong>Partial coverage.</strong> Later totals exclude editions after their last available month. ${portfolio.earlierEditions.map(({wiki, through}) => (wikiNames[wiki] ?? wiki) + " through " + through).join(", ")}.</p>` : ""}
+  ${portfolio.earlierEditions.length ? html`<p><strong>Partial coverage.</strong> Later totals exclude editions after their last available month. ${portfolio.earlierEditions.map(({wiki, through}) => editionName(wiki) + " through " + through).join(", ")}.</p>` : ""}
   <div class="portfolio-actions">
     ${picker}
     ${openEdition}
@@ -114,7 +112,7 @@ display(withExport(Plot.plot({
   width,
   height: 330,
   marginLeft: 64,
-  x: {label: null, type: "point", tickRotate: -45, tickFormat: d => String(d)},
+  x: {type: "point", ...periodAxis((portfolio.output ?? []).map(d => String(d.period)))(width)},
   y: {grid: true, label: "Edits", tickFormat: fmtNum},
   marks: [
     Plot.areaY(portfolio.output ?? [], {x: "period", y: "total_edits", fill: "var(--wk-blue)", fillOpacity: 0.13}),

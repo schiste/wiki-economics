@@ -12,6 +12,7 @@ Track active editors, arrivals and departures over time. To group editors by the
 
 ```js
 import {makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, filterActivityTiers, countAxis, fmtNum, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, aggregateActivityByPeriod, aggregateChurn, wikiMatches} from "./components/filters.js"
+import {periodAxis} from "./components/period-axis.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {communityActivity} from "./components/community.js"
 import {identityTransition} from "./components/editor-identities.js"
@@ -67,7 +68,7 @@ if (useDefaults) {
 } finally {
   doneLoading()
 }
-const tickStep = Math.max(1, Math.floor(workforce.length / 20))
+const periodTicks = periodAxis(workforce.map(d => d.period))
 const editorIdentityTransition = identityTransition(identityTransitions, wiki, granularity)
 ```
 
@@ -128,7 +129,7 @@ withExport(Plot.plot({
   width,
   marginLeft: countAxis.marginLeft,
   height: 400,
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {...countAxis.y, label: "Active editor identities"},
   marks: [
     Plot.areaY(workforce, {x: "period", y: "unique_editors", fill: "steelblue", fillOpacity: 0.2}),
@@ -198,7 +199,7 @@ withExport(Plot.plot({
   marginLeft: countAxis.marginLeft,
   height: 400,
   color: {legend: true, domain: ["registered", "temporary", "anonymous", "bot"], range: ["#397fbd", "#9674cb", "#87919e", "#d49a37"]},
-  x: {type: "band", tickRotate: -45, tickFilter: (d, i) => i % tickStep === 0},
+  x: {type: "band", ...periodTicks(width)},
   y: {...countAxis.y, label: "Editor identities"},
   marks: [
     Plot.lineY(typeAgg, {x: "period", y: "editors", stroke: "user_type", strokeWidth: 1.5}),
@@ -233,7 +234,7 @@ Each period separates first-time editors from editors who had contributed before
 </div>
 
 ```js
-const churnTick = Math.max(1, Math.floor(observedActivity.length / 20))
+const churnPeriodTicks = periodAxis(observedActivity.map(d => d.period))
 const churnLong = observedActivity.flatMap(d => [
   {...d, metric: "First-time editors", rate: d.arrival_rate},
   {...d, metric: "Last observed edit", rate: d.last_observed_edit_rate},
@@ -250,7 +251,7 @@ withExport(Plot.plot({
   marginLeft: countAxis.marginLeft,
   height: 330,
   color: {legend: true, domain: ["New editors", "Previously active editors"], range: ["#258b80", "#2674a6"]},
-  x: {type: "band", label: "Period", tickRotate: -45, tickFilter: (d, i) => i % churnTick === 0},
+  x: {type: "band", ...churnPeriodTicks(width), label: "Period"},
   y: {...countAxis.y, label: "Active registered editors"},
   marks: [
     Plot.barY(activeMix, {x: "period", y: "count", fill: "group"}),
@@ -266,7 +267,7 @@ withExport(Plot.plot({
   width,
   height: 320,
   color: {legend: true, domain: ["First-time editors", "Last observed edit"], range: ["#258b80", "#d3614d"]},
-  x: {type: "band", label: "Period", tickRotate: -45, tickFilter: (d, i) => i % churnTick === 0},
+  x: {type: "band", ...churnPeriodTicks(width), label: "Period"},
   y: {grid: true, label: "Share of active registered editors", percent: true},
   marks: [
     Plot.lineY(churnLong, {x: "period", y: "rate", stroke: "metric", strokeWidth: 1.5}),

@@ -62,6 +62,7 @@ const YEARLY_SOURCE_POLICIES: &[(&str, YearlySourcePolicy)] = &[
     ("rowiki", yearly_from("2003-01")),
     ("shwiki", yearly_from("2002-01")),
     ("srwiki", yearly_from("2003-01")),
+    ("thwiki", yearly_from("2003-01")),
     ("trwiki", yearly_from("2002-01")),
     ("fawiki", yearly_from("2003-01")),
     ("idwiki", IDWIKI_EMPTY_YEARS),
