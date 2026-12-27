@@ -6,8 +6,8 @@ const {gzip} = require("node:zlib");
 
 const compress = promisify(gzip);
 const COMPRESSIBLE_TYPE = /^(?:text\/|application\/json|image\/svg\+xml)/;
-// Larger files are streamed: compressing them would hold up other requests.
-const COMPRESSED_FILE_LIMIT = 4 * 1024 * 1024;
+// Larger files are streamed. The summaries of all editions together stay below.
+const COMPRESSED_FILE_LIMIT = 16 * 1024 * 1024;
 const COMPRESSED_CACHE_LIMIT = 32 * 1024 * 1024;
 
 function streamFile(file, response, range, logger = console) {
