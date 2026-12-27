@@ -31,7 +31,11 @@ def themes_problem(path: Path, wiki: str, snapshot: str) -> str | None:
     (year, month), (last_year, last_month) = (map(int, m.split("-")) for m in (themes["start"], snapshot))
     if len(themes["people"]) != (last_year - year) * 12 + last_month - month + 1:
         return "article themes do not cover every month"
-    if not sum(themes["people"][-1]):
+    edits = [sum(people) + sum(bots) for people, bots in zip(themes["people"], themes["bots"], strict=True)]
+    if not sum(edits):
+        return "article themes have no edits"
+    # Small editions have months without any; an active one does not stop at once.
+    if not edits[-1] and sum(edits[-13:-1]) >= 1200:
         return "article themes have no edits in the last month"
     return None
 
