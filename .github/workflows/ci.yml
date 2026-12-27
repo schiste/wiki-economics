@@ -48,6 +48,15 @@ jobs:
               - 'vendor/**'
               - 'deny.toml'
               - 'scripts/check_rust_dependencies.py'
+              # Compiled into the program with include_str!
+              - 'config/article-themes.json'
+              - 'config/capacity-qualification.json'
+              - 'config/determinism-contract.json'
+              - 'config/editor-identity-transitions.json'
+              - 'config/publication-licensing.json'
+              - 'config/site-dependency-closure.json'
+              - 'config/wiki-lifecycle.json'
+              - 'tests/fixtures/adversarial-metric-parity.json'
             site:
               - 'config/generated/metric-catalog.json'
               - 'site/src/**'
