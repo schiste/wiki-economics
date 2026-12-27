@@ -131,6 +131,9 @@ function readAuditTrail(auditDir, limit = 104) {
   return {events: events.slice(0, limit), invalid};
 }
 
+// Receipts never change once written; size and time tell if one was replaced.
+const readReceipts = new Map();
+
 function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualificationRoot = null) {
   const candidates = new Map();
 
@@ -156,6 +159,12 @@ function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualifica
       const stat = fs.lstatSync(receiptPath);
       if (!stat.isFile() || stat.isSymbolicLink()) {
         throw new Error("qualification receipt is not a regular file");
+      }
+      const version = `${stat.size} ${stat.mtimeMs} ${stat.ino}`;
+      const known = readReceipts.get(receiptPath);
+      if (known?.version === version) {
+        keepCandidate({...known.entry});
+        return;
       }
       const bytes = fs.readFileSync(receiptPath);
       const receipt = JSON.parse(bytes.toString("utf8"));
@@ -186,11 +195,16 @@ function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualifica
         structurallyValid: valid,
         error: valid ? null : "qualification receipt identity or schema mismatch",
       };
+      readReceipts.set(receiptPath, {version, entry: {...entry}});
     } catch (error) {
       if (error.code === "ENOENT") return;
       entry = {wiki, snapshot, runId, source, structurallyValid: false, error: error.message};
     }
+    keepCandidate(entry);
+  }
 
+  function keepCandidate(entry) {
+    const {wiki, snapshot, runId} = entry;
     const identity = `${wiki}\0${snapshot}\0${runId}`;
     const previous = candidates.get(identity);
     if (!previous) {

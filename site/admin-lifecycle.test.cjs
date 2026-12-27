@@ -211,6 +211,10 @@ test("qualification discovery validates identities and keeps malformed receipts 
   assert.equal(candidates.dewiki[1].workloadProfile, "small");
   assert.match(candidates.dewiki[1].receiptSha256, /^[a-f0-9]{64}$/);
   assert.equal(candidates.dewiki[2].structurallyValid, false);
+
+  assert.deepEqual(qualificationCandidates(root, 10, isolatedRoot), candidates);
+  fs.writeFileSync(path.join(validDir, "qualification.json"), "{replaced");
+  assert.equal(qualificationCandidates(root, 10, isolatedRoot).dewiki[1].structurallyValid, false);
 });
 
 test("immutable audit writes are idempotent and never overwrite another payload", (t) => {
