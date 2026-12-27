@@ -512,6 +512,20 @@
       "required_bucket_counts": [256],
       "publication_eligible": true
     },
+    "zh_min_nanwiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
+    "zh_yuewiki": {
+      "qualified_workload_profiles": ["small"],
+      "qualified_workload_bucket_counts": [256],
+      "maximum_source_workers": 2,
+      "required_bucket_counts": [256],
+      "publication_eligible": true
+    },
     "cywiki": {
       "qualified_workload_profiles": ["small"],
       "qualified_workload_bucket_counts": [256],
