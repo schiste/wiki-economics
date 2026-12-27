@@ -6,4 +6,7 @@ test("every edition has a name, not a code", () => {
   const editions = "bewiki kawiki slwiki tawiki azbwiki minwiki nnwiki mkwiki zh_yuewiki lvwiki lawiki astwiki tewiki tgwiki mywiki sqwiki mgwiki mrwiki thwiki zh_min_nanwiki frwiki simplewiki";
   for (const wiki of editions.split(" ")) assert.match(editionName(wiki), /^[A-Z]\p{L}+( \p{L}+)*$/u, wiki);
   assert.equal(editionName("zh_yuewiki"), "Cantonese");
+  // Browsers call this code Albanian.
+  assert.equal(editionName("alswiki"), "Alemannic");
+  assert.equal(editionName("roa_tarawiki"), "Tarantino");
 });
