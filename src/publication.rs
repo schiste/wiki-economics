@@ -155,6 +155,8 @@ use crate::metric_registry::{
 };
 
 const SUBSTANTIAL_ANONYMOUS_EDITS: u64 = 100;
+/// More anonymous edits than one address plausibly makes in a month.
+const IMPLAUSIBLE_SINGLE_ADDRESS_EDITS: u64 = 1_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 struct ArtifactRecord {
@@ -7101,6 +7103,8 @@ fn validate_editor_identity_semantics(
     let mut reader = storage::SequentialParquetReader::new(path, Some(columns), 100_000)?;
     let mut period_observations = 0_u64;
     let mut total_edits = 0_u64;
+    let mut single_address_month: Option<(String, u64)> = None;
+    let mut several_addresses_seen = false;
     while let Some(batch) = reader.next_batch()? {
         let months = batch.column("year_month")?.str()?;
         let user_types = batch.column("user_type")?.str()?;
@@ -7132,13 +7136,26 @@ fn validate_editor_identity_semantics(
                 identified_edits == 0 || editor_count > 0,
                 "{month} {user_type} has {identified_edits} attributable edits but no editor identities"
             );
-            ensure!(
-                user_type != "anonymous"
-                    || identified_edits < SUBSTANTIAL_ANONYMOUS_EDITS
-                    || editor_count > 1,
-                "{month} has {identified_edits} attributable anonymous edits collapsed into one identity; rebuild the qualified metric-input generation"
-            );
+            if user_type == "anonymous" {
+                several_addresses_seen |= editor_count > 1;
+                if editor_count == 1
+                    && identified_edits >= SUBSTANTIAL_ANONYMOUS_EDITS
+                    && single_address_month
+                        .as_ref()
+                        .is_none_or(|(_, edits)| identified_edits > *edits)
+                {
+                    single_address_month = Some((month.to_string(), identified_edits));
+                }
+            }
         }
+    }
+    // Lost identities leave one editor in every month. One busy address in one
+    // month of a small wiki is real, as on tywiki in January 2014.
+    if let Some((month, identified_edits)) = single_address_month {
+        ensure!(
+            several_addresses_seen && identified_edits < IMPLAUSIBLE_SINGLE_ADDRESS_EDITS,
+            "{month} has {identified_edits} attributable anonymous edits collapsed into one identity; rebuild the qualified metric-input generation"
+        );
     }
     Ok(EditorQualitySummary {
         period_observations,
@@ -9344,6 +9361,24 @@ mod tests {
         let mut valid = DataFrame::new_infer_height(valid_columns)?;
         ParquetWriter::new(File::create(&path)?).finish(&mut valid)?;
         validate_editor_identity_semantics(&path, None)?;
+
+        // One busy address is accepted only beside months with several.
+        for (edits, accepted) in [
+            (IMPLAUSIBLE_SINGLE_ADDRESS_EDITS - 1, true),
+            (IMPLAUSIBLE_SINGLE_ADDRESS_EDITS, false),
+        ] {
+            let mut busy = DataFrame::new_infer_height(vec![
+                Column::new("year_month".into(), ["2025-06", "2025-07"]),
+                Column::new("user_type".into(), ["anonymous", "anonymous"]),
+                Column::new("edits".into(), [edits as u32, 5_u32]),
+                Column::new("editors".into(), [1_u32, 2_u32]),
+            ])?;
+            ParquetWriter::new(File::create(&path)?).finish(&mut busy)?;
+            assert_eq!(
+                validate_editor_identity_semantics(&path, None).is_ok(),
+                accepted
+            );
+        }
 
         let mut suppressed = DataFrame::new_infer_height(vec![
             Column::new("year_month".into(), ["2025-08"]),
