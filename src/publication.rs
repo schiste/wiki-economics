@@ -635,6 +635,18 @@ fn validate_patrol_source_report(
     Ok(())
 }
 
+/// Logs below this size can truly hold no patrol or no user-rights entry.
+const SMALL_LOG_ITEMS: u64 = 100_000;
+
+/// Whether the review counts are believable for the log that was read.
+///
+/// Stewards change rights for tiny wikis on Meta, so their own log has none.
+/// In a larger log, or one of unknown or zero size, a zero means a bad source.
+fn has_review_records(patrol: u64, rights: u64, log_items: Option<u64>) -> bool {
+    (patrol > 0 && rights > 0)
+        || log_items.is_some_and(|items| (1..SMALL_LOG_ITEMS).contains(&items))
+}
+
 fn patrol_source_report_with_generation(
     data_dir: &Path,
     wiki: &str,
@@ -642,7 +654,11 @@ fn patrol_source_report_with_generation(
 ) -> Result<PatrolSourceReport> {
     if let Some(source) = generation {
         ensure!(
-            source.patrol_events > 0 && source.rights_events > 0,
+            has_review_records(
+                source.patrol_events,
+                source.rights_events,
+                Some(source.total_log_items)
+            ),
             "scheduled wiki {wiki} has empty patrol or rights source data"
         );
         ensure!(
@@ -690,7 +706,7 @@ fn patrol_source_report_with_generation(
     let patrol_rows = receipted_rows(&patrol_path, &patrol_identity, "patrol-source-v1")?;
     let rights_rows = receipted_rows(&rights_path, &rights_identity, "patrol-source-v1")?;
     ensure!(
-        patrol_rows > 0 && rights_rows > 0,
+        has_review_records(patrol_rows, rights_rows, None),
         "scheduled wiki {wiki} has empty patrol or rights source data"
     );
     Ok(PatrolSourceReport {
@@ -794,8 +810,12 @@ fn publication_patrol_source_report(
         .with_context(|| {
             format!("prior publication gate has no patrol source report for {wiki}")
         })?;
+    let log_items = report
+        .generation
+        .as_ref()
+        .map(|generation| generation.total_log_items);
     ensure!(
-        report.patrol_events > 0 && report.rights_events > 0,
+        has_review_records(report.patrol_events, report.rights_events, log_items),
         "prior publication gate has empty patrol or rights source data for {wiki}"
     );
     Ok(report)
@@ -7813,9 +7833,14 @@ mod tests {
             .logging_dump_date = Some("not-a-date".to_string());
         assert!(validate_patrol_source_report(&wrong_dump_date, "nlwiki", "2026-08").is_err());
 
-        let mut empty = source;
-        empty.rights_events = 0;
-        assert!(patrol_source_report_with_generation(data.path(), "nlwiki", Some(empty)).is_err());
+        for (total_log_items, accepted) in [(0, false), (4_571, true), (SMALL_LOG_ITEMS, false)] {
+            let mut no_rights = source.clone();
+            no_rights.rights_events = 0;
+            no_rights.total_log_items = total_log_items;
+            let result =
+                patrol_source_report_with_generation(data.path(), "nlwiki", Some(no_rights));
+            assert_eq!(result.is_ok(), accepted, "{total_log_items} log items");
+        }
         Ok(())
     }
 
