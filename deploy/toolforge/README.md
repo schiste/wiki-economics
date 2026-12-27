@@ -125,7 +125,8 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   `--envvar`/`--envvars` flag; `toolforge envvars create` is tool-wide only),
   so `jobs.yaml` points each on-demand Job's `command:` at its wrapper
   instead of setting the stage through an `envvars:` field.
-- `run-fleet-controller.sh`, `run-fleet-worker.sh`, `run-prepare-wiki.sh`,
+- `run-fleet-controller.sh`, `run-fleet-chain.sh`, `run-fleet-worker.sh`,
+  `run-prepare-wiki.sh`,
   `run-admin-prepare.sh`, `run-admin-dispatcher.sh`,
   `run-with-lock.sh`, `run-publish-ready.sh`, and
   `publish-ready-transaction.sh` implement the production schedule. Long
