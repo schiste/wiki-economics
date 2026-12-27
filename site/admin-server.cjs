@@ -30,6 +30,7 @@ const {
   wikisWithState,
 } = require("../scripts/wiki-lifecycle.cjs");
 const {evaluateFreshness} = require("./freshness.cjs");
+const {finishedOperations, operationLogTail} = require("./finished-operations.cjs");
 const {createMachineApi} = require("./machine-api.cjs");
 const {stripAnsi, summarizeOperationLog} = require("./admin-operation-status.cjs");
 const {buildOperationalTruth, latestPublicationPreflight} = require("./admin-operational-truth.cjs");
@@ -817,24 +818,6 @@ function dispatchedOperationEntries(directories, limit = ADMIN_JOB_HISTORY_LIMIT
     .slice(0, limit);
 }
 
-function operationLogTail(logPath, maxBytes = 64 * 1024) {
-  if (!logPath) return [];
-  try {
-    const fd = fs.openSync(logPath, "r");
-    try {
-      const size = fs.fstatSync(fd).size;
-      const start = Math.max(0, size - maxBytes);
-      const buffer = Buffer.alloc(size - start);
-      fs.readSync(fd, buffer, 0, buffer.length, start);
-      return [buffer.toString("utf8")];
-    } finally {
-      fs.closeSync(fd);
-    }
-  } catch {
-    return [];
-  }
-}
-
 function operationEntries(directory, limit = ADMIN_JOB_HISTORY_LIMIT) {
   return safeReadDir(directory)
     .filter((name) => name.endsWith(".json"))
@@ -966,9 +949,8 @@ function readAdminOperations() {
   ]
     .sort((left, right) => Date.parse(left.requestedAt || 0) - Date.parse(right.requestedAt || 0));
   const running = operationEntries(directories.running);
-  const recent = collapseOperationHistory(
-    operationEntries(directories.history, Number.MAX_SAFE_INTEGER),
-  );
+  const recent = collapseOperationHistory(finishedOperations(directories.history, summarizeOperationLog))
+    .map((entry) => ({...entry, log: operationLogTail(entry.logPath).map(stripAnsi).filter(Boolean)}));
   const scheduled = queued.map((entry, index) => ({
     ...entry,
     queuePosition: index + 1,
