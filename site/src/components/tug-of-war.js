@@ -40,8 +40,10 @@ export function tugOfWar({editions}, initialWiki, {invalidation}) {
   const ropes = THEMES.map(() => svg`<line class="tug-rope"></line>`);
   const trail = svg`<path class="tug-trail"></path>`;
   const dots = wikis.map(wiki => {
+    // The last part is enough to tell zh_yue and zh_min_nan apart.
+    const code = wiki.replace(/wiki$/, "").split("_").at(-1);
     const dot = svg`<g class="tug-dot" tabindex="0" role="button" aria-label=${editionName(wiki)}>
-      <circle r=${DOT}></circle><text text-anchor="middle" dominant-baseline="central">${wiki.replace(/wiki$/, "")}</text></g>`;
+      <circle r=${DOT}></circle><text text-anchor="middle" dominant-baseline="central" class=${code.length > 3 ? "tug-long" : null}>${code}</text></g>`;
     const choose = () => { chosen = wiki; draw(); };
     dot.addEventListener("click", choose);
     dot.addEventListener("keydown", event => {

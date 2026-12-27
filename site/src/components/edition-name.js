@@ -8,6 +8,7 @@ const OWN_NAMES = {
   cebwiki: "Cebuano",
   cewiki: "Chechen",
   minwiki: "Minangkabau",
+  shwiki: "Serbo-Croatian",
   simplewiki: "Simple English",
   warwiki: "Waray",
   zh_min_nanwiki: "Minnan",

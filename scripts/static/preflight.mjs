@@ -2,6 +2,7 @@ import "./cohort-summary.mjs";
 // Cheap, conservative checks before Knip and Clippy resolve full graphs.
 import {sources} from "./boundaries.mjs";
 import {globSync, readFileSync} from "node:fs";
+import {editionName} from "../../site/src/components/edition-name.js";
 import {homepageJavaScriptSyntaxErrors} from "./homepage-js.mjs";
 import {
   invalidEditionRanking,
@@ -315,9 +316,6 @@ if (process.argv.includes("--probe") && unsupportedEditionDatabases({editions: [
 const unsupportedDatabases = unsupportedEditionDatabases(ranking, databaseSource);
 if (unsupportedDatabases.length) fail(rankingPath, "Editions missing from the importer inventory: " + unsupportedDatabases.join(", "));
 
-const rankedWikiNames = new Set((Array.isArray(ranking.editions) ? ranking.editions : [])
-  .map(edition => typeof edition?.code === "string" ? `${edition.code.replaceAll("-", "_")}wiki` : null)
-  .filter(Boolean));
 if (process.argv.includes("--probe") && homepageJavaScriptSyntaxErrors("```js\nconst =\n```").length === 0) {
   throw new Error("Missed invalid homepage JavaScript cell syntax");
 }
@@ -331,14 +329,17 @@ if (missingRankedRoster(homepageSource)) {
 for (const error of homepageJavaScriptSyntaxErrors(homepageSource)) {
   fail(homepage, `Parse homepage JavaScript before the site build: ${error}`);
 }
-const missingEditionName = (markdown, wikis, ranked = new Set()) => wikis.some(wiki =>
-  !ranked.has(wiki) && !markdown.includes(wiki + ': "'));
-if (process.argv.includes("--probe") && !missingEditionName("{}", ["cebwiki"])) {
-  throw new Error("Missed absent portfolio language");
+const editionNamePath = "site/src/components/edition-name.js";
+/** Editions shown by their code, or by another name than in the ranking. */
+const misnamedEditions = (nameOf, wikis, editions) => [
+  ...wikis.filter(wiki => !/^\p{Lu}[\p{L} '-]+$/u.test(nameOf(wiki))),
+  ...editions.filter(({code, name}) => nameOf(code.replaceAll("-", "_") + "wiki") !== name).map(({code}) => code),
+];
+if (process.argv.includes("--probe") && misnamedEditions(wiki => wiki, ["cebwiki"], [{code: "sh", name: "Serbo-Croatian"}]).length !== 2) {
+  throw new Error("Missed an edition without its name");
 }
-if (missingEditionName(readFileSync(homepage, "utf8"), Object.keys(registry.wikis), rankedWikiNames)) {
-  fail(homepage, "Name each registered Wikipedia edition");
-}
+const misnamed = misnamedEditions(editionName, Object.keys(registry.wikis), Array.isArray(ranking.editions) ? ranking.editions : []);
+if (misnamed.length) fail(editionNamePath, "Name these editions: " + misnamed.join(", "));
 
 const adminServerPath = "site/admin-server.cjs";
 const adminDispatcherPath = "deploy/toolforge/admin-dispatcher.cjs";
