@@ -183,6 +183,23 @@ test("semantic publication and resource regressions become actionable alerts", (
   }
 });
 
+test("a closed edition with a small log raises no data alerts", () => {
+  const publication = (snapshot, logItems) => ({
+    selectedSnapshots: {aawiki: snapshot},
+    cutoffDates: {aawiki: "2026-02"},
+    patrolSources: {aawiki: {patrol_events: 0, rights_events: 0, generation: {total_log_items: logItems}}},
+  });
+  const codes = logItems => evaluateFreshness({
+    last: success({publication: publication("2026-07", logItems)}),
+    history: [success({runId: "run-previous", finishedAt: "2026-07-01T03:00:00Z", selectedSnapshot: "2026-06", publication: publication("2026-06", logItems)})],
+    lifecycle: {...lifecycle, wikis: {aawiki: Object.values(lifecycle.wikis)[0]}},
+    now: Date.parse("2026-08-22T03:00:00Z"),
+  }).alerts.map(alert => alert.code);
+  assert.ok(!codes(5_000).includes("output_cutoff_stalled"));
+  assert.ok(!codes(5_000).includes("patrol_source_zero"));
+  assert.ok(codes(100_000).includes("patrol_source_zero"));
+});
+
 test("live records detect stalled heartbeats, stages, and unpublished selections", () => {
   const previous = success();
   const running = {

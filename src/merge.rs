@@ -358,7 +358,8 @@ pub(crate) fn merge_metric_batched(
 
         let mut row_group = crate::row_group_buffer::RowGroupBuffer::new(batch_rows);
         for (input_index, path) in paths.iter().enumerate() {
-            let mut reader = storage::SequentialParquetReader::new(path, None, batch_rows)?;
+            let mut reader = storage::SequentialParquetReader::new(path, None, batch_rows)?
+                .joining_row_groups(batch_rows);
             let input_rows = reader.rows();
             expected_rows = expected_rows
                 .checked_add(input_rows)

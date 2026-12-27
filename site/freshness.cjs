@@ -1,6 +1,9 @@
 "use strict";
 
+const CLOSED_EDITIONS = new Set(require("../config/closed-editions.json").wikis);
 const OPERATIONS_SLOS = require("../config/operations-slos.json");
+// Smaller logs can truly lack patrol or rights entries; SMALL_LOG_ITEMS in src/publication.rs.
+const SMALL_LOG_ITEMS = 100_000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_THRESHOLDS = Object.freeze({
@@ -142,6 +145,7 @@ function evaluateFreshness({last = null, history = [], lastSuccessful = null, la
   if (latestPublication && previousPublication
       && latestPublication.selectedSnapshot > previousPublication.selectedSnapshot) {
     for (const [wiki] of scheduledWikis) {
+      if (CLOSED_EDITIONS.has(wiki)) continue;
       const currentCutoff = latestPublication.publication?.cutoffDates?.[wiki] || null;
       const previousCutoff = previousPublication.publication?.cutoffDates?.[wiki] || null;
       if (currentCutoff && previousCutoff && currentCutoff <= previousCutoff) {
@@ -159,6 +163,8 @@ function evaluateFreshness({last = null, history = [], lastSuccessful = null, la
     }
     for (const [wiki] of scheduledWikis) {
       const source = latestPublication.publication.patrolSources?.[wiki];
+      const logItems = source?.generation?.total_log_items;
+      if (logItems > 0 && logItems < SMALL_LOG_ITEMS) continue;
       if (source && (!(source.patrol_events > 0) || !(source.rights_events > 0))) {
         alert("patrol_source_zero", "critical", `The ${wiki} patrol source contains zero patrol or rights rows.`, {
           wiki, patrolEvents: source.patrol_events ?? null, rightsEvents: source.rights_events ?? null,

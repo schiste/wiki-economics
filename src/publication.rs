@@ -155,6 +155,8 @@ use crate::metric_registry::{
 };
 
 const SUBSTANTIAL_ANONYMOUS_EDITS: u64 = 100;
+/// More anonymous edits than one address plausibly makes in a month.
+const IMPLAUSIBLE_SINGLE_ADDRESS_EDITS: u64 = 1_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
 struct ArtifactRecord {
@@ -4137,23 +4139,34 @@ fn lookup_ready_candidate(
     Ok(discovered)
 }
 
+/// How many languages to authenticate at once. Each one reads dozens of small
+/// files over the network and hardly computes.
+const READY_CHECK_WORKERS: usize = 8;
+
 fn latest_ready_candidates(
     data_dir: &Path,
     output_dir: &Path,
     lifecycle_path: &Path,
 ) -> Result<Vec<(ReadyWikiCandidate, PathBuf)>> {
     let registry = load_lifecycle(lifecycle_path)?;
+    let wikis = registry
+        .wikis
+        .into_iter()
+        .filter(|(_, lifecycle)| {
+            lifecycle.publication == "published"
+                && matches!(lifecycle.refresh.as_str(), "scheduled" | "manual")
+        })
+        .map(|(wiki, _)| wiki)
+        .collect::<Vec<_>>();
+    let candidates = crate::in_parallel::map_in_order(&wikis, READY_CHECK_WORKERS, |wiki| {
+        indexed_latest_ready_candidate(data_dir, output_dir, wiki)
+    });
     let mut selected = Vec::new();
-    for (wiki, lifecycle) in registry.wikis {
-        if lifecycle.publication != "published"
-            || !matches!(lifecycle.refresh.as_str(), "scheduled" | "manual")
-        {
-            continue;
-        }
-        let Some(candidate) = indexed_latest_ready_candidate(data_dir, output_dir, &wiki)? else {
+    for (wiki, candidate) in wikis.iter().zip(candidates) {
+        let Some(candidate) = candidate? else {
             continue;
         };
-        let current = storage::current_snapshot_version(data_dir, &wiki)?;
+        let current = storage::current_snapshot_version(data_dir, wiki)?;
         ensure!(
             current
                 .as_deref()
@@ -4189,6 +4202,63 @@ fn preflight_site_source_dir(site_dist_dir: &Path, configured: Option<PathBuf>) 
     })
 }
 
+/// What one published language adds to the no-op digest.
+enum ActiveIdentity {
+    /// Neither refreshed nor active: it has no part in the digest.
+    Unmanaged,
+    /// A newer candidate waits, so the publication is not a no-op.
+    NotNewest,
+    Active(String),
+}
+
+fn active_identity(
+    data_dir: &Path,
+    output_dir: &Path,
+    wiki: &str,
+    lifecycle: &LifecycleWiki,
+    require_newest_active: bool,
+) -> Result<ActiveIdentity> {
+    let Some(active_relative) = active_candidate_relative(output_dir, wiki)? else {
+        if !matches!(lifecycle.refresh.as_str(), "scheduled" | "manual") {
+            return Ok(ActiveIdentity::Unmanaged);
+        }
+        if require_newest_active {
+            return Ok(ActiveIdentity::NotNewest);
+        }
+        let snapshot = storage::current_snapshot_version(data_dir, wiki)?
+            .with_context(|| format!("managed wiki {wiki} has no selected snapshot"))?;
+        return Ok(ActiveIdentity::Active(format!("legacy:{wiki}={snapshot}")));
+    };
+    let active_dir = output_dir.join(&active_relative);
+    let ready: ReadyWikiCandidate = read_json(&active_dir.join("ready.json"))?;
+    validate_ready_candidate_metadata(data_dir, &active_dir, &ready)?;
+    ensure!(
+        storage::current_snapshot_version(data_dir, wiki)?.as_deref()
+            == Some(ready.snapshot.as_str()),
+        "active ready candidate and snapshot pointer disagree for {wiki}"
+    );
+    if require_newest_active {
+        let (newest, newest_dir) = indexed_latest_ready_candidate(data_dir, output_dir, wiki)?
+            .context("active candidate has no indexed ready receipt")?;
+        if newest_dir != active_dir
+            || newest.snapshot != ready.snapshot
+            || newest.run_id != ready.run_id
+        {
+            return Ok(ActiveIdentity::NotNewest);
+        }
+    }
+    let reference = active_ready_reference(data_dir, output_dir, wiki)?
+        .context("active candidate has no authenticated ready reference")?;
+    ensure!(
+        reference.candidate_relative == active_relative,
+        "active ready reference path changed while composing publication digest"
+    );
+    Ok(ActiveIdentity::Active(format!(
+        "{wiki}={}",
+        reference.ready_receipt_sha256
+    )))
+}
+
 fn publication_noop_digest(
     data_dir: &Path,
     output_dir: &Path,
@@ -4212,48 +4282,22 @@ fn publication_noop_digest_for_site(
     site_dir: &Path,
 ) -> Result<Option<String>> {
     let registry = load_lifecycle(lifecycle_path)?;
+    let published = registry
+        .wikis
+        .iter()
+        .filter(|(_, lifecycle)| lifecycle.publication == "published")
+        .collect::<Vec<_>>();
+    let observed =
+        crate::in_parallel::map_in_order(&published, READY_CHECK_WORKERS, |(wiki, lifecycle)| {
+            active_identity(data_dir, output_dir, wiki, lifecycle, require_newest_active)
+        });
     let mut identities = Vec::new();
-    for (wiki, lifecycle) in &registry.wikis {
-        if lifecycle.publication != "published" {
-            continue;
+    for identity in observed {
+        match identity? {
+            ActiveIdentity::Unmanaged => {}
+            ActiveIdentity::NotNewest => return Ok(None),
+            ActiveIdentity::Active(identity) => identities.push(identity),
         }
-        let Some(active_relative) = active_candidate_relative(output_dir, wiki)? else {
-            if !matches!(lifecycle.refresh.as_str(), "scheduled" | "manual") {
-                continue;
-            }
-            if require_newest_active {
-                return Ok(None);
-            }
-            let snapshot = storage::current_snapshot_version(data_dir, wiki)?
-                .with_context(|| format!("managed wiki {wiki} has no selected snapshot"))?;
-            identities.push(format!("legacy:{wiki}={snapshot}"));
-            continue;
-        };
-        let active_dir = output_dir.join(&active_relative);
-        let ready: ReadyWikiCandidate = read_json(&active_dir.join("ready.json"))?;
-        validate_ready_candidate_metadata(data_dir, &active_dir, &ready)?;
-        ensure!(
-            storage::current_snapshot_version(data_dir, wiki)?.as_deref()
-                == Some(ready.snapshot.as_str()),
-            "active ready candidate and snapshot pointer disagree for {wiki}"
-        );
-        if require_newest_active {
-            let (newest, newest_dir) = indexed_latest_ready_candidate(data_dir, output_dir, wiki)?
-                .context("active candidate has no indexed ready receipt")?;
-            if newest_dir != active_dir
-                || newest.snapshot != ready.snapshot
-                || newest.run_id != ready.run_id
-            {
-                return Ok(None);
-            }
-        }
-        let reference = active_ready_reference(data_dir, output_dir, wiki)?
-            .context("active candidate has no authenticated ready reference")?;
-        ensure!(
-            reference.candidate_relative == active_relative,
-            "active ready reference path changed while composing publication digest"
-        );
-        identities.push(format!("{wiki}={}", reference.ready_receipt_sha256));
     }
     identities.sort();
     let (_, lifecycle_sha256) = storage::sha256_file(lifecycle_path)?;
@@ -7020,13 +7064,23 @@ fn snapshot_month_index(value: &str) -> Result<i32> {
     Ok(year * 12 + month)
 }
 
+fn is_closed_edition(wiki: &str) -> Result<bool> {
+    let closed: serde_json::Value =
+        serde_json::from_str(include_str!("../config/closed-editions.json"))?;
+    let wikis = closed["wikis"]
+        .as_array()
+        .context("closed editions are not a list")?;
+    Ok(wikis.iter().any(|name| name == wiki))
+}
+
 fn validate_snapshot_cutoff(wiki: &str, snapshot: &str, cutoff: &str) -> Result<()> {
     // MediaWiki history generations can contain the partial calendar month after
     // their version label. Permit that bounded lead, while still rejecting data
-    // from a later generation or a cutoff more than two months behind.
+    // from a later generation or a cutoff more than two months behind. Nobody
+    // can edit a closed edition, so its cutoff may be any earlier month.
     let lag = snapshot_month_index(snapshot)? - snapshot_month_index(cutoff)?;
     ensure!(
-        (-1..=2).contains(&lag),
+        (-1..=2).contains(&lag) || (lag > 2 && is_closed_edition(wiki)?),
         "{wiki} cutoff {cutoff} is not plausible for snapshot {snapshot}"
     );
     Ok(())
@@ -7059,6 +7113,8 @@ fn validate_editor_identity_semantics(
     let mut reader = storage::SequentialParquetReader::new(path, Some(columns), 100_000)?;
     let mut period_observations = 0_u64;
     let mut total_edits = 0_u64;
+    let mut single_address_month: Option<(String, u64)> = None;
+    let mut several_addresses_seen = false;
     while let Some(batch) = reader.next_batch()? {
         let months = batch.column("year_month")?.str()?;
         let user_types = batch.column("user_type")?.str()?;
@@ -7090,13 +7146,26 @@ fn validate_editor_identity_semantics(
                 identified_edits == 0 || editor_count > 0,
                 "{month} {user_type} has {identified_edits} attributable edits but no editor identities"
             );
-            ensure!(
-                user_type != "anonymous"
-                    || identified_edits < SUBSTANTIAL_ANONYMOUS_EDITS
-                    || editor_count > 1,
-                "{month} has {identified_edits} attributable anonymous edits collapsed into one identity; rebuild the qualified metric-input generation"
-            );
+            if user_type == "anonymous" {
+                several_addresses_seen |= editor_count > 1;
+                if editor_count == 1
+                    && identified_edits >= SUBSTANTIAL_ANONYMOUS_EDITS
+                    && single_address_month
+                        .as_ref()
+                        .is_none_or(|(_, edits)| identified_edits > *edits)
+                {
+                    single_address_month = Some((month.to_string(), identified_edits));
+                }
+            }
         }
+    }
+    // Lost identities leave one editor in every month. One busy address in one
+    // month of a small wiki is real, as on tywiki in January 2014.
+    if let Some((month, identified_edits)) = single_address_month {
+        ensure!(
+            several_addresses_seen && identified_edits < IMPLAUSIBLE_SINGLE_ADDRESS_EDITS,
+            "{month} has {identified_edits} attributable anonymous edits collapsed into one identity; rebuild the qualified metric-input generation"
+        );
     }
     Ok(EditorQualitySummary {
         period_observations,
@@ -9302,6 +9371,24 @@ mod tests {
         let mut valid = DataFrame::new_infer_height(valid_columns)?;
         ParquetWriter::new(File::create(&path)?).finish(&mut valid)?;
         validate_editor_identity_semantics(&path, None)?;
+
+        // One busy address is accepted only beside months with several.
+        for (edits, accepted) in [
+            (IMPLAUSIBLE_SINGLE_ADDRESS_EDITS - 1, true),
+            (IMPLAUSIBLE_SINGLE_ADDRESS_EDITS, false),
+        ] {
+            let mut busy = DataFrame::new_infer_height(vec![
+                Column::new("year_month".into(), ["2025-06", "2025-07"]),
+                Column::new("user_type".into(), ["anonymous", "anonymous"]),
+                Column::new("edits".into(), [edits as u32, 5_u32]),
+                Column::new("editors".into(), [1_u32, 2_u32]),
+            ])?;
+            ParquetWriter::new(File::create(&path)?).finish(&mut busy)?;
+            assert_eq!(
+                validate_editor_identity_semantics(&path, None).is_ok(),
+                accepted
+            );
+        }
 
         let mut suppressed = DataFrame::new_infer_height(vec![
             Column::new("year_month".into(), ["2025-08"]),
@@ -15736,6 +15823,8 @@ mod tests {
         assert!(validate_snapshot_cutoff("nlwiki", "2026-07", "2026-08").is_ok());
         assert!(validate_snapshot_cutoff("nlwiki", "2026-07", "2026-09").is_err());
         assert!(validate_snapshot_cutoff("nlwiki", "2026-07", "2026-04").is_err());
+        assert!(validate_snapshot_cutoff("aawiki", "2026-11", "2026-02").is_ok());
+        assert!(validate_snapshot_cutoff("aawiki", "2026-11", "2027-01").is_err());
         for (kind, dtype) in [
             (Kind::String, DataType::String),
             (Kind::I32, DataType::Int32),

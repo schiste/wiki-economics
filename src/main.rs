@@ -22,6 +22,7 @@ mod fetch;
 mod fingerprint;
 mod fleet;
 mod generation_lifecycle;
+mod in_parallel;
 mod ingest;
 mod licensing;
 mod logging;

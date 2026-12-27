@@ -33,7 +33,9 @@ test("text files are compressed only for browsers that accept it", async () => {
   const original = fs.readFileSync(__filename);
   for (const [encoding, zipped] of [["gzip, br", true], ["gzip;q=0", false], [undefined, false]]) {
     const {response, body} = answer();
+    const sent = once(response, "finish");
     await sendFile(request(encoding), response, __filename, headers);
+    await sent;
     assert.equal(response.headers["Content-Encoding"], zipped ? "gzip" : undefined);
     assert.equal(response.headers["Content-Length"], body().length);
     assert.deepEqual(zipped ? gunzipSync(body()) : body(), original);
@@ -73,4 +75,18 @@ test("the compressed copies stay within their limit", async () => {
   assert.equal(await files(__filename, "one"), kept);
   await files(__filename, "two");
   assert.notEqual(await files(__filename, "one"), kept);
+});
+
+test("requests for one file at the same time compress it once", async () => {
+  const files = createCompressedFiles();
+  const [first, second] = await Promise.all([files(__filename, "one"), files(__filename, "one")]);
+  assert.equal(first, second);
+});
+
+test("a file that cannot be read does not stop the next one", async () => {
+  const files = createCompressedFiles();
+  const missing = files(path.join(__dirname, "no-such-file"), "missing");
+  const next = files(__filename, "next");
+  await assert.rejects(missing, {code: "ENOENT"});
+  assert.ok((await next).length > 0);
 });

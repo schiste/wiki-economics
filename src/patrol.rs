@@ -35,7 +35,9 @@ const USER_AGENT: &str = "wiki-econ/0.1 (Wikipedia economic analysis research to
 const PATROL_DUMP_BASE: &str = "https://dumps.wikimedia.org";
 const PARQUET_BATCH_ROWS: usize = 50_000;
 const SUBSTANTIAL_LOGGING_DUMP_BYTES: u64 = 1024 * 1024;
-const SUBSTANTIAL_LOG_ITEMS: usize = 10_000;
+// Smaller logs can lack both kinds of event: magwiki has 19,695 items, mostly
+// imports. Publication accepts the same sizes.
+const SUBSTANTIAL_LOG_ITEMS: usize = 100_000;
 const PATROL_COMPUTE_ALGORITHM_VERSION: &str = "patrol-metrics-v6-coverage-rounding-order";
 const PATROL_PARSER_VERSION: &str = "patrol-logging-pinned-plan-v6-typed-event-stream";
 const REVISION_COLUMNS: &[&str] = &[

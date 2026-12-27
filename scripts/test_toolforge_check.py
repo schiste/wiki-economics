@@ -48,7 +48,7 @@ class CheckToolforgeWikisTests(unittest.TestCase):
         self.public = {"status": "healthy", "alerts": [], "summary": {"publishedSnapshots": {"livewiki": NEWEST}}}
 
     def themes(self, wiki: str) -> dict:
-        return {"wiki": wiki, "snapshot": NEWEST, "start": "2001-01", "people": [[0, 0], [0, 0], [1, 0]]}
+        return {"wiki": wiki, "snapshot": NEWEST, "start": "2001-01", "people": [[0, 0], [0, 0], [1, 0]], "bots": [[0, 0]] * 3}
 
     def add_tested(self, output: str = "capacity/qualifications/newwiki/run/output") -> Path:
         folder = self.root / output / f"_qualifications/newwiki/{NEWEST}/run"
@@ -104,6 +104,13 @@ class CheckToolforgeWikisTests(unittest.TestCase):
         code, text = self.run_check("tested", "newwiki")
         self.assertEqual(code, 1)
         self.assertIn("gdp.parquet has changed", text)
+
+    def test_a_month_without_article_edits_fails_only_for_an_active_edition(self) -> None:
+        folder = self.add_tested()
+        for before, code in (([0, 0], 1), ([1, 0], 0), ([1000, 200], 1)):
+            themes = {**self.themes("newwiki"), "people": [[0, 0], before, [0, 0]]}
+            write(folder / "newwiki/article_themes.json", themes)
+            self.assertEqual(self.run_check("tested", "newwiki")[0], code, before)
 
     def test_language_without_a_run_fails(self) -> None:
         code, text = self.run_check("tested", "otherwiki")
