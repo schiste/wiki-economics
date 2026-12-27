@@ -522,6 +522,12 @@
       "paths": ["src/compute/weekly/mod.rs"],
       "reason": "Join small row groups in memory before secondary routing; every row keeps its bucket and order, and reconciled page-week output is unchanged.",
       "base_commit": "6864aa7d092807b8bdacce97f3ab4d5550bb8198"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/weekly/mod.rs"],
+      "reason": "Read neighbouring small row groups in one request before secondary routing; batch boundaries, bucket contents and row order are unchanged.",
+      "base_commit": "d6441ef912a9337fa8e2bc8a75641b73b78a46ed"
     }
   ]
 }
