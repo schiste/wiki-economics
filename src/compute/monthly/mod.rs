@@ -9,8 +9,9 @@ pub(super) mod inequality;
 pub(crate) const ALGORITHM_VERSION: &str = "monthly-stateless-v6-null-zero-denominator-ratios";
 
 use super::{
-    PendingOutput, add_wiki_column, concat_frames, editor_identity_available_expr,
-    ensure_editor_identity_inputs_lazy, sort_frame, unique_identified_editors_expr, write_output,
+    EDITOR_ACTOR_COLUMN, PendingOutput, add_wiki_column, concat_frames,
+    editor_identity_available_expr, ensure_editor_identity_inputs_lazy, sort_frame,
+    unique_identified_editors_expr, write_output,
 };
 use crate::storage;
 use anyhow::{Context, Result};
@@ -18,6 +19,7 @@ use polars::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Write;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use tracing::info;
 
@@ -30,6 +32,10 @@ pub(crate) struct EditorIdentityCoveragePeriod {
     pub(crate) total_edits: u64,
     pub(crate) identified_edits: u64,
     pub(crate) excluded_edits: u64,
+    /// All identified anonymous edits carry the same valid IP address. The
+    /// address itself is not recorded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) one_ip_address: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -124,10 +130,36 @@ pub(super) fn editor_identity_coverage_frame_lazy(base: LazyFrame) -> Result<Dat
                 .filter(editor_identity_available_expr().not())
                 .count()
                 .alias("excluded_edits"),
+            // The first and last actor in text order are equal only when
+            // every identified edit has the same one.
+            col(EDITOR_ACTOR_COLUMN)
+                .filter(editor_identity_available_expr())
+                .min()
+                .alias("first_actor"),
+            col(EDITOR_ACTOR_COLUMN)
+                .filter(editor_identity_available_expr())
+                .max()
+                .alias("last_actor"),
+            col(EDITOR_ACTOR_COLUMN)
+                .filter(editor_identity_available_expr())
+                .count()
+                .alias("actor_edits"),
         ])
         .collect_with_engine(Engine::Streaming)
         .map(|result| result.unwrap_single())
         .map_err(Into::into)
+}
+
+/// Whether every identified edit of a row carries one and the same IP address.
+fn is_one_ip_address(frame: &DataFrame, row: usize, identified_edits: u64) -> Result<bool> {
+    let first = frame.column("first_actor")?;
+    let last = frame.column("last_actor")?.str()?.get(row);
+    let actor_edits = frame.column("actor_edits")?.u32()?.get(row).unwrap_or(0);
+    Ok(first.str()?.get(row).is_some_and(|actor| {
+        last == Some(actor)
+            && u64::from(actor_edits) == identified_edits
+            && actor.parse::<IpAddr>().is_ok()
+    }))
 }
 
 pub(crate) fn editor_identity_report_path(output_dir: &Path, wiki: &str) -> PathBuf {
@@ -152,7 +184,7 @@ pub(super) fn write_editor_identity_coverage(
     let mut identified_edits = 0_u64;
     let mut excluded_edits = 0_u64;
     for row in 0..frame.height() {
-        let period = EditorIdentityCoveragePeriod {
+        let mut period = EditorIdentityCoveragePeriod {
             year_month: months
                 .get(row)
                 .context("identity coverage month is null")?
@@ -172,7 +204,10 @@ pub(super) fn write_editor_identity_coverage(
                     .get(row)
                     .context("identity coverage excluded total is null")?,
             ),
+            one_ip_address: false,
         };
+        period.one_ip_address = period.user_type == "anonymous"
+            && is_one_ip_address(&frame, row, period.identified_edits)?;
         anyhow::ensure!(
             period.total_edits == period.identified_edits + period.excluded_edits,
             "editor identity coverage does not conserve edits"
@@ -378,6 +413,43 @@ pub(super) fn write_monthly_outputs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_ip_address_is_proven_only_when_every_edit_carries_it() -> Result<()> {
+        let missing = None::<&str>;
+        for (user_type, actors, proven) in [
+            ("anonymous", [Some("192.0.2.1"), Some("192.0.2.1")], true),
+            (
+                "anonymous",
+                [Some("2001:db8::1"), Some("2001:db8::1")],
+                true,
+            ),
+            ("anonymous", [Some("192.0.2.1"), Some("192.0.2.2")], false),
+            ("anonymous", [Some("unknown"), Some("unknown")], false),
+            ("anonymous", [Some(""), Some("")], false),
+            ("anonymous", [missing, missing], false),
+            ("registered", [Some("192.0.2.1"), Some("192.0.2.1")], false),
+        ] {
+            let base = df!(
+                "year_month" => &["2019-07", "2019-07"],
+                "user_type" => &[user_type, user_type],
+                "event_user_id" => &[None::<i64>, None],
+                EDITOR_ACTOR_COLUMN => &actors,
+                "revision_id" => &[1_i64, 2],
+            )?;
+            let output = crate::test_support::TestDir::new()?;
+            let frame = editor_identity_coverage_frame(&base)?;
+            write_editor_identity_coverage("sqwiktionary", None, output.path(), vec![frame])?;
+            let report = read_editor_identity_coverage(output.path(), "sqwiktionary")?
+                .context("the report was just written")?;
+            assert_eq!(report.periods[0].one_ip_address, proven, "{actors:?}");
+            let text =
+                fs::read_to_string(editor_identity_report_path(output.path(), "sqwiktionary"))?;
+            assert_eq!(text.contains("one_ip_address"), proven);
+            assert!(!text.contains("192.0.2.1"));
+        }
+        Ok(())
+    }
 
     #[test]
     fn gdp_monthly_zero_identified_editors_produces_null_ratio() -> Result<()> {
