@@ -278,7 +278,7 @@ async function runBrowserPerformance({distDir, budgets}) {
     }
     const defaultRequests = requests.slice(requestStart);
     if (defaultRequests.some(url => url.endsWith(".parquet") || url.endsWith(".wasm")
-        || url.endsWith("/browser-data/index.json") || url.includes("/apache-arrow@")
+        || /\/browser-data\/.*index\.json$/.test(url) || url.includes("/apache-arrow@")
         || url.includes("/parquet-wasm@"))) {
       throw new Error("warm default rendering fetched browser query data");
     }

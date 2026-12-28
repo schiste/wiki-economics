@@ -70,7 +70,7 @@ pageExportBar([{name: "patrol", data: coverageData}])
 
 <div class="note">
 
-**Experimental.** Historical patrol logs, autopatrol rights and revision matching vary across Wikipedias and years. Coverage is an estimate based on available logs and identified rights. Missing measurements are shown as unavailable.
+**Experimental.** Historical patrol logs, autopatrol rights and revision matching vary across editions and years. Coverage is an estimate based on available logs and identified rights. Missing measurements are shown as unavailable.
 
 </div>
 

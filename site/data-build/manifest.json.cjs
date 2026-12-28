@@ -4,6 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const {PROJECTS} = require("../src/components/wiki-project-data.js");
 
 const PUBLIC_JSON_ARTIFACTS = [
   "defaults_business", "defaults_edit_variation", "defaults_gdp",
@@ -12,6 +13,7 @@ const PUBLIC_JSON_ARTIFACTS = [
 ];
 const ARTIFACT_LICENSE_SPDX = "MIT";
 const BROWSER_INDEX = "browser-data-index.json";
+const WIKI_NAME = new RegExp(`^[a-z0-9_]+(?:${PROJECTS.map(({suffix}) => suffix).join("|")})$`);
 
 function findRoot(start = __dirname) {
   let current = path.resolve(start);
@@ -224,7 +226,7 @@ function browserDataSummary(outputDir) {
       throw new Error(`browser data entry has no artifact receipt: ${entry?.metric}/${entry?.wiki}`);
     }
     const wikiSource = entry?.scope === "wiki"
-      && /^[a-z0-9_]+wiki$/.test(entry?.wiki || "")
+      && WIKI_NAME.test(entry?.wiki || "")
       && entry?.shard == null
       && entry?.aggregation_version == null
       && entry.file === `browser-data/${entry.metric}/${entry.wiki}.parquet`;
@@ -568,7 +570,7 @@ function discoverWikis(dataDir, outputDir, lifecycle) {
     let entries = [];
     try { entries = fs.readdirSync(root, {withFileTypes: true}); } catch { continue; }
     for (const entry of entries) {
-      if (entry.isDirectory() && /^[a-z0-9_]+wiki$/i.test(entry.name)) names.add(entry.name);
+      if (entry.isDirectory() && WIKI_NAME.test(entry.name)) names.add(entry.name);
     }
   }
   return [...names].sort();

@@ -1,5 +1,6 @@
 import {html, svg} from "npm:htl@1.0.0";
-import {editionName} from "./filter-controls.js";
+import {homeEdition} from "./edition-home.js";
+import {editionName, fullEditionName} from "./edition-name.js";
 import {articleUrl} from "./article-url.js";
 import {forest} from "./forest.js";
 import {THEMES, growthRings, ringOutline, ringPoint, yearlyTotals} from "./ring-geometry.js";
@@ -51,7 +52,7 @@ function editionTree(wiki, edition) {
   });
   const marks = knots.map(({point: [x, y], year}) => svg`<circle class="knot" data-year=${year} cx=${x} cy=${y} r="4.5"></circle>`);
   const drawing = svg`<svg class="tree" viewBox="-335 -335 670 670" role="img"
-    aria-label=${`Growth rings of ${editionName(wiki)} Wikipedia, one ring per year and one direction per theme`}>
+    aria-label=${`Growth rings of ${fullEditionName(wiki)}, one ring per year and one direction per theme`}>
     ${THEMES.map((_, i) => {
       const [x, y] = ringPoint(SIZE, i);
       return svg`<line class="tree-spoke" x2=${x} y2=${y}></line>`;
@@ -83,7 +84,7 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     const partial = focus === tree.last && months % 12;
     caption.replaceChildren(html`<p class="rings-year">${focus}</p>
       ${edits ? html`<p><strong>${count.format(edits)} article edits${partial ? " so far" : ""}</strong>, ${botShare(total)} made by bots.</p>${themeBars(people[focus - 2001], bots[focus - 2001])}`
-        : html`<p>${editionName(root.value)} Wikipedia had no recorded article edits yet.</p>`}
+        : html`<p>${fullEditionName(root.value)} had no recorded article edits yet.</p>`}
       ${knots.length ? html`<p>Pages that suddenly drew a crowd:</p><ul>${knots.map(({title, edits: n, month}) =>
         html`<li><a href=${articleUrl(root.value, title)} dir="auto">${title.replaceAll("_", " ")}</a> <span>${count.format(n)} edits in one week, ${MONTHS[month]}</span></li>`)}</ul>` : null}`);
     for (const node of [...tree.groups, ...tree.marks]) {
@@ -134,7 +135,7 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     slider.max = tree.last;
     trees.mark(wiki);
     const overall = tree.totals.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
-    stage.replaceChildren(html`<h3>${editionName(wiki)} Wikipedia</h3>
+    stage.replaceChildren(html`<h3>${fullEditionName(wiki)}</h3>
       <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of article edits</span><span class="key-knot">A page surge</span><a href="/tree-rings">How to read a tree</a></p>`, tree.drawing);
     themeTips(stage, tree.drawing);
     tree.drawing.addEventListener("pointermove", event => {
@@ -153,7 +154,7 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     const shown = tree.totals.slice(0, year - 2000);
     const overall = shown.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
     return {name: `${wiki}-rings-${year}`, canvas: await experimentPicture(root, {
-      title: `${editionName(wiki)} Wikipedia, cut open`,
+      title: `${fullEditionName(wiki)}, cut open`,
       note: `One ring per year to ${year}. ${count.format(overall.people + overall.bots)} article edits, ${botShare(overall)} made by bots.`,
       keys: [["People", "--exp-people"], ["Bots", "--exp-bots"]],
       drawing: size => svgImage(tree.drawing, size, size), link,
@@ -178,6 +179,6 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     <div class="rings-controls">${slider}${grow}</div>
     ${shareBar({id: "rings", state: () => ({wiki: root.value, year: !timer && year < tree.last ? year : null}), draw: picture})}</div>`,
     trees, html`<div class="share-bar rings-poster">${poster}${posterStatus}</div>`);
-  select(editions[shared.wiki] ? shared.wiki : "enwiki" in editions ? "enwiki" : Object.keys(editions)[0], shared.year);
+  select(homeEdition(Object.keys(editions), shared.wiki), shared.year);
   return Object.assign(root, {choose(wiki) { if (editions[wiki]) select(wiki, 2000 + editions[wiki].themes.people.length); }});
 }

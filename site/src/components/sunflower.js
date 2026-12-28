@@ -1,5 +1,6 @@
 import {html} from "npm:htl@1.0.0";
-import {editionName} from "./filter-controls.js";
+import {homeEdition} from "./edition-home.js";
+import {editionName, fullEditionName} from "./edition-name.js";
 import {seating, seedPositions} from "./seed-head.js";
 import {shareBar} from "./share-bar.js";
 import {experimentPicture} from "./share-picture.js";
@@ -51,7 +52,7 @@ export function sunflower({editions, months}, shared, {invalidation, onWiki}) {
     const people = core === 1 ? "1 person" : `${core.toLocaleString("en")} people`;
     canvas.setAttribute("aria-label", `${crowd.toLocaleString("en")} editors, of whom ${core.toLocaleString("en")} made half of the edits`);
     caption.replaceChildren(html`<p class="rings-year">${slider.value}</p>
-      ${crowd ? html`<p><strong>${people} made half of the edits</strong> on ${editionName(select.value)} Wikipedia in ${month}. They would fit in ${seating(core)}.</p>
+      ${crowd ? html`<p><strong>${people} made half of the edits</strong> on ${fullEditionName(select.value)} in ${month}. They would fit in ${seating(core)}.</p>
         <p>The other half took ${(crowd - core).toLocaleString("en")} more.</p>`
         : html`<p>Nobody with an account edited in ${month}.</p>`}`);
   }
@@ -62,7 +63,7 @@ export function sunflower({editions, months}, shared, {invalidation, onWiki}) {
     stop();
     const [crowd, core] = editions[select.value].crowd[slider.value - 2001];
     return {name: `${select.value}-sunflower-${slider.value}`, canvas: await experimentPicture(root, {
-      title: `The editors of ${editionName(select.value)} Wikipedia`,
+      title: `The editors of ${fullEditionName(select.value)}`,
       note: `${month} ${slider.value}: ${crowd.toLocaleString("en")} editors, and ${core.toLocaleString("en")} made half of the edits.`,
       keys: [["Made half of the edits", "--wk-text-primary"], ["Everyone else", "--exp-people"]],
       drawing: async () => canvas, link,
@@ -97,7 +98,7 @@ export function sunflower({editions, months}, shared, {invalidation, onWiki}) {
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   scheme.addEventListener("change", draw);
   invalidation.then(() => { stop(); theme.disconnect(); scheme.removeEventListener("change", draw); });
-  select.value = wikis.includes(shared.wiki) ? shared.wiki : wikis.includes("enwiki") ? "enwiki" : wikis[0];
+  select.value = homeEdition(wikis, shared.wiki);
   // Theme colors are only known once the flower is on the page.
   requestAnimationFrame(() => start(shared.year));
   return Object.assign(root, {choose(wiki) { if (wikis.includes(wiki)) { select.value = wiki; start(); } }});

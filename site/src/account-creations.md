@@ -15,19 +15,24 @@ import * as Inputs from "npm:@observablehq/inputs"
 import * as Plot from "npm:@observablehq/plot"
 import {compactFilters} from "./components/filter-summary.js"
 import {countAxis, fmtNum, toPeriod, createWikiPicker, editionName} from "./components/filters.js"
+import {homeEdition, projectOf, rememberedEdition} from "./components/edition-home.js"
+import {loadEditions} from "./components/edition-list.js"
+import {fullEditionName} from "./components/edition-name.js"
+import {loadProjectFile} from "./components/project-files.js"
+import {parseWiki} from "./components/wiki-projects.js"
 import {periodAxis} from "./components/period-axis.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {ACCOUNT_SCOPE_ALL, ACCOUNT_SCOPE_EXCLUDE_INDEFINITE, applyAccountScope, accountReportIndex} from "./components/account-cohorts.js"
 
-const [accountDocument, meta] = await Promise.all([
-  FileAttachment("account-data.json").json(),
-  FileAttachment("data/meta_labor.json").json(),
-])
-const reports = accountReportIndex(accountDocument)
 const requestedWiki = new URLSearchParams(location.search).get("wiki")
-const accountWikis = [...new Set([...reports.keys(), ...meta.wikis.map(d => d.wiki).filter(wiki => wiki !== "all"),
-  ...(/^[a-z0-9_]+wiki$/.test(requestedWiki ?? "") ? [requestedWiki] : [])])]
-const defaultWiki = reports.keys().next().value ?? accountWikis[0]
+const [{published}, registrations] = await Promise.all([
+  loadEditions(),
+  FileAttachment("registrations.json").json(),
+  loadProjectFile("accounts", projectOf(rememberedEdition())),
+])
+const accountWikis = [...new Set([...Object.keys(registrations), ...published,
+  ...(/^[a-z0-9_]+$/.test(requestedWiki ?? "") && parseWiki(requestedWiki) ? [requestedWiki] : [])])]
+const defaultWiki = homeEdition(Object.keys(registrations))
 ```
 
 ```js
@@ -45,10 +50,11 @@ const accountScope = Generators.input(scopeInput)
 ```
 
 ```js
+const reports = accountReportIndex(await loadProjectFile("accounts", projectOf(wiki)))
 const report = reports.get(wiki) ?? null
 const coverageStart = d3.min(report?.rows ?? [], d => d.year_month)
 const coverageEnd = d3.max(report?.rows ?? [], d => d.year_month)
-const accountEdition = editionName(wiki) + " Wikipedia"
+const accountEdition = fullEditionName(wiki)
 ```
 
 ```js
@@ -58,7 +64,7 @@ report
 ```
 
 ```js
-if (!report) display(html`<p>Registration data available for ${reports.size} editions. ${[...reports.keys()].sort().map(code => html`<a href=${"/account-creations?wiki=" + code}>${editionName(code)} </a>`)}</p>`)
+if (!report) display(!reports.size ? html`<p>No ${projectOf(wiki).name} edition has registration data yet.</p>` : html`<p>Registration data available for ${reports.size} ${projectOf(wiki).name} editions. ${[...reports.keys()].sort().map(code => html`<a href=${"/account-creations?wiki=" + code}>${editionName(code)} </a>`)}</p>`)
 ```
 
 ```js

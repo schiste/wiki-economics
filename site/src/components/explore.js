@@ -17,9 +17,9 @@ export async function copyLink(status, hash = "") {
 }
 
 const connections = {
-  "/": ["/compare", "Compare Wikipedia editions", "active"],
+  "/": ["/compare", "Compare editions", "active"],
   "/labor": ["/cohorts", "How long do newcomers stay?", "churn"],
-  "/cohorts": ["/compare", "How do cohorts differ across languages?", "retention"],
+  "/cohorts": ["/compare", "How do cohorts differ across editions?", "retention"],
   "/gdp": ["/inequality", "Who makes half the edits?", "bytes"],
   "/business": ["/labor", "Is the community growing?", "revert"],
   "/inequality": ["/gdp", "What do these editors produce?", "concentration"],
