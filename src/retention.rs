@@ -254,10 +254,10 @@ pub(crate) fn audit_or_apply(
 
 /// Whether the receipt on disk records this same authorization as carried out.
 fn already_applied(path: &Path, wanted: &RetentionReceipt) -> bool {
-    let Ok(bytes) = fs::read(path) else {
-        return false;
-    };
-    serde_json::from_slice::<RetentionReceipt>(&bytes).is_ok_and(|found| {
+    let found = fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<RetentionReceipt>(&bytes).ok());
+    found.is_some_and(|found| {
         found.state == RetentionState::Applied
             && *wanted
                 == RetentionReceipt {
