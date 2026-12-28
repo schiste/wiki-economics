@@ -1,6 +1,7 @@
 import {html, svg} from "npm:htl@1.0.0";
 import {editionName} from "./filter-controls.js";
 import {articleUrl} from "./article-url.js";
+import {forest} from "./forest.js";
 import {THEMES, growthRings, ringOutline, ringPoint, yearlyTotals} from "./ring-geometry.js";
 import {axisLabel, themeBars} from "./theme-labels.js";
 
@@ -106,23 +107,23 @@ export function growthRingsExplorer({editions: all}, initialWiki, {invalidation,
     }, 110);
   }
 
-  const forest = Object.entries(editions)
-    .sort(([a], [b]) => editionName(a).localeCompare(editionName(b)))
-    .map(([wiki, edition]) => {
-      const button = html`<button type="button" class="forest-tree">${thumbnail(edition)}<span>${editionName(wiki)}</span></button>`;
-      button.addEventListener("click", () => {
-        select(wiki);
-        onWiki(wiki);
-        if (stage.getBoundingClientRect().top < 0) stage.scrollIntoView({block: "start", behavior: still ? "auto" : "smooth"});
-      });
-      return {wiki, button};
-    });
+  const trees = forest(Object.entries(editions)
+    .map(([wiki, {themes}]) => ({wiki, name: editionName(wiki), themes,
+      size: yearlyTotals(themes).reduce((sum, d) => sum + d.people + d.bots, 0)}))
+    .sort((a, b) => a.name.localeCompare(b.name)), {
+    draw: thumbnail,
+    choose(wiki) {
+      select(wiki);
+      onWiki(wiki);
+      if (stage.getBoundingClientRect().top < 0) stage.scrollIntoView({block: "start", behavior: still ? "auto" : "smooth"});
+    },
+  });
 
   function select(wiki) {
     root.value = wiki;
     tree = editionTree(wiki, editions[wiki]);
     slider.max = tree.last;
-    for (const item of forest) item.button.setAttribute("aria-pressed", String(item.wiki === wiki));
+    trees.mark(wiki);
     const overall = tree.totals.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
     stage.replaceChildren(html`<h3>${editionName(wiki)}</h3>
       <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of article edits</span><span class="key-knot">A page surge</span></p>`, tree.drawing);
@@ -138,8 +139,7 @@ export function growthRingsExplorer({editions: all}, initialWiki, {invalidation,
   grow.addEventListener("click", animate);
   invalidation.then(() => clearInterval(timer));
   root.append(stage, html`<div class="rings-side">${caption}
-    <div class="rings-controls">${slider}${grow}</div></div>`,
-  html`<div class="forest" role="group" aria-label="Choose an edition">${forest.map(({button}) => button)}</div>`);
+    <div class="rings-controls">${slider}${grow}</div></div>`, trees);
   select(editions[initialWiki] ? initialWiki : "enwiki" in editions ? "enwiki" : Object.keys(editions)[0]);
   return root;
 }

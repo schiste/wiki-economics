@@ -443,9 +443,25 @@ body {
   font: 0.72rem/1.5 var(--wk-sans);
 }
 
-.portfolio-extra-wikis a {
-  margin-left: 0.45rem;
+.portfolio-earlier { color: var(--wk-text-secondary, var(--theme-foreground-muted)); }
+
+.portfolio-extra-wikis {
+  margin-top: 1.5rem;
+  font-size: .9rem;
 }
+
+.portfolio-extra-wikis summary { padding: .5rem 0; font-weight: 600; }
+
+.portfolio-extra-wikis ul {
+  columns: 11rem;
+  max-width: none;
+  margin: .5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portfolio-extra-wikis li { margin: 0; break-inside: avoid; }
+.portfolio-extra-wikis a { display: block; padding: .3rem 0; }
 
 .portfolio-method-note {
   margin: 0 0 2rem;

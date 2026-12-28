@@ -22,7 +22,7 @@ const requestedWiki = new URLSearchParams(location.search).get("wiki")
 
 ## Cut a Wikipedia open and count its rings
 
-Every year adds a ring, and each direction is a theme. The more article edits a theme received, the more wood it grew there, so a tree leans towards what its editors write about. Pick any edition from the forest.
+Every year adds a ring, and each direction is a theme. The more article edits a theme received, the more wood it grew there, so a tree leans towards what its editors write about. Pick any edition from the forest, or search for one.
 
 ```js
 display(growthRingsExplorer(experiments, requestedWiki, {invalidation, onWiki: wiki => {
@@ -62,7 +62,7 @@ display(sunflower(experiments, requestedWiki, {invalidation}))
 
 ## Listen to 25 years of editing
 
-Each line is an edition, tallest in its own busiest month. Large editions play low notes, small ones high notes. Choose a name to hear it alone.
+Each line is one of the 40 largest editions, tallest in its own busiest month. Large editions play low notes, small ones high notes. Choose a name to hear it alone.
 
 ```js
 display(editionScore(experiments, {invalidation}))

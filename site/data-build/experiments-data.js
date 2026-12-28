@@ -5,6 +5,8 @@ import {THEMES} from "../src/components/ring-geometry.js";
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const SURGES_PER_EDITION = 20;
+/** The score plays the largest editions only; nothing else reads monthly edits. */
+const SCORE_VOICES = 40;
 
 /** Months since January 2001, the month Wikipedia started. */
 function monthIndex(month) {
@@ -87,6 +89,13 @@ export function experimentsData(directory) {
         .map(surge => [...surge, surgeTheme(surges[surge[1]])]);
     }
     edition.surges.sort((a, b) => a[0] - b[0]);
+  }
+  const total = ({people, bots}) => [...people, ...bots].reduce((sum, edits) => sum + edits, 0);
+  const smaller = Object.values(editions).map(edition => [total(edition), edition])
+    .sort(([a], [b]) => b - a).slice(SCORE_VOICES);
+  for (const [, edition] of smaller) {
+    delete edition.people;
+    delete edition.bots;
   }
   return JSON.stringify({start: "2001-01", months, editions});
 }

@@ -50,11 +50,11 @@ function ridge(series, row) {
     + `L${series.length - 1},${base}Z`;
 }
 
-/** Twenty-five years of every edition, drawn as a score and played as one. */
+/** Twenty-five years of the largest editions, drawn as a score and played as one. */
 export function editionScore({editions, months}, {invalidation}) {
   const total = edition => edition.people.map((value, i) => value + edition.bots[i]);
   const sum = series => series.reduce((a, b) => a + b, 0);
-  const voices = Object.entries(editions)
+  const voices = Object.entries(editions).filter(([, {people}]) => people)
     .map(([wiki, edition]) => ({wiki, series: total(edition), surges: edition.surges}))
     .sort((a, b) => sum(b.series) - sum(a.series))
     .map((voice, rank, all) => ({...voice, rank, accents: accents(voice.series), pitch: pitch(rank, all.length)}));

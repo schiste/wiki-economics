@@ -101,36 +101,6 @@ function immutableAuditEvent(auditDir, event) {
   }
 }
 
-function readAuditTrail(auditDir, limit = 104) {
-  let names = [];
-  try {
-    names = fs.readdirSync(auditDir).filter((name) => name.endsWith(".json")).sort().reverse();
-  } catch (error) {
-    if (error.code === "ENOENT") return {events: [], invalid: []};
-    throw error;
-  }
-  const events = [];
-  const invalid = [];
-  for (const name of names) {
-    const file = path.join(auditDir, name);
-    try {
-      const document = JSON.parse(fs.readFileSync(file, "utf8"));
-      const {eventSha256, ...payload} = document;
-      if (document.schemaVersion !== AUDIT_SCHEMA_VERSION
-        || !/^[a-f0-9]{64}$/.test(eventSha256 || "")
-        || sha256(canonicalJson(payload)) !== eventSha256
-        || !name.endsWith(`-${eventSha256}.json`)) {
-        throw new Error("audit hash or schema mismatch");
-      }
-      if (events.length < limit) events.push(document);
-    } catch (error) {
-      invalid.push({file: name, error: error.message});
-    }
-  }
-  events.sort((left, right) => Date.parse(right.recordedAt || 0) - Date.parse(left.recordedAt || 0));
-  return {events: events.slice(0, limit), invalid};
-}
-
 // Receipts never change once written; size and time tell if one was replaced.
 const readReceipts = new Map();
 
@@ -477,11 +447,13 @@ function applyLifecycleMutation({
 }
 
 module.exports = {
+  AUDIT_SCHEMA_VERSION,
   applyLifecycleMutation,
+  canonicalJson,
   immutableAuditEvent,
   mutateRegistry,
   qualificationCandidates,
-  readAuditTrail,
   readLifecycle,
   registryRevision,
+  sha256,
 };
