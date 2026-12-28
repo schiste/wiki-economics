@@ -40,6 +40,7 @@ mod tests {
             "event_timestamp" => ["2024-01-01 00:00:00.0"; 3],
             "event_user_id" => [Some(1_i64), Some(2), None],
             "event_user_text" => ["A", "B", "203.0.113.7"],
+            "event_user_is_bot_by" => [None::<&str>, Some("name"), None],
             "event_user_is_anonymous" => ["false", "false", "true"],
             "event_user_is_temporary" => ["false"; 3],
             "page_namespace" => [0_i32, 0, 1],
