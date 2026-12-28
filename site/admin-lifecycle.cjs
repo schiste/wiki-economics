@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {validateWikiLifecycle} = require("../scripts/wiki-lifecycle.cjs");
 const {WIKI_NAME} = require("../scripts/lib/wikimedia-projects.cjs");
+const {withFileLock} = require("./file-lock.cjs");
 
 const AUDIT_SCHEMA_VERSION = 1;
 const RESOURCE_CLASSES = new Set(["small", "medium_large", "isolated"]);
@@ -418,33 +419,36 @@ function applyLifecycleMutation({
 }) {
   if (!WIKI_NAME.test(mutation?.wiki || "")) throw new Error("Lifecycle mutation requires a valid wiki");
   if (mutation.snapshot != null && !YEAR_MONTH.test(mutation.snapshot)) throw new Error("Lifecycle snapshot must use YYYY-MM");
-  const before = readLifecycle(lifecyclePath);
-  const beforeRevision = registryRevision(before);
-  if (expectedRevision && expectedRevision !== beforeRevision) {
-    throw new Error("Lifecycle registry changed since this page was loaded; refresh before applying the action");
-  }
-  const after = mutateRegistry(before, mutation, operator);
-  const afterRevision = registryRevision(after);
-  if (afterRevision === beforeRevision) throw new Error("Lifecycle mutation did not change the registry");
-  const auditPayload = {
-    requestId,
-    action: mutation.action,
-    wiki: mutation.wiki,
-    operator,
-    recordedAt,
-    beforeRevision,
-    afterRevision,
-    before: before.wikis[mutation.wiki] || null,
-    after: after.wikis[mutation.wiki] || null,
-    parameters: Object.fromEntries(Object.entries(mutation).filter(([key]) => key !== "wiki" && key !== "action")),
-  };
-  // Commit intent first. If either the registry replacement or final audit
-  // write is interrupted, the immutable prepared event contains both exact
-  // revisions and is sufficient for deterministic operator reconciliation.
-  immutableAuditEvent(auditDir, {...auditPayload, phase: "prepared"});
-  atomicWriteJson(lifecyclePath, after);
-  const audit = immutableAuditEvent(auditDir, {...auditPayload, phase: "applied"});
-  return {registry: after, previous: before.wikis[mutation.wiki] || null, current: after.wikis[mutation.wiki], beforeRevision, afterRevision, audit: audit.document};
+  // Two processes that read the same registry would otherwise undo each other.
+  return withFileLock(lifecyclePath, () => {
+    const before = readLifecycle(lifecyclePath);
+    const beforeRevision = registryRevision(before);
+    if (expectedRevision && expectedRevision !== beforeRevision) {
+      throw new Error("Lifecycle registry changed since this page was loaded; refresh before applying the action");
+    }
+    const after = mutateRegistry(before, mutation, operator);
+    const afterRevision = registryRevision(after);
+    if (afterRevision === beforeRevision) throw new Error("Lifecycle mutation did not change the registry");
+    const auditPayload = {
+      requestId,
+      action: mutation.action,
+      wiki: mutation.wiki,
+      operator,
+      recordedAt,
+      beforeRevision,
+      afterRevision,
+      before: before.wikis[mutation.wiki] || null,
+      after: after.wikis[mutation.wiki] || null,
+      parameters: Object.fromEntries(Object.entries(mutation).filter(([key]) => key !== "wiki" && key !== "action")),
+    };
+    // Commit intent first. If either the registry replacement or final audit
+    // write is interrupted, the immutable prepared event contains both exact
+    // revisions and is sufficient for deterministic operator reconciliation.
+    immutableAuditEvent(auditDir, {...auditPayload, phase: "prepared"});
+    atomicWriteJson(lifecyclePath, after);
+    const audit = immutableAuditEvent(auditDir, {...auditPayload, phase: "applied"});
+    return {registry: after, previous: before.wikis[mutation.wiki] || null, current: after.wikis[mutation.wiki], beforeRevision, afterRevision, audit: audit.document};
+  });
 }
 
 module.exports = {

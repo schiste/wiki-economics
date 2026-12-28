@@ -16,7 +16,8 @@ const {qualificationCandidates, readLifecycle, registryRevision} = require("../.
 const USAGE = `Usage: admin-request.cjs COMMAND [ARGUMENTS] [wait]
   onboard WIKI.. [size=SIZE]            register new languages, hidden, and test them
                                         (small, medium_large or isolated)
-  test WIKI                             test a hidden language again
+  test WIKI.. [cause=fixed]             test hidden languages again; after a failure that
+                                        blocks a repeat, say that its cause is fixed
   promote WIKI run=RUN [METRIC=ROWS..]  publish one tested run and schedule updates
   prepare WIKI MONTH                    prepare a live language for one month
   retry WIKI TASK                       retry one failed scheduled task
@@ -31,7 +32,9 @@ function adminCall([command, subject, ...rest], env) {
   if (!subject) throw new Error(USAGE);
   switch (command) {
     case "onboard": return {action: "onboard-wiki", params: {wiki: subject, mode: "qualification", resourceClass: options.size}};
-    case "test": return {action: "qualify", params: {wiki: subject}};
+    case "test":
+      if (options.cause && options.cause !== "fixed") throw new Error(USAGE);
+      return {action: "qualify", params: {wiki: subject, ...(options.cause ? {acknowledgeBlockedRetry: true} : {})}};
     case "cancel": return {action: "cancel", params: {requestId: subject}};
     case "prepare":
       if (!value) throw new Error(USAGE);
@@ -98,8 +101,8 @@ async function main(argv, env) {
   const words = wait ? argv.slice(0, -1) : argv;
   // Starting this program takes longer than one request, so several languages go in one call.
   const settings = words.slice(1).filter((word) => word.includes("="));
-  const [call, ...more] = words[0] === "onboard" && words.length > 1
-    ? words.slice(1).filter((word) => !word.includes("=")).map((wiki) => adminCall(["onboard", wiki, ...settings], env))
+  const [call, ...more] = ["onboard", "test"].includes(words[0]) && words.length > 1
+    ? words.slice(1).filter((word) => !word.includes("=")).map((wiki) => adminCall([words[0], wiki, ...settings], env))
     : [adminCall(words, env)];
   if (!call) throw new Error(USAGE);
   // Local mode is for this process only; the web server keeps its login.
@@ -121,7 +124,8 @@ async function main(argv, env) {
   console.log(`accepted ${requestId}`);
   const requestIds = [requestId];
   for (const next of more) {
-    requestIds.push((await send(server, next)).requestId);
+    const accepted = await send(server, next);
+    requestIds.push(accepted.requestId || accepted.operation.requestId);
     console.log(`accepted ${requestIds.at(-1)}`);
   }
   if (!wait) return 0;

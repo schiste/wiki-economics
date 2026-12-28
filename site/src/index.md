@@ -7,7 +7,7 @@ toc: false
 import {withExport, pageExportBar} from "./components/exports.js"
 import {html} from "npm:htl@1.0.0"
 import {articleUrl} from "./components/article-url.js"
-import {homeEdition, rememberedEdition} from "./components/edition-home.js"
+import {homeEdition, projectOf, rememberedEdition} from "./components/edition-home.js"
 import {languageName} from "./components/edition-name.js"
 import {fmtBytes, fmtNum, createWikiPicker, editionName} from "./components/filters.js"
 import {contentNote} from "./components/namespace-labels.js"
@@ -17,7 +17,9 @@ import {PROJECTS, parseWiki} from "./components/wiki-projects.js"
 import {periodAxis} from "./components/period-axis.js"
 
 const wikipedias = await loadProjectFile("overview", PROJECTS[0])
-const requestedProject = new URLSearchParams(location.search).get("project")
+const address = new URLSearchParams(location.search)
+// A link to one edition, such as a search result, opens the page of its project.
+const requestedProject = address.get("project") ?? (address.has("wiki") ? projectOf(address.get("wiki")).id : null)
 // Totals always belong to one project. Numbers of several projects are never added up.
 const project = PROJECTS.find(({id}) => id === requestedProject && wikipedias.projects.includes(id)) ?? PROJECTS[0]
 const isWikipedia = project.id === "wikipedia"

@@ -12,6 +12,8 @@ const LABELS = {
   2303: "Gadget definition Talk"
 };
 
+const PROOFREADING = {250: "Page", 251: "Page Talk", 252: "Index", 253: "Index Talk"};
+
 /** The name of a namespace. Outside Wikipedia the numbers from 100 mean something else in each edition. */
 export function nsLabel(n, wiki = "enwiki") {
   if (n == null) return "(no namespace)";
@@ -19,6 +21,8 @@ export function nsLabel(n, wiki = "enwiki") {
   if (!project || project.id === "wikipedia") return LABELS[n] ?? `ns ${n}`;
   if (n === 0) return "Main";
   if (n === 4 || n === 5) return LABELS[n].replace("Wikipedia", project.name);
+  // The two namespaces of the proofreading tool have the same number and name in every edition that uses them.
+  if (project.id === "wikisource" && PROOFREADING[n]) return PROOFREADING[n];
   if (n < 100 || n >= 800) return LABELS[n] ?? `ns ${n}`;
   return contentNamespaces(wiki).includes(n) ? `Content (ns ${n})` : `ns ${n}`;
 }

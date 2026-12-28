@@ -215,6 +215,8 @@ test("failure diagnoses prescribe only evidence-backed recovery paths", () => {
   assert.equal(classifyError('Error: not found: "period_start" not found').remediationCode, "artifact_scrub_schema_mismatch");
   assert.equal(classifyError("secondary bucket count 32 exceeds the governed Parquet writer limit 16").remediationCode, "writer_limit_exceeded");
   assert.equal(classifyError("resource governor memory gate closed at 5201457152 bytes").remediationCode, "memory_gate_closed");
+  assert.equal(classifyError("resource governor could not admit a source worker: resource governor source memory gate closed: 2155028480 bytes including reserve exceeds 2147483648 bytes").retryable, true);
+  assert.equal(classifyError("resource governor bucket memory gate closed: 3 bytes including reserve exceeds 2 bytes").remediationCode, "memory_gate_closed");
   assert.equal(classifyError("unchanged candidate is not the newest indexed ready candidate").remediationCode, "stale_ready_index");
 });
 
