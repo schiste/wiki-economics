@@ -9,4 +9,8 @@ test("every edition has a name, not a code", () => {
   // Browsers call this code Albanian.
   assert.equal(editionName("alswiki"), "Alemannic");
   assert.equal(editionName("roa_tarawiki"), "Tarantino");
+  // Chrome answers these with the code or another language's name.
+  assert.equal(editionName("abwiki"), "Abkhazian");
+  assert.equal(editionName("bxrwiki"), "Buryat");
+  assert.equal(editionName("diqwiki"), "Zazaki");
 });
