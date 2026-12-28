@@ -6,6 +6,7 @@
 //! belong in `monthly`, `activity`, `lifecycle`, and `weekly`.
 
 pub mod activity;
+mod held_month;
 pub mod lifecycle;
 pub mod monthly;
 pub mod weekly;
@@ -763,7 +764,7 @@ fn compute_all_incremental_cached(
         if plan.activity_tiers.must_compute() {
             gdp_activity_year = Some(partition.year);
         }
-        let base = load_partition_lazy(&partition.files)?;
+        let base = held_month::load(&partition.files)?;
         if plan.lifecycle.must_compute()
             && let Some(cache) = cross_snapshot
         {
