@@ -1016,13 +1016,12 @@ function queueAdminOperation({
     );
   }
   const latestPlan = wiki
-    ? readSnapshotPlans()
-      .filter((plan) => plan.wiki === wiki)
+    ? readSnapshotPlans(wiki)
       .sort((left, right) => right.snapshot.localeCompare(left.snapshot))[0]
     : null;
   const requestedSnapshot = version || latestPlan?.snapshot || null;
   // Site-wide work has no snapshot to show that nothing changed, and it runs its own checks.
-  const blockedFailure = wiki && atOnce(finishedOperations(directories.history, summarizeOperationLog)).find((entry) => {
+  const blockedFailure = wiki && atOnce(finishedOperations(directories.history, summarizeOperationLog, wiki)).find((entry) => {
     const failedSnapshot = entry.selectedSnapshot || entry.version || null;
     const sameSnapshot = requestedSnapshot && failedSnapshot
       ? requestedSnapshot === failedSnapshot
@@ -1485,10 +1484,11 @@ function readFleetStatus(now = Date.now()) {
   };
 }
 
-function readSnapshotPlans() {
+/** Source plans, newest first; with `onlyWiki` only those of one edition. */
+function readSnapshotPlans(onlyWiki = null) {
   const root = path.join(DATA_DIR, "snapshots");
   const plans = [];
-  for (const wiki of safeReadDir(root)) {
+  for (const wiki of onlyWiki ? [onlyWiki] : safeReadDir(root)) {
     for (const snapshot of safeReadDir(path.join(root, wiki))) {
       const planPath = path.join(root, wiki, snapshot, "source-plan.json");
       const plan = readJsonFile(planPath);

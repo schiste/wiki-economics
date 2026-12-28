@@ -26,13 +26,15 @@ const known = new Map();
 /**
  * Finished records never change: read each one, and its log, only once. Pauses after each.
  * Their copy of the log is left out, because a thousand of them fill the memory of the server.
+ * `wiki` reads only the records of one edition, whose name is part of every request ID. The
+ * result can still hold records of others that were read before.
  */
-function* finishedOperations(directory, summarize) {
+function* finishedOperations(directory, summarize, wiki = null) {
   const files = new Set(fs.readdirSync(directory).filter((name) => name.endsWith(".json"))
     .map((name) => path.join(directory, name)));
   for (const file of known.keys()) if (!files.has(file)) known.delete(file);
   for (const file of files) {
-    if (known.has(file)) continue;
+    if (known.has(file) || (wiki && !path.basename(file).includes(`-${wiki}-`))) continue;
     let entry;
     try {
       entry = JSON.parse(fs.readFileSync(file, "utf8"));
