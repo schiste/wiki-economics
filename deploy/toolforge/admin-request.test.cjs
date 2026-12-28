@@ -90,6 +90,25 @@ test("onboard registers several languages in one call with the given size", asyn
   assert.equal(queued(operations).length, 3);
 });
 
+test("a failure that blocks a repeat is tested again only when its cause is said to be fixed", async (t) => {
+  const {env, operations} = fixture(t);
+  const failed = {
+    schemaVersion: 1, requestId: "admin-20261228T000000Z-etwiki-qualify-00000000", action: "qualify", wiki: "etwiki",
+    version: null, state: "failed", exitCode: 1, error: "Out of memory",
+    requestedAt: "2026-12-28T00:00:00.000Z", finishedAt: "2026-12-28T00:01:00.000Z",
+  };
+  fs.mkdirSync(path.join(operations, "history"), {recursive: true});
+  fs.writeFileSync(path.join(operations, "history", `1-${failed.requestId}.json`), JSON.stringify(failed));
+  assert.match((await run(env, "test", "etwiki")).text, /will not repeat unchanged work/);
+  assert.match((await run(env, "test", "etwiki", "cause=unknown")).text, /Usage/);
+  assert.deepEqual(queued(operations), []);
+  const {code, text} = await run(env, "test", "etwiki", "cause=fixed");
+  assert.equal(code, 0, text);
+  const [request] = queued(operations);
+  assert.equal(request.blockedRetryAcknowledged, true);
+  assert.equal(request.supersedesFailedRequestId, failed.requestId);
+});
+
 test("requests that the admin page would refuse are refused", async (t) => {
   const {env, operations} = fixture(t);
   for (const [words, reason] of [

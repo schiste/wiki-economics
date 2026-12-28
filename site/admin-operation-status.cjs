@@ -171,7 +171,7 @@ function classifyError(message) {
       remediation: "Rebuild or revalidate the candidate with the latest indexed snapshot; the compatibility retry should refresh the ready index before selecting it.",
     };
   }
-  if (/resource governor memory gate closed/i.test(message)) {
+  if (/resource governor (?:\w+ )?memory gate closed/i.test(message)) {
     return {
       errorSummary: "The resource governor closed the live memory gate during this run.",
       retryable: true,

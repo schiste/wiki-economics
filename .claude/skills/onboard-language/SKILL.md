@@ -65,7 +65,9 @@ as used memory and the memory guard then refuses the next.
 
 If one fails, read its log in
 `/data/project/wiki-economics/output/_admin/operations/logs/<request>.log`, fix
-the cause and send `test` again.
+the cause and send `test` again. After some failures, such as too much memory,
+the admin refuses to repeat the same work: once you know the cause and it is gone,
+add `cause=fixed`.
 
 ## 3. Check the test on Toolforge
 
