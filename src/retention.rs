@@ -212,7 +212,11 @@ pub(crate) fn audit_or_apply(
         .iter()
         .map(|path| path.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
-    if apply {
+    // Nothing left to remove: keep the receipt that says what was removed.
+    let finished = reclaimable_bytes == 0
+        && !paths.iter().any(|path| path.exists())
+        && already_applied(&receipt_path, &receipt);
+    if apply && !finished {
         // Publish authorization before deletion. If the process dies halfway,
         // public outputs remain self-authenticating and a later apply resumes
         // the exact same allowlisted paths idempotently.
@@ -245,6 +249,25 @@ pub(crate) fn audit_or_apply(
         removed_bytes: receipt.removed_bytes,
         paths: display_paths,
         receipt: receipt_path.to_string_lossy().into_owned(),
+    })
+}
+
+/// Whether the receipt on disk records this same authorization as carried out.
+fn already_applied(path: &Path, wanted: &RetentionReceipt) -> bool {
+    let Ok(bytes) = fs::read(path) else {
+        return false;
+    };
+    serde_json::from_slice::<RetentionReceipt>(&bytes).is_ok_and(|found| {
+        found.state == RetentionState::Applied
+            && *wanted
+                == RetentionReceipt {
+                    state: wanted.state,
+                    authorized_at_unix: wanted.authorized_at_unix,
+                    applied_at_unix: None,
+                    removed_bytes: 0,
+                    removed_paths: Vec::new(),
+                    ..found
+                }
     })
 }
 
@@ -421,8 +444,19 @@ mod tests {
         assert!(!patrol.join("rights.parquet").exists());
         assert!(keep.is_file());
         validate_purged_snapshot(root.path(), wiki, snapshot)?;
+        let receipt = fs::read(&applied.receipt)?;
         let repeated = audit_or_apply(root.path(), authorization(), true)?;
         assert_eq!(repeated.reclaimable_bytes, 0);
+        assert_eq!(repeated.removed_bytes, 0);
+        assert_eq!(
+            fs::read(&applied.receipt)?,
+            receipt,
+            "a run with nothing to remove keeps the record of what was removed"
+        );
+        let mut other = authorization();
+        other.ready_sha256 = "b".repeat(64);
+        audit_or_apply(root.path(), other, true)?;
+        assert_ne!(fs::read(&applied.receipt)?, receipt);
         Ok(())
     }
 

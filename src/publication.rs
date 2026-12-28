@@ -3821,17 +3821,18 @@ fn current_publication_proofs(
     output_dir: &Path,
     registry: &LifecycleRegistry,
 ) -> Result<BTreeMap<String, WikiPublicationProof>> {
-    registry
+    let published = registry
         .wikis
         .iter()
         .filter(|(_, lifecycle)| lifecycle.publication == "published")
-        .map(|(wiki, _)| {
-            Ok((
-                wiki.clone(),
-                current_wiki_publication_proof(data_dir, output_dir, registry, wiki)?,
-            ))
-        })
-        .collect()
+        .map(|(wiki, _)| wiki)
+        .collect::<Vec<_>>();
+    crate::in_parallel::map_in_order(&published, READY_CHECK_WORKERS, |wiki| {
+        let proof = current_wiki_publication_proof(data_dir, output_dir, registry, wiki)?;
+        Ok((wiki.to_string(), proof))
+    })
+    .into_iter()
+    .collect()
 }
 
 fn derive_publication_change_plan(
@@ -5095,6 +5096,22 @@ fn record_wiki_blockers(
     true
 }
 
+/// What the preflight reads from disk for one wiki. It only reads, so several
+/// wikis can be checked at once; the verdicts are drawn in wiki order.
+struct CheckedCandidate {
+    index: Result<ReadyCandidateIndex>,
+    candidate: Result<(ReadyWikiCandidate, PathBuf)>,
+}
+
+fn check_indexed_candidate(data_dir: &Path, output_dir: &Path, wiki: &str) -> CheckedCandidate {
+    let index = read_json::<ReadyCandidateIndex>(&ready_index_path(output_dir, wiki));
+    let candidate = match &index {
+        Ok(index) => ready_from_reference(data_dir, output_dir, wiki, &index.newest_valid_ready),
+        Err(_) => Err(anyhow::anyhow!("the ready index is unreadable")),
+    };
+    CheckedCandidate { index, candidate }
+}
+
 pub(crate) fn publication_preflight_with_mode(
     data_dir: &Path,
     output_dir: &Path,
@@ -5135,6 +5152,19 @@ pub(crate) fn publication_preflight_with_mode(
     let mut deferred: Vec<PublicationDeferral> = Vec::new();
     let mut merge_contracts = BTreeMap::<MetricId, (String, CandidateMergeContract)>::new();
     let mut incompatible_merge_metrics = BTreeSet::new();
+    let refreshed = registry
+        .wikis
+        .iter()
+        .filter(|(_, lifecycle)| {
+            lifecycle.publication == "published"
+                && matches!(lifecycle.refresh.as_str(), "scheduled" | "manual")
+        })
+        .map(|(wiki, _)| wiki)
+        .collect::<Vec<_>>();
+    let mut checked = crate::in_parallel::map_in_order(&refreshed, READY_CHECK_WORKERS, |wiki| {
+        check_indexed_candidate(data_dir, output_dir, wiki)
+    })
+    .into_iter();
     for (wiki, lifecycle) in &registry.wikis {
         if lifecycle.publication != "published" {
             continue;
@@ -5167,8 +5197,9 @@ pub(crate) fn publication_preflight_with_mode(
             continue;
         }
 
-        let index_path = ready_index_path(output_dir, wiki);
-        let index = match read_json::<ReadyCandidateIndex>(&index_path) {
+        let CheckedCandidate { index, candidate } =
+            checked.next().context("a refreshed wiki was not checked")?;
+        let index = match index {
             Ok(index)
                 if index.schema_version == READY_INDEX_SCHEMA_VERSION && index.wiki == *wiki =>
             {
@@ -5198,23 +5229,22 @@ pub(crate) fn publication_preflight_with_mode(
             }
         };
         let reference = &index.newest_valid_ready;
-        let (ready, candidate_dir) =
-            match ready_from_reference(data_dir, output_dir, wiki, reference) {
-                Ok(candidate) => candidate,
-                Err(error) => {
-                    wiki_blockers.push(format!(
-                        "{wiki} newest ready candidate failed authentication: {error:#}"
-                    ));
-                    record_wiki_blockers(
-                        wiki,
-                        mode,
-                        std::mem::take(&mut wiki_blockers),
-                        &mut blockers,
-                        &mut deferred,
-                    );
-                    continue;
-                }
-            };
+        let (ready, candidate_dir) = match candidate {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                wiki_blockers.push(format!(
+                    "{wiki} newest ready candidate failed authentication: {error:#}"
+                ));
+                record_wiki_blockers(
+                    wiki,
+                    mode,
+                    std::mem::take(&mut wiki_blockers),
+                    &mut blockers,
+                    &mut deferred,
+                );
+                continue;
+            }
+        };
         // A value fingerprint that changed under a stable algorithm_version is
         // an integrity violation, not a readiness problem, so it stays a global
         // blocker under both modes and is never deferred to one wiki. The same
@@ -5928,6 +5958,46 @@ fn activate_ready_candidates(
     )
 }
 
+/// The change that puts a candidate on the site, or `None` when it already is.
+fn selection_entry(
+    data_dir: &Path,
+    output_dir: &Path,
+    transaction_dir: &Path,
+    (ready, candidate_dir): &(ReadyWikiCandidate, PathBuf),
+) -> Result<Option<SelectionEntry>> {
+    let candidate_relative = candidate_dir
+        .strip_prefix(output_dir)
+        .context("candidate is outside output directory")?
+        .to_string_lossy()
+        .into_owned();
+    let expected_target = PathBuf::from(&candidate_relative).join(&ready.wiki);
+    let previous_snapshot = storage::current_snapshot_version(data_dir, &ready.wiki)?;
+    if active_candidate_target(output_dir, &ready.wiki)?.as_ref() == Some(&expected_target)
+        && previous_snapshot.as_deref() == Some(ready.snapshot.as_str())
+    {
+        return Ok(None);
+    }
+    validate_ready_candidate(data_dir, candidate_dir, ready)?;
+    let active = output_dir.join(&ready.wiki);
+    let backup = transaction_dir.join("backups").join(&ready.wiki);
+    let backup_relative = (active.exists() || active.is_symlink()).then(|| {
+        backup
+            .strip_prefix(output_dir)
+            .expect("transaction backup remains inside output")
+            .to_string_lossy()
+            .into_owned()
+    });
+    Ok(Some(SelectionEntry {
+        wiki: ready.wiki.clone(),
+        snapshot: ready.snapshot.clone(),
+        candidate_relative,
+        previous_candidate_relative: active_candidate_relative(output_dir, &ready.wiki)?,
+        previous_snapshot,
+        backup_relative,
+        workload_profile: ready.workload_profile.clone(),
+    }))
+}
+
 fn activate_ready_candidates_with<F>(
     data_dir: &Path,
     output_dir: &Path,
@@ -5947,42 +6017,12 @@ where
         !transaction_dir.exists(),
         "publication transaction already exists"
     );
-    let mut entries = Vec::new();
-    for (ready, candidate_dir) in candidates {
-        let candidate_relative = candidate_dir
-            .strip_prefix(output_dir)
-            .context("candidate is outside output directory")?
-            .to_string_lossy()
-            .into_owned();
-        let expected_target = PathBuf::from(&candidate_relative).join(&ready.wiki);
-        if active_candidate_target(output_dir, &ready.wiki)?.as_ref() == Some(&expected_target)
-            && storage::current_snapshot_version(data_dir, &ready.wiki)?.as_deref()
-                == Some(ready.snapshot.as_str())
-        {
-            continue;
-        }
-        validate_ready_candidate(data_dir, &candidate_dir, &ready)?;
-        let active = output_dir.join(&ready.wiki);
-        let backup = transaction_dir.join("backups").join(&ready.wiki);
-        let backup_relative = (active.exists() || active.is_symlink()).then(|| {
-            backup
-                .strip_prefix(output_dir)
-                .expect("transaction backup remains inside output")
-                .to_string_lossy()
-                .into_owned()
-        });
-        let previous_snapshot = storage::current_snapshot_version(data_dir, &ready.wiki)?;
-        let previous_candidate_relative = active_candidate_relative(output_dir, &ready.wiki)?;
-        entries.push(SelectionEntry {
-            wiki: ready.wiki,
-            snapshot: ready.snapshot,
-            candidate_relative,
-            previous_candidate_relative,
-            previous_snapshot,
-            backup_relative,
-            workload_profile: ready.workload_profile,
-        });
-    }
+    let entries = crate::in_parallel::map_in_order(&candidates, READY_CHECK_WORKERS, |candidate| {
+        selection_entry(data_dir, output_dir, &transaction_dir, candidate)
+    })
+    .into_iter()
+    .filter_map(Result::transpose)
+    .collect::<Result<Vec<_>>>()?;
     fs::create_dir_all(transaction_dir.join("backups"))?;
     if let Err(error) = snapshot_artifacts(output_dir, run_id) {
         fs::remove_dir_all(&transaction_dir).with_context(|| {
@@ -6160,6 +6200,64 @@ pub(crate) fn rollback_ready_publication(
     validate(data_dir, output_dir, lifecycle_path, run_id)
 }
 
+/// Everything a commit does for one wiki. It touches only that wiki's files and
+/// can be repeated, so an interrupted commit resumes safely.
+fn commit_selected_entry(
+    data_dir: &Path,
+    output_dir: &Path,
+    run_id: &str,
+    entry: &SelectionEntry,
+) -> Result<()> {
+    ensure!(
+        storage::current_snapshot_version(data_dir, &entry.wiki)?.as_deref()
+            == Some(entry.snapshot.as_str()),
+        "selected snapshot changed before publication commit"
+    );
+    let selected = output_dir.join(&entry.candidate_relative);
+    let (selected_snapshot, selected_run_id) =
+        candidate_identity(&selected).context("selected candidate identity is invalid")?;
+    let generation =
+        CandidateGeneration::new(output_dir, &entry.wiki, selected_snapshot, selected_run_id);
+    let reason = "adopted legacy selected candidate";
+    generation.adopt(GState::Ready, reason)?;
+    let reason = "site publication passed validation";
+    generation.transition(GState::Published, reason, Some(run_id))?;
+    if let Some(previous) = entry.previous_candidate_relative.as_deref() {
+        let previous = output_dir.join(previous);
+        if let Some((snapshot, candidate_run_id)) = candidate_identity(&previous) {
+            let previous =
+                CandidateGeneration::new(output_dir, &entry.wiki, snapshot, candidate_run_id);
+            let reason = "adopted legacy published candidate";
+            previous.adopt(GState::Published, reason)?;
+            let reason = "replacement site publication passed validation";
+            previous.transition(GState::Superseded, reason, Some(run_id))?;
+        }
+    }
+    let retired_candidates = retire_superseded_candidates(output_dir, entry, run_id)?;
+    storage::retire_inactive_snapshots(data_dir, &entry.wiki)?;
+    remove_committed_backup(output_dir, entry.backup_relative.as_deref())?;
+    let index = ready_index_path(output_dir, &entry.wiki);
+    if read_json::<ReadyCandidateIndex>(&index).is_ok_and(|existing| {
+        existing.wiki == entry.wiki && existing.newest_valid_ready.snapshot > entry.snapshot
+    }) {
+        // Validate and repair the newer index against the active link.
+        indexed_latest_ready_candidate(data_dir, output_dir, &entry.wiki)?;
+        return Ok(());
+    }
+    let selected_ready: ReadyWikiCandidate = read_json(&selected.join("ready.json"))?;
+    write_ready_index(
+        data_dir,
+        output_dir,
+        &entry.wiki,
+        &(selected_ready, selected.clone()),
+    )?;
+    info!(
+        wiki = entry.wiki,
+        retired_candidates, "retired superseded wiki candidates"
+    );
+    Ok(())
+}
+
 pub(crate) fn commit_ready_publication(
     data_dir: &Path,
     output_dir: &Path,
@@ -6183,55 +6281,11 @@ pub(crate) fn commit_ready_publication(
         selection.state = "committing".to_string();
         atomic_json(&path, &selection)?;
     }
-    for entry in &selection.entries {
-        ensure!(
-            storage::current_snapshot_version(data_dir, &entry.wiki)?.as_deref()
-                == Some(entry.snapshot.as_str()),
-            "selected snapshot changed before publication commit"
-        );
-        let selected = output_dir.join(&entry.candidate_relative);
-        let (selected_snapshot, selected_run_id) =
-            candidate_identity(&selected).context("selected candidate identity is invalid")?;
-        let generation =
-            CandidateGeneration::new(output_dir, &entry.wiki, selected_snapshot, selected_run_id);
-        let reason = "adopted legacy selected candidate";
-        generation.adopt(GState::Ready, reason)?;
-        let reason = "site publication passed validation";
-        generation.transition(GState::Published, reason, Some(run_id))?;
-        if let Some(previous) = entry.previous_candidate_relative.as_deref() {
-            let previous = output_dir.join(previous);
-            if let Some((snapshot, candidate_run_id)) = candidate_identity(&previous) {
-                let previous =
-                    CandidateGeneration::new(output_dir, &entry.wiki, snapshot, candidate_run_id);
-                let reason = "adopted legacy published candidate";
-                previous.adopt(GState::Published, reason)?;
-                let reason = "replacement site publication passed validation";
-                previous.transition(GState::Superseded, reason, Some(run_id))?;
-            }
-        }
-        let retired_candidates = retire_superseded_candidates(output_dir, entry, run_id)?;
-        storage::retire_inactive_snapshots(data_dir, &entry.wiki)?;
-        remove_committed_backup(output_dir, entry.backup_relative.as_deref())?;
-        let index = ready_index_path(output_dir, &entry.wiki);
-        if read_json::<ReadyCandidateIndex>(&index).is_ok_and(|existing| {
-            existing.wiki == entry.wiki && existing.newest_valid_ready.snapshot > entry.snapshot
-        }) {
-            // Validate and repair the newer index against the active link.
-            indexed_latest_ready_candidate(data_dir, output_dir, &entry.wiki)?;
-            continue;
-        }
-        let selected_ready: ReadyWikiCandidate = read_json(&selected.join("ready.json"))?;
-        write_ready_index(
-            data_dir,
-            output_dir,
-            &entry.wiki,
-            &(selected_ready, selected.clone()),
-        )?;
-        info!(
-            wiki = entry.wiki,
-            retired_candidates, "retired superseded wiki candidates"
-        );
-    }
+    crate::in_parallel::map_in_order(&selection.entries, READY_CHECK_WORKERS, |entry| {
+        commit_selected_entry(data_dir, output_dir, run_id, entry)
+    })
+    .into_iter()
+    .collect::<Result<Vec<()>>>()?;
     selection.state = "committed".to_string();
     atomic_json(&path, &selection)?;
     remove_publication_artifact_backup(output_dir, run_id)
@@ -6619,10 +6673,14 @@ pub(crate) fn recover_publication_transactions(
     // Resume an interrupted post-commit purge before strict read-only preflight.
     if transaction_run_id.is_none() && output_dir.join(RECEIPT_FILE).is_file() {
         let gate: GateReceipt = read_json(&output_dir.join(RECEIPT_FILE))?;
-        for wiki in gate.selected_snapshot_versions.keys() {
-            if ready_index_path(output_dir, wiki).is_file() {
-                repaired |= reconcile_retained_index(data_dir, output_dir, wiki)?;
-            }
+        let wikis = gate.selected_snapshot_versions.keys().collect::<Vec<_>>();
+        for wiki in crate::in_parallel::map_in_order(&wikis, READY_CHECK_WORKERS, |wiki| {
+            Ok::<_, anyhow::Error>(
+                ready_index_path(output_dir, wiki).is_file()
+                    && reconcile_retained_index(data_dir, output_dir, wiki)?,
+            )
+        }) {
+            repaired |= wiki?;
         }
     }
     let mut report =
@@ -6698,13 +6756,38 @@ fn load_lifecycle(path: &Path) -> Result<LifecycleRegistry> {
     Ok(registry)
 }
 
-pub(crate) fn authorize_input_retention(
+/// Remove, or only list, the input files that the published wikis no longer need.
+pub(crate) fn retain_inputs(
     data_dir: &Path,
     output_dir: &Path,
     lifecycle_path: &Path,
+    wikis: &[String],
+    apply: bool,
+) -> Result<Vec<crate::retention::RetentionReport>> {
+    let registry = load_lifecycle(lifecycle_path)?;
+    let gate: GateReceipt = read_json(&output_dir.join(RECEIPT_FILE))?;
+    // Each wiki once: two workers must never clean the same files.
+    let wikis = wikis.iter().collect::<BTreeSet<_>>();
+    let wikis = wikis.into_iter().collect::<Vec<_>>();
+    crate::in_parallel::map_in_order(&wikis, READY_CHECK_WORKERS, |wiki| {
+        let allowed = authorize_input_retention(data_dir, output_dir, &registry, &gate, wiki)?;
+        let report = crate::retention::audit_or_apply(data_dir, allowed, apply)?;
+        if apply {
+            reconcile_retained_index(data_dir, output_dir, wiki)?;
+        }
+        Ok(report)
+    })
+    .into_iter()
+    .collect()
+}
+
+fn authorize_input_retention(
+    data_dir: &Path,
+    output_dir: &Path,
+    registry: &LifecycleRegistry,
+    gate: &GateReceipt,
     wiki: &str,
 ) -> Result<crate::retention::RetentionAuthorization> {
-    let registry = load_lifecycle(lifecycle_path)?;
     let lifecycle = registry
         .wikis
         .get(wiki)
@@ -6734,7 +6817,6 @@ pub(crate) fn authorize_input_retention(
             == Some(ready.snapshot.as_str()),
         "active candidate and selected snapshot disagree for {wiki}"
     );
-    let gate: GateReceipt = read_json(&output_dir.join(RECEIPT_FILE))?;
     ensure!(
         gate.selected_snapshot_versions.get(wiki) == Some(&ready.snapshot),
         "publication receipt does not select the active {wiki} snapshot"
@@ -11249,7 +11331,8 @@ mod tests {
             },
             crate::Commands::RetentionApply {
                 lifecycle: fixture.lifecycle_path.clone(),
-                wikis: vec!["nlwiki".to_string()],
+                // Naming a wiki twice cleans it once.
+                wikis: vec!["nlwiki".to_string(); 2],
             },
         ] {
             crate::run_with_ops(
