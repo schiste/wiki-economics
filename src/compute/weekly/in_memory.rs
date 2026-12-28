@@ -9,12 +9,12 @@
 use super::*;
 
 /// Largest history held in memory. Rows never outnumber edits, so this and
-/// `BYTES_PER_EDIT` bound the reservation at two gibibytes. Workers with less
+/// `BYTES_PER_EDIT` bound the reservation at three gibibytes. Workers with less
 /// free memory refuse the reservation and use the disk route.
 pub(super) const MAX_EDITS: u64 = 33_554_432;
-/// Twice the growth measured on Toolforge: 30 bytes per edit for nnwiki, whose
-/// 3.7 million edits raised the job's peak from 276 to 385 MB.
-const BYTES_PER_EDIT: u64 = 64;
+/// Measured on Toolforge from the start of this step to its peak: 69 bytes per
+/// edit for nnwiki, 67 for rowiki and 51 for huwiki. The rest is margin.
+const BYTES_PER_EDIT: u64 = 96;
 /// Finished buckets handed to the output writer at once.
 const BUCKETS_PER_APPEND: usize = 32;
 
