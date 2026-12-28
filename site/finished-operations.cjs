@@ -23,7 +23,10 @@ function operationLogTail(logPath, maxBytes = 64 * 1024) {
 
 const known = new Map();
 
-/** Finished records never change: read each one, and its log, only once. Pauses after each. */
+/**
+ * Finished records never change: read each one, and its log, only once. Pauses after each.
+ * Their copy of the log is left out, because a thousand of them fill the memory of the server.
+ */
 function* finishedOperations(directory, summarize) {
   const files = new Set(fs.readdirSync(directory).filter((name) => name.endsWith(".json"))
     .map((name) => path.join(directory, name)));
@@ -37,7 +40,8 @@ function* finishedOperations(directory, summarize) {
       continue; // An unreadable record is skipped now and tried again next time.
     }
     if (entry?.schemaVersion !== 1) continue;
-    known.set(file, {...entry, ...summarize(entry, operationLogTail(entry.logPath).join(""))});
+    const {logTail: _logTail, ...record} = entry;
+    known.set(file, {...record, ...summarize(entry, operationLogTail(entry.logPath).join(""))});
     yield;
   }
   return [...known.values()];

@@ -1022,7 +1022,7 @@ function queueAdminOperation({
     : null;
   const requestedSnapshot = version || latestPlan?.snapshot || null;
   // Site-wide work has no snapshot to show that nothing changed, and it runs its own checks.
-  const blockedFailure = wiki && operationEntries(directories.history, Number.MAX_SAFE_INTEGER).find((entry) => {
+  const blockedFailure = wiki && atOnce(finishedOperations(directories.history, summarizeOperationLog)).find((entry) => {
     const failedSnapshot = entry.selectedSnapshot || entry.version || null;
     const sameSnapshot = requestedSnapshot && failedSnapshot
       ? requestedSnapshot === failedSnapshot
