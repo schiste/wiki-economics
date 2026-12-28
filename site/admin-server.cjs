@@ -2269,7 +2269,8 @@ async function handleRequest(req, res) {
 
       if (action === "onboard-wiki") {
         const operations = readAdminOperations();
-        if (currentJob || operations.running.length > 0) {
+        // Private tests only read the registry. Requests that rewrite it must finish first.
+        if (currentJob || operations.running.some((entry) => entry.lifecycleMutation || entry.action !== "qualify")) {
           writeJson(res, 409, {error: "Project onboarding is blocked while an operator job is running"});
           return;
         }

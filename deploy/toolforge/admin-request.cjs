@@ -96,7 +96,7 @@ async function finalRecord(directory, requestId, pauseMs) {
 async function main(argv, env) {
   const wait = argv.at(-1) === "wait";
   const words = wait ? argv.slice(0, -1) : argv;
-  // Workers block registration while they run, so several languages go in one call.
+  // Starting this program takes longer than one request, so several languages go in one call.
   const settings = words.slice(1).filter((word) => word.includes("="));
   const [call, ...more] = words[0] === "onboard" && words.length > 1
     ? words.slice(1).filter((word) => !word.includes("=")).map((wiki) => adminCall(["onboard", wiki, ...settings], env))
