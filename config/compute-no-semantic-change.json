@@ -558,6 +558,30 @@
       "paths": ["src/compute/mod.rs"],
       "reason": "Adapt a page-week worker test to a removed argument; production code and artifact bytes in this file are unchanged.",
       "base_commit": "efc5091a151196da306f72e598f6f02b594cf3fa"
+    },
+    {
+      "family": "monthly",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Read a small month once into memory and share it between the existing reducers; projections, formulas, and artifact bytes are unchanged.",
+      "base_commit": "7d1bdc2fd0a8fc14e53543bbbfecb113f9ec12e1"
+    },
+    {
+      "family": "activity_tiers",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Read a small month once into memory and share it between the existing reducers; projections, formulas, and artifact bytes are unchanged.",
+      "base_commit": "7d1bdc2fd0a8fc14e53543bbbfecb113f9ec12e1"
+    },
+    {
+      "family": "lifecycle",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Read a small month once into memory and share it between the existing reducers; projections, formulas, and artifact bytes are unchanged.",
+      "base_commit": "7d1bdc2fd0a8fc14e53543bbbfecb113f9ec12e1"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Read a small month once into memory and share it between the existing reducers; projections, formulas, and artifact bytes are unchanged.",
+      "base_commit": "7d1bdc2fd0a8fc14e53543bbbfecb113f9ec12e1"
     }
   ]
 }
