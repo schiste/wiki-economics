@@ -534,6 +534,30 @@
       "paths": ["src/compute/weekly/in_memory.rs", "src/compute/weekly/mod.rs", "src/compute/weekly/reconcile.rs"],
       "reason": "Hold small histories in memory instead of scratch files and pass finished buckets directly to the output writer; formulas, bucket order, schemas, and artifact bytes remain unchanged.",
       "base_commit": "efc5091a151196da306f72e598f6f02b594cf3fa"
+    },
+    {
+      "family": "monthly",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Adapt a page-week worker test to a removed argument; production code and artifact bytes in this file are unchanged.",
+      "base_commit": "efc5091a151196da306f72e598f6f02b594cf3fa"
+    },
+    {
+      "family": "activity_tiers",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Adapt a page-week worker test to a removed argument; production code and artifact bytes in this file are unchanged.",
+      "base_commit": "efc5091a151196da306f72e598f6f02b594cf3fa"
+    },
+    {
+      "family": "lifecycle",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Adapt a page-week worker test to a removed argument; production code and artifact bytes in this file are unchanged.",
+      "base_commit": "efc5091a151196da306f72e598f6f02b594cf3fa"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/mod.rs"],
+      "reason": "Adapt a page-week worker test to a removed argument; production code and artifact bytes in this file are unchanged.",
+      "base_commit": "efc5091a151196da306f72e598f6f02b594cf3fa"
     }
   ]
 }

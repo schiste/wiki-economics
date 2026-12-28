@@ -4351,7 +4351,7 @@ mod tests {
         let mut results = Vec::new();
         for batch in prepared.chunks(workers) {
             let reconciled =
-                reconcile_weekly_bucket_batch(&runs, &[], batch.to_vec(), "testwiki", &governor);
+                reconcile_weekly_bucket_batch(&[], batch.to_vec(), "testwiki", &governor);
             results.extend(reconciled?);
         }
         let final_path = output.join(format!("workers-{workers}.parquet"));

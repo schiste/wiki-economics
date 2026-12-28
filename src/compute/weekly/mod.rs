@@ -577,8 +577,7 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
                     staged_path: None,
                 })
                 .collect::<Vec<_>>();
-            let results =
-                reconcile_weekly_bucket_batch(&runs, &staged_paths, prepared, wiki, governor)?;
+            let results = reconcile_weekly_bucket_batch(&staged_paths, prepared, wiki, governor)?;
             let append = append_weekly_bucket_results(
                 wiki,
                 &runs,
@@ -1593,7 +1592,7 @@ fn route_and_reconcile_weekly_buckets(
         }
         prepared.sort_by_key(|bucket| bucket.logical_bucket);
         for batch in prepared.chunks(governor.budget().weekly_worker_limit) {
-            let results = reconcile_weekly_bucket_batch(runs, &[], batch.to_vec(), wiki, governor)?;
+            let results = reconcile_weekly_bucket_batch(&[], batch.to_vec(), wiki, governor)?;
             append_weekly_bucket_results(
                 wiki,
                 runs,
@@ -1794,7 +1793,6 @@ pub(super) struct WeeklyBucketResult {
 }
 
 pub(super) fn reconcile_weekly_bucket_batch(
-    runs: &WeeklyRunDir,
     staged_paths: &[PathBuf],
     prepared: Vec<PreparedWeeklyBucket>,
     wiki: &str,
@@ -1841,7 +1839,7 @@ pub(super) fn reconcile_weekly_bucket_batch(
                 .into_iter()
                 .map(|(bucket, permit)| {
                     scope.spawn(move || {
-                        reconcile_weekly_bucket(runs, staged_paths, bucket, wiki, governor, permit)
+                        reconcile_weekly_bucket(staged_paths, bucket, wiki, governor, permit)
                     })
                 })
                 .collect::<Vec<_>>();
@@ -1867,7 +1865,6 @@ fn weekly_bucket_resource_estimates(bucket: &PreparedWeeklyBucket) -> Result<(u6
 }
 
 pub(super) fn reconcile_weekly_bucket(
-    runs: &WeeklyRunDir,
     staged_paths: &[PathBuf],
     bucket: PreparedWeeklyBucket,
     wiki: &str,
@@ -2603,7 +2600,7 @@ mod governed_routing_tests {
             });
         }
 
-        let results = reconcile_weekly_bucket_batch(&runs, &[], prepared, wiki, &governor)?;
+        let results = reconcile_weekly_bucket_batch(&[], prepared, wiki, &governor)?;
         assert_eq!(
             results
                 .iter()
@@ -2640,7 +2637,7 @@ mod governed_routing_tests {
             staged_path: Some(staged_path),
         }];
 
-        let error = reconcile_weekly_bucket_batch(&runs, &[], prepared, wiki, &governor)
+        let error = reconcile_weekly_bucket_batch(&[], prepared, wiki, &governor)
             .expect_err("one bucket must be rejected when scratch space is unavailable");
         assert!(
             error
