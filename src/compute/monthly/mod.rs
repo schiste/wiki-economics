@@ -151,11 +151,8 @@ pub(super) fn editor_identity_coverage_frame_lazy(base: LazyFrame) -> Result<Dat
 }
 
 /// Whether every identified edit of a row carries one and the same IP address.
-/// Frames without actor columns prove nothing.
 fn is_one_ip_address(frame: &DataFrame, row: usize, identified_edits: u64) -> Result<bool> {
-    let Ok(first) = frame.column("first_actor") else {
-        return Ok(false);
-    };
+    let first = frame.column("first_actor")?;
     let last = frame.column("last_actor")?.str()?.get(row);
     let actor_edits = frame.column("actor_edits")?.u32()?.get(row).unwrap_or(0);
     Ok(first.str()?.get(row).is_some_and(|actor| {
