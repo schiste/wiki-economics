@@ -2410,7 +2410,7 @@ async function handleRequest(req, res) {
       }
       if (action === "promote-qualification") {
         const qualificationRunId = String(params.qualificationRunId || "");
-        const qualification = (qualificationCandidates(OUTPUT_DIR, 10, QUALIFICATION_ROOT)[wiki] || []).find((entry) => (
+        const qualification = (qualificationCandidates(OUTPUT_DIR, 10, QUALIFICATION_ROOT, wiki)[wiki] || []).find((entry) => (
           entry.snapshot === version && entry.runId === qualificationRunId
         ));
         if (!qualification || !qualification.structurallyValid) {

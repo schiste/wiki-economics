@@ -106,8 +106,11 @@ function immutableAuditEvent(auditDir, event) {
 // Receipts never change once written; size and time tell if one was replaced.
 const readReceipts = new Map();
 
-function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualificationRoot = null) {
+/** Finished test runs by edition. `onlyWiki` skips the receipts of all other editions. */
+function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualificationRoot = null, onlyWiki = null) {
   const candidates = new Map();
+  const wikiNames = (root) => directoryNames(root)
+    .filter((name) => WIKI_NAME.test(name) && (!onlyWiki || name === onlyWiki));
 
   function directoryNames(root) {
     try {
@@ -192,8 +195,7 @@ function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualifica
   }
 
   const productionRoot = path.join(outputDir, "_qualifications");
-  for (const wiki of directoryNames(productionRoot)) {
-    if (!WIKI_NAME.test(wiki)) continue;
+  for (const wiki of wikiNames(productionRoot)) {
     const wikiRoot = path.join(productionRoot, wiki);
     for (const snapshot of directoryNames(wikiRoot).sort().reverse()) {
       if (!YEAR_MONTH.test(snapshot)) continue;
@@ -211,8 +213,7 @@ function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualifica
   }
 
   if (isolatedQualificationRoot) {
-    for (const wiki of directoryNames(isolatedQualificationRoot)) {
-      if (!WIKI_NAME.test(wiki)) continue;
+    for (const wiki of wikiNames(isolatedQualificationRoot)) {
       const wikiRoot = path.join(isolatedQualificationRoot, wiki);
       for (const runId of directoryNames(wikiRoot).sort().reverse()) {
         if (!/^[a-zA-Z0-9_.-]+$/.test(runId)) continue;

@@ -44,7 +44,7 @@ function adminCall([command, subject, ...rest], env) {
       return {action: "quarantine-retry", params: {wiki: subject, taskId: value}};
     case "promote": {
       const {run, ...minimums} = options;
-      const tested = (qualificationCandidates(env.WIKI_ECON_OUTPUT_DIR, 10, env.WIKI_ECON_QUALIFICATION_ROOT)[subject] || [])
+      const tested = (qualificationCandidates(env.WIKI_ECON_OUTPUT_DIR, 10, env.WIKI_ECON_QUALIFICATION_ROOT, subject)[subject] || [])
         .find((entry) => entry.runId === run);
       if (!tested) throw new Error(`${subject} has no finished test run ${run || "(give run=RUN)"}`);
       return {

@@ -214,6 +214,8 @@ test("qualification discovery validates identities and keeps malformed receipts 
   assert.equal(candidates.dewiki[2].structurallyValid, false);
 
   assert.deepEqual(qualificationCandidates(root, 10, isolatedRoot), candidates);
+  assert.deepEqual(qualificationCandidates(root, 10, isolatedRoot, "dewiki"), {dewiki: candidates.dewiki});
+  assert.deepEqual(qualificationCandidates(root, 10, isolatedRoot, "frwiki"), {});
   fs.writeFileSync(path.join(validDir, "qualification.json"), "{replaced");
   assert.equal(qualificationCandidates(root, 10, isolatedRoot).dewiki[1].structurallyValid, false);
 });
