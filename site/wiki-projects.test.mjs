@@ -2,15 +2,17 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import test from "node:test";
+import {nsLabel} from "./src/components/namespace-labels.js";
 import {contentNamespaces, parseWiki, PROJECTS, wikiAddress, wikiId} from "./src/components/wiki-projects.js";
 
 const require = createRequire(import.meta.url);
 const {databases, content_namespaces} = require("../config/wikimedia-projects.json");
-const {browserCopy, editionList, editionsTarget, target} = require("../scripts/generate-wiki-projects.cjs");
+const {browserCopy, editionList, editionsTarget, namesTarget, namespaceNames, target} = require("../scripts/generate-wiki-projects.cjs");
 
 test("the site's copies of the projects are up to date", () => {
   assert.equal(readFileSync(target, "utf8"), browserCopy());
   assert.equal(readFileSync(editionsTarget, "utf8"), editionList());
+  assert.equal(readFileSync(namesTarget, "utf8"), namespaceNames());
 });
 
 test("every database name belongs to exactly its own project", () => {
@@ -35,5 +37,6 @@ test("addresses and content follow the edition", () => {
   for (const [wiki, spaces] of Object.entries(content_namespaces)) {
     assert.ok(known.has(wiki), wiki);
     assert.ok(spaces.includes(0) && spaces.every(Number.isInteger), wiki);
+    for (const space of spaces) assert.doesNotMatch(nsLabel(space, wiki), /^ns /, `${wiki} ${space}`);
   }
 });

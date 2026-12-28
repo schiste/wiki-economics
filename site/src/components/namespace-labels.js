@@ -1,3 +1,4 @@
+import {NAMESPACE_NAMES} from "./namespace-names.js";
 import {contentNamespaces, parseWiki} from "./wiki-projects.js";
 
 const LABELS = {
@@ -6,10 +7,12 @@ const LABELS = {
   8: "MediaWiki", 9: "MediaWiki Talk", 10: "Template", 11: "Template Talk",
   12: "Help", 13: "Help Talk", 14: "Category", 15: "Category Talk",
   100: "Portal", 101: "Portal Talk",
+  710: "TimedText", 711: "TimedText Talk",
   828: "Module", 829: "Module Talk",
-  1728: "Draft", 1729: "Draft Talk",
+  1728: "Event", 1729: "Event Talk",
   2300: "Gadget", 2301: "Gadget definition", 2302: "Gadget Talk",
-  2303: "Gadget definition Talk"
+  2303: "Gadget definition Talk",
+  2600: "Topic"
 };
 
 const PROOFREADING = {250: "Page", 251: "Page Talk", 252: "Index", 253: "Index Talk"};
@@ -21,10 +24,12 @@ export function nsLabel(n, wiki = "enwiki") {
   if (!project || project.id === "wikipedia") return LABELS[n] ?? `ns ${n}`;
   if (n === 0) return "Main";
   if (n === 4 || n === 5) return LABELS[n].replace("Wikipedia", project.name);
-  // The two namespaces of the proofreading tool have the same number and name in every edition that uses them.
+  // The two namespaces of the proofreading tool have the same number and name in most editions that use them.
   if (project.id === "wikisource" && PROOFREADING[n]) return PROOFREADING[n];
-  if (n < 100 || n >= 800) return LABELS[n] ?? `ns ${n}`;
-  return contentNamespaces(wiki).includes(n) ? `Content (ns ${n})` : `ns ${n}`;
+  if (n < 100 || LABELS[n] && n >= 700) return LABELS[n] ?? `ns ${n}`;
+  const own = NAMESPACE_NAMES[wiki]?.[n - n % 2];
+  if (own) return n % 2 ? `${own} Talk` : own;
+  return `ns ${n}`;
 }
 
 /** What the content of an edition is called in a sentence. */
