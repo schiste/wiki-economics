@@ -123,7 +123,12 @@ This publishes the language and schedules its monthly updates. Wait for each
 one to succeed: a promotion changes the registry, so one that was queued at the
 same time is refused. For many, `scripts/promote-languages.sh` reads one line per
 language (`etwiki run=<run> gdp=400`) from its input, does exactly that, and stops
-at the first failure. The publisher then runs by itself.
+at the first failure.
+
+A promotion does not start the publisher. It runs by itself at half past every
+even hour (UTC). Do not let it overlap with promotions: a run that sees the
+list of languages change stops and restores the site, and the next run
+publishes them. `~/output/logs/publication/` has one log per run.
 
 If the publisher says `ready index fields do not match the candidate receipt`,
 the sources were added after the promotion. Send
@@ -139,7 +144,8 @@ scripts/check-toolforge-wikis.sh live etwiki kkwiki
 Run it once more without names: every other language must still say `OK`. The
 scheduler counts new languages only after its next run (midnight UTC, daily
 from the 1st to the 15th, then every third day), so say so if that line is
-still open. Finally open a new language on the public site and look at a chart.
+still open. The same job can also be started by hand (`run-fleet-controller.sh`
+with the image and memory from `jobs.yaml`). Finally open a new language on the public site and look at a chart.
 
 ## 7. Clean up
 
