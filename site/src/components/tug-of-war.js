@@ -1,6 +1,9 @@
 import {html, svg} from "npm:htl@1.0.0";
 import {editionName} from "./filter-controls.js";
 import {THEMES, ringPoint} from "./ring-geometry.js";
+import {svgImage} from "./save-image.js";
+import {shareBar} from "./share-bar.js";
+import {experimentPicture} from "./share-picture.js";
 import {axisLabel} from "./theme-labels.js";
 import {balancePoint, separate, themePulls} from "./theme-pull.js";
 
@@ -21,7 +24,7 @@ function describe({wiki, total, share, pull}, series, year) {
 }
 
 /** Eight themes pull at every edition; each stands where the forces balance. */
-export function tugOfWar({editions}, initialWiki, {invalidation}) {
+export function tugOfWar({editions}, shared, {invalidation, onWiki}) {
   const wikis = Object.keys(editions).filter(wiki => editions[wiki].themes);
   if (!wikis.length) return html`<p>Article themes have not been counted yet.</p>`;
   const last = 2000 + Math.max(...wikis.map(wiki => editions[wiki].themes.people.length));
@@ -31,9 +34,9 @@ export function tugOfWar({editions}, initialWiki, {invalidation}) {
     return new Map(pulls.map((item, k) => [item.wiki, {...item, place: places[k]}]));
   })]));
   const first = 2001 + frames.people.findIndex(frame => frame.size > 2);
-  let series = "people";
-  let year = last;
-  let chosen = wikis.includes(initialWiki) ? initialWiki : wikis.includes("enwiki") ? "enwiki" : wikis[0];
+  let series = shared.by === "bots" ? "bots" : "people";
+  let year = shared.year >= first && shared.year <= last ? shared.year : last;
+  let chosen = wikis.includes(shared.wiki) ? shared.wiki : wikis.includes("enwiki") ? "enwiki" : wikis[0];
   let timer;
 
   const caption = html`<div class="tug-caption"></div>`;
@@ -44,7 +47,7 @@ export function tugOfWar({editions}, initialWiki, {invalidation}) {
     const code = wiki.replace(/wiki$/, "").split("_").at(-1);
     const dot = svg`<g class="tug-dot" tabindex="0" role="button" aria-label=${editionName(wiki)}>
       <circle r=${DOT}></circle><text text-anchor="middle" dominant-baseline="central" class=${code.length > 3 ? "tug-long" : null}>${code}</text></g>`;
-    const choose = () => { chosen = wiki; draw(); };
+    const choose = () => { chosen = wiki; draw(); onWiki(wiki, root); };
     dot.addEventListener("click", choose);
     dot.addEventListener("keydown", event => {
       if (event.key !== "Enter" && event.key !== " ") return;
@@ -108,13 +111,26 @@ export function tugOfWar({editions}, initialWiki, {invalidation}) {
   slider.addEventListener("input", () => { stop(); year = Number(slider.value); draw(); });
   invalidation.then(stop);
 
-  const root = html`<div class="tug">
-    <div class="tug-stage">${svg`<svg class="tug-ring" viewBox="-335 -335 670 670" role="group" aria-label="Editions pulled between eight themes">
+  async function picture(link) {
+    stop();
+    const top = frames[series][year - 2001].get(chosen);
+    const theme = top ? THEMES[top.pull.indexOf(Math.max(...top.pull))].label : null;
+    return {name: `${chosen}-tug-of-war-${year}`, canvas: await experimentPicture(root, {
+      title: "Eight themes pull at every Wikipedia",
+      note: theme ? `In ${year}, ${editionName(chosen)} Wikipedia was pulled hardest by ${theme}.` : `Editions in ${year}.`,
+      keys: [[`Edits by ${series}`, "--tug"]], drawing: size => svgImage(ring, size, size), link,
+    })};
+  }
+
+  const ring = svg`<svg class="tug-ring" viewBox="-335 -335 670 670" role="group" aria-label="Editions pulled between eight themes">
       <circle class="tug-edge" r=${SIZE}></circle>${THEMES.map((theme, i) => axisLabel(theme, i, SIZE))}
-      ${ropes}${trail}${dots.map(({dot}) => dot)}</svg>`}</div>
+      ${ropes}${trail}${dots.map(({dot}) => dot)}</svg>`;
+  const root = html`<div class="tug">
+    <div class="tug-stage">${ring}</div>
     ${caption}
     <div class="tug-controls">${play}${slider}${clock}${sides.map(({button}) => button)}</div>
+    ${shareBar({id: "tug", state: () => ({wiki: chosen, year: year < last ? year : null, by: series === "bots" ? series : null}), draw: picture})}
   </div>`;
   draw();
-  return root;
+  return Object.assign(root, {choose(wiki) { if (wikis.includes(wiki)) { chosen = wiki; draw(); } }});
 }

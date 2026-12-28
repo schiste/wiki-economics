@@ -10,26 +10,40 @@ import {growthRingsExplorer} from "./components/growth-rings.js"
 import {editionScore} from "./components/edition-score.js"
 import {sunflower} from "./components/sunflower.js"
 import {tugOfWar} from "./components/tug-of-war.js"
+import {sharedEdition, sharedState} from "./components/share-link.js"
 import {whoStays} from "./components/who-stays.js"
 
 const experiments = await FileAttachment("experiments-data.json").json()
-const requestedWiki = new URLSearchParams(location.search).get("wiki")
+const shared = id => sharedState(id, location.href)
+// Choosing an edition in one experiment shows it in the others too.
+const editions = sharedEdition(wiki => {
+  const url = new URL(location.href)
+  url.search = ""
+  url.searchParams.set("wiki", wiki)
+  history.replaceState(history.state, "", url)
+})
 ```
 
 # Five ways to meet Wikipedia
+
+Pick an edition once and the tree, the tug of war and the sunflower all follow it. Every view has its own link to share.
+
+<nav class="exp-jump" aria-label="Experiments on this page">
+  <a href="#rings">Tree rings</a>
+  <a href="#tug">Tug of war</a>
+  <a href="#flower">Sunflower</a>
+  <a href="#score">Score</a>
+  <a href="#stays">Guess who stays</a>
+</nav>
 
 <section class="experiment" id="rings">
 
 ## Cut a Wikipedia open and count its rings
 
-Every year adds a ring, and each direction is a theme. The more article edits a theme received, the more wood it grew there, so a tree leans towards what its editors write about. Pick any edition from the forest, or search for one.
+Every year adds a ring, and each direction is a theme. The more article edits a theme received, the more wood it grew there, so a tree leans towards what its editors write about. Pick an edition from the list or from the forest below.
 
 ```js
-display(growthRingsExplorer(experiments, requestedWiki, {invalidation, onWiki: wiki => {
-  const url = new URL(location.href)
-  url.searchParams.set("wiki", wiki)
-  history.replaceState(history.state, "", url)
-}}))
+display(editions.join(growthRingsExplorer(experiments, shared("rings"), {invalidation, onWiki: editions.pick})))
 ```
 
 </section>
@@ -41,7 +55,7 @@ display(growthRingsExplorer(experiments, requestedWiki, {invalidation, onWiki: w
 Every edition is pulled towards the themes it edits more than the average edition does, and stands where the forces balance. In the middle, nothing stands out. Choose an edition to see its ropes and the path it took.
 
 ```js
-display(tugOfWar(experiments, requestedWiki, {invalidation}))
+display(editions.join(tugOfWar(experiments, shared("tug"), {invalidation, onWiki: editions.pick})))
 ```
 
 </section>
@@ -53,7 +67,7 @@ display(tugOfWar(experiments, requestedWiki, {invalidation}))
 Every seed is a person who edited that month. The heart is the smallest group that made half of the edits.
 
 ```js
-display(sunflower(experiments, requestedWiki, {invalidation}))
+display(editions.join(sunflower(experiments, shared("flower"), {invalidation, onWiki: editions.pick})))
 ```
 
 </section>
@@ -77,7 +91,9 @@ display(editionScore(experiments, {invalidation}))
 A quick game. Thousands of people try editing Wikipedia every year, and most soon stop. Can you tell how many stay?
 
 ```js
-display(whoStays(experiments, requestedWiki, {invalidation}))
+display(whoStays(experiments, shared("stays").wiki, {invalidation}))
+// The experiments above have only now taken their full height.
+if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView())
 ```
 
 </section>

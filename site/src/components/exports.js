@@ -1,4 +1,5 @@
 import {addChartTools} from "./chart-tools.js";
+import {canvasBlob, saveFile, svgImage} from "./save-image.js";
 import {html} from "npm:htl@1.0.0";
 
 /**
@@ -19,75 +20,19 @@ function toCSV(data) {
   return [header, ...rows].join("\n");
 }
 
-function triggerDownload(blob, filename) {
-  const a = document.createElement("a");
-  const url = URL.createObjectURL(blob);
-  try {
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-  } finally {
-    URL.revokeObjectURL(url);
-    a.remove();
-  }
-}
-
-/**
- * Inline computed styles from source SVG onto a clone so it renders
- * correctly when serialized (CSS variables won't resolve otherwise).
- */
-function inlineStyles(source, clone) {
-  const props = ["fill", "stroke", "color", "opacity", "font-family", "font-size",
-    "font-weight", "stroke-width", "stroke-dasharray", "stroke-opacity",
-    "fill-opacity", "text-anchor", "dominant-baseline"];
-  const srcEls = source.querySelectorAll("*");
-  const cloneEls = clone.querySelectorAll("*");
-  for (let i = 0; i < srcEls.length && i < cloneEls.length; i++) {
-    const cs = getComputedStyle(srcEls[i]);
-    for (const p of props) {
-      const v = cs.getPropertyValue(p);
-      if (v) cloneEls[i].style.setProperty(p, v);
-    }
-  }
-}
-
 async function svgToPNG(svgEl) {
-  const rect = svgEl.getBoundingClientRect();
-  const clone = svgEl.cloneNode(true);
-  clone.setAttribute("width", rect.width);
-  clone.setAttribute("height", rect.height);
-  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  inlineStyles(svgEl, clone);
-
-  const svgStr = new XMLSerializer().serializeToString(clone);
-  const svgBlob = new Blob([svgStr], {type: "image/svg+xml;charset=utf-8"});
-  const url = URL.createObjectURL(svgBlob);
-
-  try {
-    const img = new Image();
-    await new Promise((resolve, reject) => {
-      img.onload = resolve;
-      img.onerror = reject;
-      img.src = url;
-    });
-
-    const scale = 2;
-    const canvas = document.createElement("canvas");
-    canvas.width = rect.width * scale;
-    canvas.height = rect.height * scale;
-    const ctx = canvas.getContext("2d");
-    ctx.scale(scale, scale);
-    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--theme-background").trim() || "#fff";
-    ctx.fillRect(0, 0, rect.width, rect.height);
-    ctx.drawImage(img, 0, 0, rect.width, rect.height);
-    return await new Promise((resolve, reject) => canvas.toBlob(blob => {
-      if (blob) resolve(blob);
-      else reject(new Error("PNG encoding failed"));
-    }, "image/png"));
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const {width, height} = svgEl.getBoundingClientRect();
+  const img = await svgImage(svgEl, width, height);
+  const scale = 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--theme-background").trim() || "#fff";
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvasBlob(canvas);
 }
 
 /**
@@ -157,7 +102,7 @@ export function withExport(plot, data, name) {
   wrap.appendChild(bar);
 
   bar.querySelector('[data-type="csv"]').onclick = () => {
-    triggerDownload(new Blob([toCSV(data)], {type: "text/csv"}), `${name}.csv`);
+    saveFile(new Blob([toCSV(data)], {type: "text/csv"}), `${name}.csv`);
   };
   const png = bar.querySelector('[data-type="png"]');
   const message = html`<span role="status"></span>`;
@@ -170,7 +115,7 @@ export function withExport(plot, data, name) {
     try {
       const svg = plot.matches("svg") ? plot : plot.querySelector("svg:last-child[viewBox]");
       if (!svg) throw new Error("Missing chart");
-      triggerDownload(await svgToPNG(svg), name + ".png");
+      saveFile(await svgToPNG(svg), name + ".png");
     } catch (error) {
       message.textContent = "PNG export failed. Retry or download CSV.";
       console.error("Could not export chart", error);
@@ -206,7 +151,7 @@ export function pageExportBar(datasets) {
   bar.querySelectorAll('[data-action="csv"]').forEach((btn, i) => {
     btn.onclick = () => {
       const ds = datasets[i];
-      triggerDownload(new Blob([toCSV(ds.data)], {type: "text/csv"}), `${ds.name}.csv`);
+      saveFile(new Blob([toCSV(ds.data)], {type: "text/csv"}), `${ds.name}.csv`);
     };
   });
 

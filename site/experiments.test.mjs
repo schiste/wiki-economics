@@ -10,7 +10,10 @@ import {accents} from "./src/components/accents.js";
 import {articleUrl} from "./src/components/article-url.js";
 import {THEMES, growthRings, ringOutline, ringPoint, yearlyTotals} from "./src/components/ring-geometry.js";
 import {seating, seedPositions} from "./src/components/seed-head.js";
+import {experimentLink, sharedEdition, sharedState} from "./src/components/share-link.js";
+import {posterGrid} from "./src/components/share-picture.js";
 import {dealRounds, newcomerClasses, remaining, scoreGuess} from "./src/components/stay-rounds.js";
+import {treePaths} from "./src/components/tree-paths.js";
 import {balancePoint, separate, themePulls} from "./src/components/theme-pull.js";
 
 const require = createRequire(import.meta.url);
@@ -95,6 +98,36 @@ test("each growth ring starts where the previous year ended", () => {
   assert.match(ringOutline(Array(8).fill(1), 100), /^M0\.0,-100\.0(C[^C]+){8}Z$/);
   const none = [Array(8).fill(0)];
   assert.equal(growthRings({people: none, bots: none})[0].outer[0], 0, "an empty edition has no NaN radius");
+});
+
+test("a shared link opens one experiment as it was shown", () => {
+  const link = experimentLink("tug", {wiki: "frwiki", year: 2012, by: null}, "https://example.org/experiments?wiki=dewiki&year=2003#rings");
+  assert.equal(link, "https://example.org/experiments?wiki=frwiki&year=2012#tug");
+  assert.deepEqual(sharedState("tug", link), {wiki: "frwiki", year: 2012, by: null});
+  assert.deepEqual(sharedState("rings", link), {wiki: "frwiki", year: null, by: null}, "the year belongs to the experiment in the link");
+  assert.equal(sharedState("tug", "https://example.org/experiments?year=soon#tug").year, null);
+});
+
+test("the other experiments follow the edition chosen in one", () => {
+  const seen = [];
+  const {join, pick} = sharedEdition(wiki => seen.push(["address", wiki]));
+  const [tree, flower] = ["tree", "flower"].map(name => join({choose: wiki => seen.push([name, wiki])}));
+  assert.ok(tree && flower);
+  pick("frwiki", tree);
+  assert.deepEqual(seen, [["flower", "frwiki"], ["address", "frwiki"]]);
+});
+
+test("a poster has room for every tree", () => {
+  const {cell, height, places} = posterGrid(363, 2840);
+  assert.equal(places.length, 363);
+  assert.equal(new Set(places.map(String)).size, 363);
+  assert.ok(places.every(([x, y]) => x >= cell / 2 && x <= 2840 - cell / 2 + 1e-6 && y + cell / 2 <= height));
+  const {people, bots} = treePaths({people: [Array(8).fill(1)], bots: [Array(8).fill(1)]}, 10);
+  assert.equal(people.split("Z").length, 3, "the inner and outer edge of one ring");
+  assert.notEqual(people, bots);
+  const lone = treePaths({people: [[5, 0, 0, 0, 0, 0, 0, 0]], bots: [[9, 0, 0, 0, 0, 0, 0, 0]]}, 10);
+  assert.equal(lone.mostly, "bots");
+  assert.match(lone.outline, /^M0\.0,-10\.0/, "a tree of one theme still shows as a line");
 });
 
 test("the page draws exactly the themes that are counted", () => {

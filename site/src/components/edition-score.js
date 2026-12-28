@@ -2,6 +2,7 @@ import {html, svg} from "npm:htl@1.0.0";
 import {editionName} from "./filter-controls.js";
 import {accents} from "./accents.js";
 import {articleUrl} from "./article-url.js";
+import {shareBar} from "./share-bar.js";
 
 const STEP_SECONDS = 0.24;
 const HEADLINE_MONTHS = 9;
@@ -91,6 +92,7 @@ export function editionScore({editions, months}, {invalidation}) {
       <div class="score-plot">${drawing}${head}</div>
       ${scrubber}
     </div>
+    ${shareBar({id: "score"})}
   </div>`;
 
   let synth;

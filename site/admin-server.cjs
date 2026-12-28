@@ -6,6 +6,7 @@
 const {sendFile, streamFile} = require("./file-response.cjs");
 const {sendStatus} = require("./admin-status-response.cjs");
 const {matchesEntityTag, staticCacheControl, staticEntityTag} = require("./static-cache.cjs");
+const {createSharePreview} = require("./share-preview.cjs");
 const http = require("http");
 const {spawn} = require("child_process");
 const path = require("path");
@@ -380,6 +381,8 @@ function resolveStaticFileFrom(root, pathname) {
   }
   return null;
 }
+
+const sharePreview = createSharePreview(SITE_DIST_DIR);
 
 function resolveStaticFile(pathname) {
   return resolveStaticFileFrom(SITE_DIST_DIR, pathname);
@@ -2932,6 +2935,10 @@ async function handleRequest(req, res) {
         }
       }
     }
+  }
+
+  if ((req.method === "GET" || req.method === "HEAD") && sharePreview(req, res, url, () => currentRequestOrigin(req))) {
+    return;
   }
 
   if ((req.method === "GET" || req.method === "HEAD") && serveStaticAsset(req, res, url.pathname)) {
