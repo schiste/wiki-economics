@@ -4,6 +4,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const {WIKI_NAME} = require("./lib/wikimedia-projects.cjs");
 
 const INDEX_FILENAME = "browser-data-index.json";
 
@@ -12,7 +13,7 @@ function safeSource(dataDir, entry) {
     throw new Error(`unsafe browser data entry: ${JSON.stringify(entry)}`);
   }
   if (entry.scope === "wiki"
-      && /^[a-z0-9_]+wiki$/.test(entry.wiki || "")
+      && WIKI_NAME.test(entry.wiki || "")
       && entry.shard == null
       && entry.aggregation_version == null
       && entry.file === `browser-data/${entry.metric}/${entry.wiki}.parquet`) {

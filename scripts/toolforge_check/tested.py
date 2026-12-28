@@ -21,9 +21,9 @@ def newest_receipt(root: Path, wiki: str) -> Path | None:
 
 
 def proposed_minimum(rows: int) -> int:
-    """About 90% of the measured rows, rounded down to two digits."""
-    target = rows * 9 // 10
-    step = 10 ** max(0, int(math.log10(target)) - 1) if target else 1
+    """About 90% of the measured rows, rounded down to two digits, and never zero."""
+    target = max(1, rows * 9 // 10)
+    step = 10 ** max(0, int(math.log10(target)) - 1)
     return target // step * step
 
 

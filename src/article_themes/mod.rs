@@ -57,7 +57,9 @@ pub(crate) fn prepare(request: ThemeRequest<'_>) {
 }
 
 fn prepare_from(request: ThemeRequest<'_>, sources: Option<ThemeSources>) {
-    let Some(sources) = sources else {
+    let project = crate::wikimedia_projects::project(request.wiki);
+    let themed = project.is_none_or(|project| project.themes);
+    let Some(sources) = sources.filter(|_| themed) else {
         return crate::orchestration::record_skipped_stage(STAGE, Some(request.wiki));
     };
     let ThemeRequest { wiki, snapshot, .. } = request;

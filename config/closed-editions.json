@@ -1,8 +1,25 @@
 {
   "schema_version": 1,
-  "description": "Wikipedias that Wikimedia has closed to editing. Their newest month only moves when global maintenance touches them, so an old one is not a sign of stale data.",
+  "description": "Editions that Wikimedia has closed to editing. Their newest month only moves when global maintenance touches them, so an old one is not a sign of stale data.",
   "wikis": [
-    "aawiki", "akwiki", "chowiki", "crwiki", "howiki", "hzwiki", "iiwiki", "kjwiki",
-    "klwiki", "krwiki", "lrcwiki", "mhwiki", "muswiki", "nawiki", "ngwiki", "pihwiki"
+    "aawiki", "aawikibooks", "aawiktionary", "abwiktionary", "akwiki", "akwikibooks",
+    "akwiktionary", "amwikiquote", "angwikibooks", "angwikiquote", "angwikisource",
+    "astwikibooks", "astwikiquote", "aswikibooks", "aswiktionary", "avwiktionary",
+    "aywikibooks", "bhwiktionary", "biwikibooks", "biwiktionary", "bmwikibooks", "bmwikiquote",
+    "bmwiktionary", "bowikibooks", "bowiktionary", "bswiktionary", "chowiki", "chwikibooks",
+    "chwiktionary", "cowikibooks", "cowikiquote", "crwiki", "crwikiquote", "crwiktionary",
+    "dzwiktionary", "gawikibooks", "gawikiquote", "gnwikibooks", "gotwikibooks", "guwikibooks",
+    "howiki", "htwikisource", "hzwiki", "iewikibooks", "iiwiki", "ikwiktionary", "kjwiki",
+    "kkwikiquote", "klwiki", "knwikibooks", "krwiki", "krwikiquote", "kswikibooks",
+    "kswikiquote", "kwwikiquote", "kywikibooks", "lbwikibooks", "lbwikiquote", "lnwikibooks",
+    "lrcwiki", "lvwikibooks", "mhwiki", "mhwiktionary", "miwikibooks", "mnwikibooks", "muswiki",
+    "mywikibooks", "nahwikibooks", "nawiki", "nawikibooks", "nawikiquote", "ndswikibooks",
+    "ndswikiquote", "ngwiki", "pihwiki", "piwiktionary", "pswikibooks", "quwikibooks",
+    "quwikiquote", "rmwikibooks", "rmwiktionary", "rnwiktionary", "scwiktionary", "sewikibooks",
+    "simplewikibooks", "simplewikiquote", "snwiktionary", "suwikibooks", "swwikibooks",
+    "tkwikibooks", "tkwikiquote", "towiktionary", "ttwikiquote", "twwiktionary", "ugwikibooks",
+    "ugwikiquote", "uzwikibooks", "vowikibooks", "vowikiquote", "wawikibooks", "wowikiquote",
+    "xhwikibooks", "xhwiktionary", "yowikibooks", "yowiktionary", "zawikibooks", "zawikiquote",
+    "zawiktionary", "zh_min_nanwikibooks", "zh_min_nanwikiquote", "zuwikibooks"
   ]
 }

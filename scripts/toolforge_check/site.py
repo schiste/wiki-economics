@@ -19,7 +19,7 @@ def deployed_capacity(binary: Path) -> dict:
     if marker < 0 or start < 0:
         raise ValueError("the deployed program holds no capacity policy")
     text = raw[start : start + 1_000_000].decode("utf-8", "ignore")
-    return json.JSONDecoder().raw_decode(text)[0]["wikis"]
+    return json.JSONDecoder().raw_decode(text)[0]
 
 
 def discovery_problems(log: Path, scheduled: int, now: float) -> list[str]:

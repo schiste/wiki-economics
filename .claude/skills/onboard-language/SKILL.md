@@ -1,6 +1,6 @@
 ---
 name: onboard-language
-description: Add new Wikipedia language editions ("projects" or "wikis") to wiki-economics on Toolforge, from choosing them to checking that they are live and scheduled for monthly updates. Use when the user asks to onboard, add, process or publish a language or project that is not on the site yet. For languages already on the site, use update-language.
+description: Add new language editions of Wikipedia, Wiktionary, Wikisource, Wikiquote or Wikibooks ("projects" or "wikis") to wiki-economics on Toolforge, from choosing them to checking that they are live and scheduled for monthly updates. Use when the user asks to onboard, add, process or publish a language or project that is not on the site yet. For languages already on the site, use update-language.
 ---
 
 # Onboard a language
@@ -37,6 +37,10 @@ ssh -o BatchMode=yes login.toolforge.org 'become wiki-economics bash -s' < scrip
    files that starts after 2001, or skips a year, needs an entry there first
    and that change must be deployed. Check two months; they should agree.
 
+Editions of Wiktionary, Wikisource, Wikiquote and Wikibooks are listed in
+`config/wikimedia-projects.json` and follow the same steps, under database names
+such as `frwiktionary`. That file also says which namespaces hold their content.
+
 ## 2. Test privately
 
 Requests go to the project's own queue over SSH. No browser is needed; it is
@@ -64,7 +68,8 @@ scripts/check-toolforge-wikis.sh tested etwiki kkwiki
 ```
 
 Every language must say `OK`. The check compares each result file with its
-receipt, and looks for all statistics, the newest month and the article themes.
+receipt, and looks for all statistics, the newest month and, for Wikipedias,
+the article themes. Other projects have none.
 Then judge what it cannot:
 
 - Row counts that make sense next to a live language of similar size.
@@ -74,7 +79,12 @@ Then judge what it cannot:
 
 ## 4. Allow it to update by itself
 
-Add each language that passed to `wikis` in
+Skip this step for a Wiktionary, Wikisource, Wikiquote or Wikibooks that tested
+as `small`: `smaller_editions` in `config/capacity-qualification.json` already
+covers every listed edition that is no bigger than the one measured there. A
+bigger one is refused until it has its own entry.
+
+Otherwise add each language that passed to `wikis` in
 `config/capacity-qualification.json`, using the `size` that the check printed
 as its workload profile (copy the `rowiki` entry for `small`). This file is
 compiled into the program, so it must be merged **and** deployed: without it

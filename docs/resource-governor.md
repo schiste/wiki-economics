@@ -117,6 +117,12 @@ wiki, or a profile/layout pair absent from those allowlists is rejected when
 for frwiki, itwiki, nlwiki, ptwiki, and svwiki at the exact 2,048-bucket layout;
 the recorded decision and rollback controls are in
 `docs/evidence/toolforge-large-workload-profile-admission-2026-09-09.json`.
+An edition of another project that has no entry of its own uses the entry of
+`smaller_editions.measured_wiki`, as long as it is listed in
+`config/wikimedia-projects.json`, selected `small` automatically, and has no more
+compressed bytes and source files than that edition had when it was measured.
+Its own private qualification and the live memory, scratch and storage checks
+still apply. Anything bigger fails closed.
 Qualification jobs may explicitly override a profile with the production gate
 disabled, but publishing still requires checked-in admission, candidate
 validation, and a current publication preflight.

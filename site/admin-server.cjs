@@ -45,8 +45,11 @@ const {
   qualificationCandidates,
   registryRevision,
 } = require("./admin-lifecycle.cjs");
+const {WIKI_PATTERN, otherProjectWikis} = require("../scripts/lib/wikimedia-projects.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
+const INCOMPATIBLE_WIKIS = new RegExp(`incompatible merge schemas or algorithm versions between (${WIKI_PATTERN}) and (${WIKI_PATTERN})`, "i");
+const WIKI_FILE = new RegExp(`^(${WIKI_PATTERN})(?:-|\\.|$)`, "i");
 const TOP50_RANKING = require("./src/top-wikipedias.json");
 const CAPACITY_POLICY = JSON.parse(fs.readFileSync(path.join(ROOT, "config", "capacity-qualification.json"), "utf8"));
 const RUNTIME_ENV = process.env.WIKI_ECON_ENV || "local";
@@ -777,7 +780,7 @@ function reloadWikiLifecycle() {
 }
 
 function registerWikiLifecycle({ wiki, mode, resourceClass, operator, expectedRevision = null, requestId = null }) {
-  const supported = new Set(loadSupportedWikipedias());
+  const supported = new Set(loadSupportedWikis());
   if (!supported.has(wiki)) throw new Error(`${wiki} is not a supported Wikimedia history project`);
   const updatedAt = new Date().toISOString();
   const result = applyLifecycleMutation({
@@ -1079,7 +1082,7 @@ function compatibilityCohortFromPreflight() {
   const candidateWikis = report.wikis.filter((entry) => /^\d{4}-\d{2}$/.test(entry?.candidate_snapshot || ""));
   const targetSnapshot = candidateWikis.map((entry) => entry.candidate_snapshot).sort().at(-1);
   const incompatibleWikis = new Set(report.blockers.flatMap((blocker) => {
-    const match = blocker.match(/incompatible merge schemas or algorithm versions between ([a-z0-9_]+wiki) and ([a-z0-9_]+wiki)/i);
+    const match = blocker.match(INCOMPATIBLE_WIKIS);
     return match ? [match[1], match[2]] : [];
   }));
   const cohort = candidateWikis
@@ -1342,7 +1345,7 @@ function fleetTaskFrom(value) {
 }
 
 function fleetWikiFrom(value, filename = "") {
-  return fleetTaskFrom(value).wiki || value?.wiki || filename.match(/^([a-z0-9_]+wiki)(?:-|\.|$)/i)?.[1] || null;
+  return fleetTaskFrom(value).wiki || value?.wiki || filename.match(WIKI_FILE)?.[1] || null;
 }
 
 function readyCandidateSupersedesTask(wiki, task) {
@@ -1508,7 +1511,7 @@ function readSnapshotPlans() {
   return plans.sort((left, right) => Date.parse(right.updatedAt || 0) - Date.parse(left.updatedAt || 0));
 }
 
-function loadSupportedWikipedias() {
+function loadSupportedWikis() {
   if (supportedWikisCache) return supportedWikisCache;
   // Scrape the WIKIPEDIA_DATABASES constant from src/fetch.rs so the picker's
   // universe stays in lockstep with the Rust source. The CLI's actual
@@ -1520,7 +1523,8 @@ function loadSupportedWikipedias() {
   const source = fs.readFileSync(fetchSourcePath, "utf8");
   const match = source.match(/const WIKIPEDIA_DATABASES:\s*&\[&str\]\s*=\s*&\[(?<body>[\s\S]*?)\];/);
   if (!match?.groups?.body) return [];
-  supportedWikisCache = Array.from(match.groups.body.matchAll(/"([^"]+)"/g), (entry) => entry[1]).sort();
+  const wikipedias = Array.from(match.groups.body.matchAll(/"([^"]+)"/g), (entry) => entry[1]);
+  supportedWikisCache = [...wikipedias, ...otherProjectWikis()].sort();
   return supportedWikisCache;
 }
 
@@ -1912,7 +1916,7 @@ async function buildStatusPayload(req, session) {
     globalJob: lastGlobalJob,
     wikiJobHistory: Object.fromEntries(lastWikiJobHistory.entries()),
     globalJobHistory: lastGlobalJobHistory,
-    supportedWikis: loadSupportedWikipedias(),
+    supportedWikis: loadSupportedWikis(),
     adminEnabled: ADMIN_ENABLED,
     adminPort: PORT,
     environment: RUNTIME_ENV,
@@ -2115,7 +2119,7 @@ async function handleRequest(req, res) {
           return;
         }
 
-        const supported = new Set(loadSupportedWikipedias());
+        const supported = new Set(loadSupportedWikis());
         const top50 = TOP50_RANKING.editions.map((edition) => ({edition, wiki: wikiForEdition(edition?.code)}));
         const unsupported = top50.filter(({wiki}) => !wiki || !supported.has(wiki));
         if (unsupported.length > 0) {

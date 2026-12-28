@@ -16,6 +16,7 @@ const {
 const {top50OnboardingStatus} = require("../../site/admin-top50.cjs");
 const {createTop50CampaignQueue} = require("./admin-top50-campaign.cjs");
 const TOP50_RANKING = require("../../site/src/top-wikipedias.json");
+const {WIKI_NAME} = require("../../scripts/lib/wikimedia-projects.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const CAPACITY_POLICY = JSON.parse(fs.readFileSync(path.join(ROOT, "config", "capacity-qualification.json"), "utf8"));
@@ -245,7 +246,7 @@ function validateRequest(request) {
   if (request?.schemaVersion !== 1 || typeof request.requestId !== "string" || !request.requestId) {
     throw new Error("Admin operation has an invalid schema or request ID");
   }
-  if (request.wiki != null && !/^[a-z0-9_]+wiki$/.test(request.wiki)) {
+  if (request.wiki != null && !WIKI_NAME.test(request.wiki)) {
     throw new Error(`Admin operation has an invalid wiki ${request.wiki}`);
   }
   if (request.version != null && !/^\d{4}-\d{2}$/.test(request.version)) {
@@ -294,7 +295,7 @@ function validateRequest(request) {
       throw new Error("Compatibility rebuild requires a non-empty authenticated cohort");
     }
     for (const entry of request.compatibilityCohort) {
-      if (!/^[a-z0-9_]+wiki$/.test(entry?.wiki || "") || !/^\d{4}-\d{2}$/.test(entry?.version || "")) {
+      if (!WIKI_NAME.test(entry?.wiki || "") || !/^\d{4}-\d{2}$/.test(entry?.version || "")) {
         throw new Error("Compatibility rebuild contains an invalid wiki or snapshot");
       }
     }

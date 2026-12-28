@@ -5,6 +5,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const {validateWikiLifecycle} = require("../scripts/wiki-lifecycle.cjs");
+const {WIKI_NAME} = require("../scripts/lib/wikimedia-projects.cjs");
 
 const AUDIT_SCHEMA_VERSION = 1;
 const RESOURCE_CLASSES = new Set(["small", "medium_large", "isolated"]);
@@ -122,7 +123,7 @@ function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualifica
   }
 
   function addCandidate({wiki, snapshot, runId, receiptPath, source}) {
-    if (!/^[a-z0-9_]+wiki$/.test(wiki) || !YEAR_MONTH.test(snapshot)
+    if (!WIKI_NAME.test(wiki) || !YEAR_MONTH.test(snapshot)
       || !/^[a-zA-Z0-9_.-]+$/.test(runId)) return;
     let entry;
     try {
@@ -191,7 +192,7 @@ function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualifica
 
   const productionRoot = path.join(outputDir, "_qualifications");
   for (const wiki of directoryNames(productionRoot)) {
-    if (!/^[a-z0-9_]+wiki$/.test(wiki)) continue;
+    if (!WIKI_NAME.test(wiki)) continue;
     const wikiRoot = path.join(productionRoot, wiki);
     for (const snapshot of directoryNames(wikiRoot).sort().reverse()) {
       if (!YEAR_MONTH.test(snapshot)) continue;
@@ -210,7 +211,7 @@ function qualificationCandidates(outputDir, limitPerWiki = 10, isolatedQualifica
 
   if (isolatedQualificationRoot) {
     for (const wiki of directoryNames(isolatedQualificationRoot)) {
-      if (!/^[a-z0-9_]+wiki$/.test(wiki)) continue;
+      if (!WIKI_NAME.test(wiki)) continue;
       const wikiRoot = path.join(isolatedQualificationRoot, wiki);
       for (const runId of directoryNames(wikiRoot).sort().reverse()) {
         if (!/^[a-zA-Z0-9_.-]+$/.test(runId)) continue;
@@ -415,7 +416,7 @@ function applyLifecycleMutation({
   expectedRevision = null,
   recordedAt = new Date().toISOString(),
 }) {
-  if (!/^[a-z0-9_]+wiki$/.test(mutation?.wiki || "")) throw new Error("Lifecycle mutation requires a valid wiki");
+  if (!WIKI_NAME.test(mutation?.wiki || "")) throw new Error("Lifecycle mutation requires a valid wiki");
   if (mutation.snapshot != null && !YEAR_MONTH.test(mutation.snapshot)) throw new Error("Lifecycle snapshot must use YYYY-MM");
   const before = readLifecycle(lifecyclePath);
   const beforeRevision = registryRevision(before);

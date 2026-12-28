@@ -12,6 +12,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from toolforge_check import __main__ as checker
+from toolforge_check.capacity import capacity_problem
+from toolforge_check.records import themes_problem
+from toolforge_check.tested import proposed_minimum
 
 NEWEST = "2001-03"
 
@@ -130,6 +133,17 @@ class CheckToolforgeWikisTests(unittest.TestCase):
             code, text = self.run_check("live", "livewiki")
             self.assertEqual(code, 1)
             self.assertIn("may not update by itself", text)
+
+    def test_another_project_needs_no_themes_and_uses_the_measured_size(self) -> None:
+        self.assertEqual([proposed_minimum(rows) for rows in (1, 2, 57, 500)], [1, 1, 51, 450])
+        self.assertIsNone(themes_problem(self.root / "missing.json", "frwikiquote", NEWEST))
+        policy = {"wikis": {}, "smaller_editions": {"measured_compressed_bytes": 10, "measured_source_count": 1}}
+        path = self.root / f"data/snapshots/frwikiquote/{NEWEST}/workload-profile.json"
+        self.assertIn("never recorded", capacity_problem(self.root, "frwikiquote", NEWEST, policy))
+        for size, allowed in ((10, True), (11, False)):
+            write(path, {"profile": "small", "signals": {"total_compressed_bytes": size, "source_count": 1}})
+            self.assertEqual(capacity_problem(self.root, "frwikiquote", NEWEST, policy) is None, allowed)
+        self.assertIn("no capacity entry", capacity_problem(self.root, "frwiki", NEWEST, policy))
 
     def test_missing_registrations_and_old_public_month_fail(self) -> None:
         self.add_live()

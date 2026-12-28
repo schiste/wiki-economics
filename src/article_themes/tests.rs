@@ -281,6 +281,18 @@ fn a_failed_count_keeps_the_previous_report_and_never_fails_the_candidate() -> R
     let kept: Value = serde_json::from_slice(&fs::read(published.join(REPORT_FILE))?)?;
     assert_eq!(fixture.report()?, kept);
 
+    // Themes describe encyclopedia articles, so another project gets no report at all.
+    let wiki = "frwiktionary";
+    for folder in [&fixture.output, &fixture.candidate] {
+        fs::create_dir_all(folder.join(wiki))?;
+    }
+    let old = fixture.output.join(wiki).join(REPORT_FILE);
+    fs::copy(published.join(REPORT_FILE), old)?;
+    let mut request = fixture.request();
+    request.wiki = wiki;
+    prepare_from(request, Some(fixture.sources()));
+    assert!(!fixture.candidate.join(wiki).join(REPORT_FILE).exists());
+
     let totals = vec![[0; 2]; month_index(SNAPSHOT).context("month")? + 1];
     let partitions = edits::published_partitions(fixture.request(), totals.len())?;
     let counts = edits::count(&partitions, &[], &[], totals.len())?;

@@ -98,5 +98,7 @@
       "zhwikibooks", "zuwikibooks"
     ]
   },
-  "content_namespaces": {}
+  "content_namespaces": {
+    "enwikisource": [0, 102, 104, 106, 114]
+  }
 }

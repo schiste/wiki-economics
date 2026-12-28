@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     artifact_receipt, licensing,
     metric_registry::{self, BrowserPartitioning, MetricDefinition, MetricId},
+    wikimedia_projects::counts_in_all_wikipedias,
 };
 
 pub const INDEX_FILENAME: &str = "browser-data-index.json";
@@ -353,6 +354,11 @@ fn materialize_global_partitions(
             } else {
                 frame
             };
+            let wikipedias = frame.column("wiki")?.str()?.iter();
+            let wikipedias = BooleanChunked::from_iter(
+                wikipedias.map(|wiki| wiki.is_none_or(counts_in_all_wikipedias)),
+            );
+            let frame = frame.filter(&wikipedias)?;
             ensure!(frame.height() > 0, "global {metric} input is empty");
             let aggregate = aggregate_global_metric(metric, frame)?;
             write_year_shards(&staging, metric, date_column, &aggregate)?;
@@ -1362,9 +1368,19 @@ mod tests {
         write_complete_wiki(allowlisted.path(), "nlwiki")?;
         write_complete_wiki(allowlisted.path(), "ptwiki")?;
         write_global_sources(allowlisted.path())?;
+        // Other projects are published too, but do not count as Wikipedias.
+        let mut mixed = global_source("gdp")?;
+        let mut wiktionary = global_source("gdp")?;
+        wiktionary.with_column(Column::new("wiki".into(), ["frwiktionary"; 2]))?;
+        mixed.vstack_mut(&wiktionary)?;
+        ParquetWriter::new(File::create(allowlisted.path().join("gdp.parquet"))?)
+            .finish(&mut mixed)?;
         materialize(
             allowlisted.path(),
-            Some(&BTreeSet::from(["ptwiki".to_string()])),
+            Some(&BTreeSet::from([
+                "ptwiki".to_string(),
+                "frwiktionary".to_string(),
+            ])),
         )
         .expect("allowlisted global materialization should succeed");
         let global_gdp = ParquetReader::new(

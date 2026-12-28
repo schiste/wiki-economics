@@ -8,4 +8,6 @@ export const PROJECTS = [
 ];
 
 /** Editions whose content is not only in the main namespace, 0. */
-export const CONTENT_NAMESPACES = {};
+export const CONTENT_NAMESPACES = {
+  enwikisource: [0,102,104,106,114],
+};

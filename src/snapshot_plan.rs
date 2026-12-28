@@ -72,16 +72,22 @@ const YEARLY_SOURCE_POLICIES: &[(&str, YearlySourcePolicy)] = &[
     ("ukwiki", yearly_from("2003-01")),
     ("viwiki", yearly_from("2002-01")),
     ("zhwiki", yearly_from("2002-01")),
+    ("frwiktionary", yearly_from("2002-01")),
+    ("mgwiktionary", yearly_from("2004-01")),
+    ("ruwiktionary", yearly_from("2003-01")),
+    ("frwikisource", yearly_from("2002-01")),
 ];
 
-/// Wikipedia language editions partitioned yearly in MediaWiki History.
+/// Editions partitioned yearly in MediaWiki History.
 /// If a project is promoted from all-time to yearly upstream, update this
 /// source-layout registry and its plan fixture together.
+#[rustfmt::skip]
 pub(crate) const YEARLY_WIKIS: &[&str] = &[
     "arwiki", "bgwiki", "cawiki", "cebwiki", "cswiki", "dawiki", "dewiki", "eswiki", "fawiki",
     "fiwiki", "frwiki", "hewiki", "huwiki", "idwiki", "itwiki", "jawiki", "kowiki", "nlwiki",
     "nowiki", "plwiki", "ptwiki", "rowiki", "ruwiki", "shwiki", "srwiki", "svwiki", "thwiki",
     "trwiki", "ukwiki", "viwiki", "zhwiki",
+    "enwiktionary", "frwiktionary", "mgwiktionary", "ruwiktionary", "enwikisource", "frwikisource",
 ];
 
 /// Wikipedia projects with a qualified, contiguous monthly source inventory.
@@ -639,6 +645,7 @@ mod tests {
             ("cebwiki", "2005-01"),
             ("ruwiki", "2002-01"),
             ("ukwiki", "2003-01"),
+            ("mgwiktionary", "2004-01"),
         ] {
             assert_eq!(yearly_source_policy(wiki), yearly_from(month));
         }
@@ -661,6 +668,12 @@ mod tests {
             ("cawiki", 2001),
             ("idwiki", 2001),
             ("kowiki", 2002),
+            ("enwiktionary", 2001),
+            ("frwiktionary", 2002),
+            ("mgwiktionary", 2004),
+            ("ruwiktionary", 2003),
+            ("enwikisource", 2001),
+            ("frwikisource", 2002),
         ] {
             let expected = (first..=2026)
                 .filter(|&year| !(wiki == "idwiki" && matches!(year, 2001 | 2002)))
@@ -671,7 +684,7 @@ mod tests {
             assert_eq!(plan.filenames()?, expected);
             plan.validate()?;
         }
-        for wiki in ["warwiki", "cewiki"] {
+        for wiki in ["warwiki", "cewiki", "dewiktionary", "plwikisource"] {
             let plan = SnapshotPlan::resolve(wiki, "2026-11")?;
             assert_eq!(
                 plan.filenames()?,

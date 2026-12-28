@@ -57,7 +57,7 @@ for item in "$@"; do
   cohort_index=$((cohort_index + 1))
   wiki=${item%%=*}
   snapshot=${item#*=}
-  [[ "$wiki" =~ ^[a-z0-9_]+wiki$ ]] || { echo "Invalid cohort wiki: $wiki" >&2; exit 2; }
+  [[ "$wiki" =~ ^[a-z0-9_]+(wiki|wiktionary|wikisource|wikiquote|wikibooks)$ ]] || { echo "Invalid cohort wiki: $wiki" >&2; exit 2; }
   [[ "$snapshot" =~ ^[0-9]{4}-[0-9]{2}$ ]] || { echo "Invalid cohort snapshot: $snapshot" >&2; exit 2; }
   run_id="$base_run_id-$wiki"
   completion_marker="$completion_dir/$wiki.ready"

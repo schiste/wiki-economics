@@ -14,7 +14,7 @@ usage() {
 wiki=$1
 baseline_run_id=${2:-}
 overlay_metrics_csv=${3:-}
-[[ "$wiki" =~ ^[a-z0-9]+wiki$ ]] || usage
+[[ "$wiki" =~ ^[a-z0-9_]+(wiki|wiktionary|wikisource|wikiquote|wikibooks)$ ]] || usage
 [ -z "$baseline_run_id" ] || [[ "$baseline_run_id" =~ ^[A-Za-z0-9._-]+$ ]] || usage
 IFS=',' read -r -a overlay_metrics <<< "$overlay_metrics_csv"
 if [ -n "$overlay_metrics_csv" ]; then

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from toolforge_check.capacity import capacity_problem
 from toolforge_check.records import file_problem, read_json, row_limits, themes_problem
 from toolforge_check.registrations import registrations_problem
 
@@ -14,13 +15,11 @@ def check_live(root: Path, wiki: str, context: dict) -> tuple[list[str], str]:
     problems = []
     if (entry.get("publication"), entry.get("refresh")) != ("published", "scheduled"):
         problems.append("is not published and scheduled")
-    # Like the program itself: an entry without the setting is allowed to update.
-    if not context["capacity"].get(wiki, {"publication_eligible": False}).get("publication_eligible", True):
-        problems.append("may not update by itself: no capacity entry in the deployed program")
     proof = context["gate"]["wiki_proofs"].get(wiki)
     if proof is None:
         return [*problems, "is not in the published data"], ""
     snapshot = proof["snapshot"]
+    problems.append(capacity_problem(root, wiki, snapshot, context["capacity"]))
     if snapshot != newest:
         problems.append(f"shows {snapshot}, newest is {newest}")
     if context["public"].get(wiki) != snapshot:

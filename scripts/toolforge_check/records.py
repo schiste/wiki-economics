@@ -26,6 +26,9 @@ def file_problem(path: Path, record: dict) -> str | None:
 
 
 def themes_problem(path: Path, wiki: str, snapshot: str) -> str | None:
+    # Only Wikipedia articles are sorted into themes, and only its names end in "wiki".
+    if not wiki.endswith("wiki"):
+        return None
     if not path.is_file():
         # Without a single article an edition has no search dump to count themes from.
         has_search_dump = any(SEARCH_DUMPS.glob(f"*/index_name={wiki}_content"))

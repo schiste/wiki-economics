@@ -1973,12 +1973,12 @@ fn fetch_autopatrol_groups<T: PatrolTransport + ?Sized>(
 }
 
 fn wiki_to_api_domain(wiki: &str) -> Option<String> {
-    if wiki != "wiki" && wiki.ends_with("wiki") {
-        // Database names use underscores where addresses use hyphens.
-        let code = wiki[..wiki.len() - 4].replace('_', "-");
-        return Some(format!("{code}.wikipedia.org"));
-    }
-    None
+    let project = crate::wikimedia_projects::project(wiki)?;
+    // Database names use underscores where addresses use hyphens.
+    let code = wiki
+        .strip_suffix(project.suffix.as_str())?
+        .replace('_', "-");
+    Some(format!("{code}.{}", project.domain))
 }
 
 #[cfg(any(test, coverage))]
