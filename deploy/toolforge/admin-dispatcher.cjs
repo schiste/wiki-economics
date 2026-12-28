@@ -594,7 +594,8 @@ async function executeClaim(claim) {
     finishedAt,
     heartbeatAt: finishedAt,
     updatedAt: finishedAt,
-    logTail: logTail(logPath),
+    // The log itself stays in logs/; a success needs only its last lines here.
+    logTail: logTail(logPath).slice(effectiveCode === 0 ? -4_000 : 0),
   };
   fs.appendFileSync(logPath, `\n[finished state=${completed.state} exit=${completed.exitCode}]\n`, "utf8");
   atomicWriteJson(path.join(dirs.history, `${Date.now()}-${request.requestId}.json`), completed);
