@@ -15,6 +15,7 @@ import json
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from toolforge_check.live import check_live
@@ -23,6 +24,8 @@ from toolforge_check.site import deployed_capacity, discovery_problems, public_f
 from toolforge_check.tested import check_tested
 
 ROOT = Path("/data/project/wiki-economics")
+# Checking a language mostly waits for the shared disk.
+LANGUAGES_AT_ONCE = 8
 DUMPS = Path("/public/dumps/public/other/mediawiki_history")
 
 
@@ -50,7 +53,9 @@ def main(argv: list[str], root: Path = ROOT, dumps: Path = DUMPS, freshness=publ
             "gate": read_json(root / "output/publication-gate.json"),
             "public": state["summary"]["publishedSnapshots"],
         }
-        results = {wiki: check_live(root, wiki, context) for wiki in wikis}
+        with ThreadPoolExecutor(LANGUAGES_AT_ONCE) as pool:
+            checks = pool.map(lambda wiki: check_live(root, wiki, context), wikis)
+            results = dict(zip(wikis, checks, strict=True))
 
     failed = bool(general)
     for problem in general:
