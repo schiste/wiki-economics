@@ -33,11 +33,11 @@ function surgeTheme(themes) {
   return THEMES.findIndex(({id}) => id === (themes.find(theme => theme !== "people") ?? themes[0] ?? "other"));
 }
 
-/** Everything the experiments page draws, small enough to load at once. */
-export function experimentsData(directory) {
+/** Everything the experiments page draws for one project, small enough to load at once. */
+export function experimentsData(directory, projectId = "wikipedia") {
   const editions = Object.create(null);
   let months = 0;
-  for (const {metric, wiki, table} of editionPartitions(directory, ["gdp", "labor_cohorts", "inequality"])) {
+  for (const {metric, wiki, table} of editionPartitions(directory, ["gdp", "labor_cohorts", "inequality"], projectId)) {
     const edition = editions[wiki] ??= {people: [], bots: [], classes: {}, crowd: [], surges: []};
     // Read whole columns: one object per row made this step three times slower.
     const column = name => table.getChild(name).toArray();

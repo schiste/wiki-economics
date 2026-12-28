@@ -12,6 +12,7 @@ Gross bytes measure additions. Net bytes subtract removals. Choose an edition an
 
 ```js
 import {aggregateGdpByPeriod, filterRows, filterActivityTiers, makeRowsLoader, makeJsonLoader, toPeriod, activityTierLabels, nsLabel, countAxis, fmtNum, fmtBytes, createFilterBar, isDefaultView, parseDefaultsMeta, startLoading, doneLoading, wikiMatches} from "./components/filters.js"
+import {contentNote} from "./components/namespace-labels.js"
 import {periodAxis} from "./components/period-axis.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 
@@ -83,7 +84,7 @@ const typeColor = {legend: true, domain: ["registered", "temporary", "anonymous"
 ```js
 const latest = output.at(-1) ?? {}
 const revertRate = latest.total_edits > 0 ? latest.reverted_edits / latest.total_edits : null
-const selectedNamespaces = namespaces.map(nsLabel).join(", ") || "No namespaces selected"
+const selectedNamespaces = namespaces.map(n => nsLabel(n, wiki)).join(", ") || "No namespaces selected"
 const latestOutputPeriod = latest.period ?? "No observations"
 ```
 
@@ -488,7 +489,7 @@ if (useDefaults) {
   // Default view has only ns 0, so sectoral is just one sector
   const defaults = await loadDefaults()
   sectorAgg = defaults.byNamespace.map(d => ({
-    period: d.period, ns_label: nsLabel(d.page_namespace),
+    period: d.period, ns_label: nsLabel(d.page_namespace, wiki),
     edits: d.edits, gross_bytes: d.gross_bytes, net_bytes: d.net_bytes
   }))
 } else {
@@ -496,7 +497,7 @@ if (useDefaults) {
   const sectorRows = gdpRaw
     .filter(d => wikiMatches(d, wiki) && userTypes.includes(d.user_type) && namespaces.includes(d.page_namespace)
       && d.year_month >= startPeriod && d.year_month <= endPeriod)
-    .map(d => ({...d, period: toPeriod(d.year_month, granularity), ns_label: nsLabel(d.page_namespace)}))
+    .map(d => ({...d, period: toPeriod(d.year_month, granularity), ns_label: nsLabel(d.page_namespace, wiki)}))
   sectorAgg = d3.rollups(sectorRows, v => ({
       edits: d3.sum(v, d => d.total_edits),
       gross_bytes: d3.sum(v, d => d.gross_bytes_added),
@@ -526,14 +527,14 @@ withExport(Plot.plot({
 }), sectorAgg, "sectoral_output")
 ```
 
-<div class="note">The Article namespace (ns 0) is typically dominant, but Talk, User, and Wikipedia namespaces reveal the community maintenance work that keeps the encyclopedia running.</div>
+<div class="note">The ${nsLabel(0, wiki)} namespace (ns 0) usually has the most edits. ${contentNote(wiki)} The Talk, User and ${nsLabel(4, wiki)} namespaces show the work that keeps the project running.</div>
 
 <details class="methodology">
 <summary>Methodology</summary>
 
 `Sector Edits = Σ edits WHERE page_namespace = ns`
 
-Edits are broken down by **namespace** (sector). The Article namespace is typically dominant, but Talk, User, and Wikipedia namespaces show community maintenance work -- discussions, user page housekeeping, and policy pages. Other namespaces like Template and Module reflect technical infrastructure. Comparing sectoral output over time can reveal shifts in where the community invests its effort.
+Edits are broken down by **namespace** (sector). The main content namespace is typically dominant, but Talk, User, and project namespaces show community maintenance work -- discussions, user page housekeeping, and policy pages. Other namespaces like Template and Module reflect technical infrastructure. Comparing sectoral output over time can reveal shifts in where the community invests its effort.
 
 </details>
 

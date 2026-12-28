@@ -5,16 +5,23 @@ import inequality from "./data/defaults_inequality.json" with {type: "json"}
 import patrol from "./data/defaults_patrol.json" with {type: "json"}
 import edit_variation from "./data/defaults_edit_variation.json" with {type: "json"}
 
+import {parseWiki} from "./components/wiki-projects.js"
+
+// Other projects have their own overview. Their names here only decide which of those are linked.
+const wikis = gdp.wikis.filter(({wiki}) => parseWiki(wiki)?.project.id === "wikipedia")
+const ranges = gdp.rangeByWiki.filter(({wiki}) => parseWiki(wiki)?.project.id === "wikipedia")
+
 function pick(row, fields) {
   return Object.fromEntries(fields.map(field => [field, row?.[field]]))
 }
 
 const summary = JSON.stringify({
-  wikis: gdp.wikis.map(({wiki}) => ({wiki})),
+  projects: [...new Set(gdp.wikis.map(({wiki}) => parseWiki(wiki)?.project.id).filter(Boolean))],
+  wikis: wikis.map(({wiki}) => ({wiki})),
   maxMonth: gdp.maxMonth,
-  earlierEditions: gdp.rangeByWiki.filter(({wiki, mx}) => wiki !== "all" && mx && mx < gdp.maxMonth)
+  earlierEditions: ranges.filter(({mx}) => mx && mx < gdp.maxMonth)
     .map(({wiki, mx}) => ({wiki, through: mx})),
-  coverageStart: gdp.rangeByWiki.filter(({wiki}) => wiki !== "all").map(({mn}) => mn).sort()[0] ?? "—",
+  coverageStart: ranges.map(({mn}) => mn).sort()[0] ?? "—",
   output: gdp.output.map(({period, total_edits}) => ({period, total_edits})),
   latestOutput: pick(gdp.output.at(-1), ["period", "total_edits", "net_bytes", "productive_edits"]),
   latestWorkforce: pick(labor.workforce.at(-1), ["unique_editors"]),

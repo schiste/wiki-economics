@@ -6,10 +6,11 @@ import {contentNamespaces, parseWiki, PROJECTS, wikiAddress, wikiId} from "./src
 
 const require = createRequire(import.meta.url);
 const {databases, content_namespaces} = require("../config/wikimedia-projects.json");
-const {browserCopy, target} = require("../scripts/generate-wiki-projects.cjs");
+const {browserCopy, editionList, editionsTarget, target} = require("../scripts/generate-wiki-projects.cjs");
 
-test("the browser's copy of the projects is up to date", () => {
+test("the site's copies of the projects are up to date", () => {
   assert.equal(readFileSync(target, "utf8"), browserCopy());
+  assert.equal(readFileSync(editionsTarget, "utf8"), editionList());
 });
 
 test("every database name belongs to exactly its own project", () => {

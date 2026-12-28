@@ -1,11 +1,13 @@
 import {html, svg} from "npm:htl@1.0.0";
-import {editionName} from "./filter-controls.js";
+import {homeEdition} from "./edition-home.js";
+import {editionName, fullEditionName} from "./edition-name.js";
 import {THEMES, ringPoint} from "./ring-geometry.js";
 import {svgImage} from "./save-image.js";
 import {shareBar} from "./share-bar.js";
 import {experimentPicture} from "./share-picture.js";
 import {axisLabel} from "./theme-labels.js";
 import {themeTips} from "./theme-tips.js";
+import {parseWiki} from "./wiki-projects.js";
 import {balancePoint, separate, themePulls} from "./theme-pull.js";
 
 const SIZE = 300;
@@ -37,7 +39,7 @@ export function tugOfWar({editions}, shared, {invalidation, onWiki}) {
   const first = 2001 + frames.people.findIndex(frame => frame.size > 2);
   let series = shared.by === "bots" ? "bots" : "people";
   let year = shared.year >= first && shared.year <= last ? shared.year : last;
-  let chosen = wikis.includes(shared.wiki) ? shared.wiki : wikis.includes("enwiki") ? "enwiki" : wikis[0];
+  let chosen = homeEdition(wikis, shared.wiki);
   let timer;
 
   const caption = html`<div class="tug-caption"></div>`;
@@ -45,7 +47,7 @@ export function tugOfWar({editions}, shared, {invalidation, onWiki}) {
   const trail = svg`<path class="tug-trail"></path>`;
   const dots = wikis.map(wiki => {
     // The last part is enough to tell zh_yue and zh_min_nan apart.
-    const code = wiki.replace(/wiki$/, "").split("_").at(-1);
+    const code = parseWiki(wiki).language.split("_").at(-1);
     const dot = svg`<g class="tug-dot" tabindex="0" role="button" aria-label=${editionName(wiki)}>
       <circle r=${DOT}></circle><text text-anchor="middle" dominant-baseline="central" class=${code.length > 3 ? "tug-long" : null}>${code}</text></g>`;
     const choose = () => { chosen = wiki; draw(); onWiki(wiki, root); };
@@ -118,7 +120,7 @@ export function tugOfWar({editions}, shared, {invalidation, onWiki}) {
     const theme = top ? THEMES[top.pull.indexOf(Math.max(...top.pull))].label : null;
     return {name: `${chosen}-tug-of-war-${year}`, canvas: await experimentPicture(root, {
       title: "Eight themes pull at every Wikipedia",
-      note: theme ? `In ${year}, ${editionName(chosen)} Wikipedia was pulled hardest by ${theme}.` : `Editions in ${year}.`,
+      note: theme ? `In ${year}, ${fullEditionName(chosen)} was pulled hardest by ${theme}.` : `Editions in ${year}.`,
       keys: [[`Edits by ${series}`, "--tug"]], drawing: size => svgImage(ring, size, size), link,
     })};
   }

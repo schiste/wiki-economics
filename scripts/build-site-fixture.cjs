@@ -29,7 +29,6 @@ const REQUIRED_ROOT_FILES = ["robots.txt"];
 const GENERATED_ATTACHMENTS = ["account-data.json"];
 const REQUIRED_ATTACHMENTS = [
   "defaults_business.json",
-  "defaults_edit_variation.json",
   "defaults_gdp.json",
   "defaults_inequality.json",
   "defaults_labor.json",

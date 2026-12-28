@@ -1,26 +1,43 @@
 ---
-title: Compare Wikipedias
+title: Compare editions
 ---
 
-# Compare Wikipedias
+# Compare editions
 
 <div class="page-intro">
 
-Select two to five editions. Compare editor counts, percentages or changes from a shared baseline. Retention counts editors who edited in the selected year or later.
+Select two to five editions: several languages of one project, or one language in several projects. Compare editor counts, percentages or changes from a shared baseline. Retention counts editors who edited in the selected year or later.
 
 </div>
 
 ```js
 import {filterSummary} from "./components/filter-summary.js"
-import {editionName} from "./components/filters.js"
+import {editionNamer} from "./components/edition-name.js"
+import {projectOf} from "./components/edition-home.js"
+import {loadEditions} from "./components/edition-list.js"
+import {loadProjectFile} from "./components/project-files.js"
 import {editionChips} from "./components/edition-chips.js"
 import {comparisonYears, readComparison, comparisonURL, comparisonSeries} from "./components/compare.js"
 import {withExport, pageExportBar} from "./components/exports.js"
+import {installExploration} from "./components/explore.js"
 
-const editions = await FileAttachment("cohort-data.json").json()
-const wikis = Object.keys(editions).filter(wiki => editions[wiki].history.length)
-  .sort((a, b) => editionName(a).localeCompare(editionName(b)))
-const years = comparisonYears(editions, wikis)
+installExploration()
+
+// Read only the projects being compared. An edition without cohorts gets an empty history.
+async function readEditions(wikis) {
+  const files = await Promise.all([...new Set(wikis.map(projectOf))].map(project => loadProjectFile("cohorts", project)))
+  const known = Object.assign({}, ...files)
+  return Object.fromEntries(wikis.map(wiki => [wiki, known[wiki] ?? {history: [], activity: []}]))
+}
+
+const params = new URLSearchParams(location.search)
+const askedProjects = new Set((params.get("wikis") ?? params.get("wiki") ?? "").split(",").map(projectOf))
+const [{published}] = await Promise.all([loadEditions(), ...[...askedProjects].map(project => loadProjectFile("cohorts", project))])
+const wikis = [...published]
+const asked = readComparison(location.search, wikis, []).wikis
+const firstEditions = await readEditions(asked.length ? asked : wikis.slice(0, 1))
+const lastYear = comparisonYears(firstEditions, Object.keys(firstEditions)).at(-1) ?? new Date().getFullYear() - 1
+const years = Array.from({length: Math.max(0, lastYear - 2000)}, (_, i) => 2001 + i)
 const initial = readComparison(location.search, wikis, years)
 const editionsInput = editionChips(wikis, initial.wikis)
 const metricInput = html`<select aria-label="Metric">
@@ -60,7 +77,7 @@ function syncComparison() {
   cohortLabel.hidden = selection.metric !== "retention"
   status.textContent = selection.wikis.length < 2
     ? "Showing no comparison. Choose at least two editions."
-    : ["Showing " + selection.wikis.map(editionName).join(", "),
+    : ["Showing " + selection.wikis.map(editionNamer(selection.wikis)).join(", "),
        selection.metric === "retention" ? "Survival of the " + selection.cohort + " cohort" : "New editors",
        modeInput.selectedOptions[0].textContent].join(" · ")
   history.replaceState(history.state, "", comparisonURL(location.href, selection))
@@ -76,6 +93,8 @@ const selection = Generators.input(controls)
 ```
 
 ```js
+const editions = await readEditions(selection.wikis)
+const editionName = editionNamer(selection.wikis)
 const {rows, baseline, cutoff} = comparisonSeries(editions, selection)
 const points = rows.filter(row => Number.isFinite(row.value))
 const relative = selection.mode === "relative"
@@ -85,7 +104,7 @@ const xLabel = retention ? "Years since first edit" : "First-edit year"
 const title = retention ? "How long do editing histories extend?" : "How many new editors join?"
 const unit = relative ? (retention ? "Survival through year (%)" : "New editors (% of observed population)")
   : indexed ? "Index (baseline = 100)" : "Editors"
-const editionsCompared = selection.wikis.map(editionName).join(", ")
+const editionsCompared = selection.wikis.map(editionNamer(selection.wikis)).join(", ")
 const count = number => number === null ? "Unavailable" : number.toLocaleString()
 const format = number => !Number.isFinite(number) ? "Unavailable"
   : relative ? number.toLocaleString(undefined, {maximumFractionDigits: 2}) + "%"
@@ -158,7 +177,7 @@ if (points.length) {
       })),
     ],
   })
-  const legend = html`<div class="series-switches" aria-label="Wikipedia series"></div>`
+  const legend = html`<div class="series-switches" aria-label="Editions in the chart"></div>`
   selection.wikis.forEach((wiki, i) => {
     const button = html`<button class="view-action" type="button" aria-pressed="true"><span style=${"color:" + colors[i]}>${["●", "■", "◆", "▲", "✚"][i]}</span> ${editionName(wiki)}</button>`
     button.onclick = () => {
@@ -170,7 +189,7 @@ if (points.length) {
     }
     legend.append(button)
   })
-  display(html`<div>${legend}${withExport(plot, rows, "wikipedia_comparison_" + selection.metric + "_" + selection.mode)}</div>`)
+  display(html`<div>${legend}${withExport(plot, rows, "comparison_" + selection.metric + "_" + selection.mode)}</div>`)
 } else {
   display(html`<p role="status">${selection.wikis.length < 2 ? "Choose at least two editions."
     : indexed ? "No common year with positive counts for every selected edition. Choose other editions, a different cohort or a different measurement."
@@ -213,7 +232,7 @@ if (rows.length) display(Inputs.table(rows.map(row => ({
   measurement: format(row.value),
 })), {
   header: {
-    edition: "Wikipedia", year: "Calendar year",
+    edition: "Edition", year: "Calendar year",
     period: retention ? "Cohort age" : "First-edit year",
     editors: "Editors", population: retention ? "Initial cohort" : "Observed population",
     measurement: unit,

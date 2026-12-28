@@ -28,6 +28,8 @@ const ADMIN_SOURCE_FILES = [
   "components/admin-words.js",
   "components/edition-name.js",
   "components/operation-state.js",
+  "components/wiki-project-data.js",
+  "components/wiki-projects.js",
 ];
 const ADMIN_ASSET_ROOTS = ["_file", "_import", "_npm", "_observablehq"];
 

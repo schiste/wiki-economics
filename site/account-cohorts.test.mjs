@@ -84,7 +84,7 @@ test("the offline loader includes every validated edition and supports missing r
   try {
     await mkdir(join(temporary, "components"));
     await cp(new URL("./src/account-data.json.js", import.meta.url), join(temporary, "account-data.json.js"));
-    for (const name of ["account-cohorts.js", "account-columns.js"]) {
+    for (const name of ["account-cohorts.js", "account-columns.js", "wiki-projects.js", "wiki-project-data.js"]) {
       await cp(new URL("./src/components/" + name, import.meta.url), join(temporary, "components", name));
     }
     const loader = join(temporary, "account-data.json.js");

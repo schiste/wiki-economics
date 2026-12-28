@@ -37,7 +37,7 @@ test("publishes exactly the allowlisted indexed partitions", () => {
   fs.mkdirSync(path.join(dataDir, "ptwiki"), {recursive: true});
   fs.writeFileSync(path.join(dataDir, "ptwiki", "gdp.parquet"), "must-not-copy");
   const files = publishBrowserData({dataDir, distDir});
-  assert.deepEqual(files, ["browser-data/gdp/nlwiki.parquet", "browser-data/index.json"]);
+  assert.deepEqual(files, ["browser-data/gdp/nlwiki.parquet", "browser-data/index.json", "browser-data/nlwiki/index.json"]);
   assert.deepEqual(fs.readFileSync(path.join(distDir, "browser-data/gdp/nlwiki.parquet")), fs.readFileSync(source));
   assert.equal(fs.existsSync(path.join(distDir, "browser-data/gdp/ptwiki.parquet")), false);
 });
@@ -58,7 +58,7 @@ test("publishes receipt-indexed global year shards for supported aggregation ver
       artifact_receipt_sha256: "c".repeat(64), scope: "global", shard: "2026", aggregation_version}];
     fs.writeFileSync(path.join(fixtureData.dataDir, "browser-data-index.json"), JSON.stringify(fixtureData.index));
     const files = publishBrowserData(fixtureData);
-    assert.deepEqual(files, ["browser-data/gdp/all-2026.parquet", "browser-data/index.json"]);
+    assert.deepEqual(files, ["browser-data/all/index.json", "browser-data/gdp/all-2026.parquet", "browser-data/index.json"]);
     assert.deepEqual(fs.readFileSync(path.join(fixtureData.distDir, "browser-data/gdp/all-2026.parquet")), fs.readFileSync(source));
   }
 });

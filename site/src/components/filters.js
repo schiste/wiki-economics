@@ -29,8 +29,12 @@ installExploration();
 import {filterSummary} from "./filter-summary.js";
 import {isValidPeriod, normalizeRangeSelection, openRange} from "./filter-range.js";
 import {readPersistedFilters, writePersistedFilters} from "./filter-storage.js";
-import {editionName, createWikiPicker, bucketActions, rangeActions} from "./filter-controls.js";
-export {editionName, createWikiPicker, bucketActions};
+import {editionName} from "./edition-name.js";
+import {createWikiPicker} from "./edition-picker.js";
+import {bucketActions, rangeActions} from "./filter-controls.js";
+import {nsLabel} from "./namespace-labels.js";
+import {contentNamespaces} from "./wiki-projects.js";
+export {editionName, createWikiPicker, bucketActions, nsLabel};
 
 /**
  * Convert a YYYY-MM string to a period key based on granularity.
@@ -55,26 +59,6 @@ function debounce(fn, wait) {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), wait);
   };
-}
-
-/**
- * Namespace labels for display.
- */
-const NS_LABELS = {
-  0: "Article", 1: "Talk", 2: "User", 3: "User Talk",
-  4: "Wikipedia", 5: "Wikipedia Talk", 6: "File", 7: "File Talk",
-  8: "MediaWiki", 9: "MediaWiki Talk", 10: "Template", 11: "Template Talk",
-  12: "Help", 13: "Help Talk", 14: "Category", 15: "Category Talk",
-  100: "Portal", 101: "Portal Talk",
-  828: "Module", 829: "Module Talk",
-  1728: "Draft", 1729: "Draft Talk",
-  2300: "Gadget", 2301: "Gadget definition", 2302: "Gadget Talk",
-  2303: "Gadget definition Talk"
-};
-
-export function nsLabel(n) {
-  if (n == null) return "(no namespace)";
-  return NS_LABELS[n] ?? `ns ${n}`;
 }
 
 /**
@@ -386,7 +370,7 @@ function describeFilters({wiki, breakdown, userTypes, granularity, startPeriod, 
   const period = `${startPeriod ?? "start"} to ${endPeriod ?? "end"}`;
   const nsPart = namespaces
     ? (!namespaces.length ? "no namespaces" : namespaces.length <= 3
-      ? namespaces.map(n => nsLabel(n)).join(", ")
+      ? namespaces.map(n => nsLabel(n, wiki)).join(", ")
       : `${namespaces.length} namespaces`)
     : "all namespaces";
   const tierOptions = activityTierLabels(gran);
@@ -497,7 +481,6 @@ export function parseDefaultsMeta(defaults) {
  * @param {{mn: string, mx: string}|null} [options.defaultRange=null]
  * @param {string[]} [options.defaultUserTypes=["registered"]]
  * @param {string} [options.defaultGranularity="year"]
- * @param {number[]} [options.defaultNamespaces=[0]]
  * @param {boolean} [options.showNamespaces=true]
  * @param {boolean} [options.showActivityTiers=false] - Show shared edit-count bucket selection
  * @param {{key: string, input: Element}[]} [options.extraInputs=[]] - Extra inputs for the filters row
@@ -511,7 +494,6 @@ export function createFilterBar({
   defaultRange = null,
   defaultUserTypes = ["registered"],
   defaultGranularity = "year",
-  defaultNamespaces = [0],
   showNamespaces = true,
   showUserTypes = true,
   showActivityTiers = false,
@@ -585,12 +567,12 @@ export function createFilterBar({
     const defNs = normalizeNamespaces(
       persistedNamespacesForWiki(persisted, initWiki),
       initNs,
-      defaultNamespaces
+      contentNamespaces(initWiki)
     );
     nsInput = Inputs.checkbox(initNs, {
       label: "Namespaces",
       value: defNs,
-      format: nsLabel
+      format: n => nsLabel(n, initWiki)
     });
   }
 
@@ -783,12 +765,12 @@ export function createFilterBar({
       const defNs = normalizeNamespaces(
         persistedNamespacesForWiki(currentPersisted, w),
         newNs,
-        defaultNamespaces
+        contentNamespaces(w)
       );
       const newNsInput = Inputs.checkbox(newNs, {
         label: "Namespaces",
         value: defNs,
-        format: nsLabel
+        format: n => nsLabel(n, w)
       });
       nsInput.replaceWith(newNsInput);
       nsInput = newNsInput;

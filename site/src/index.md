@@ -7,10 +7,22 @@ toc: false
 import {withExport, pageExportBar} from "./components/exports.js"
 import {html} from "npm:htl@1.0.0"
 import {articleUrl} from "./components/article-url.js"
+import {homeEdition, rememberedEdition} from "./components/edition-home.js"
+import {languageName} from "./components/edition-name.js"
 import {fmtBytes, fmtNum, createWikiPicker, editionName} from "./components/filters.js"
+import {contentNote} from "./components/namespace-labels.js"
+import {projectTabs} from "./components/project-tabs.js"
+import {loadProjectFile} from "./components/project-files.js"
+import {PROJECTS, parseWiki} from "./components/wiki-projects.js"
 import {periodAxis} from "./components/period-axis.js"
 
-const portfolio = await FileAttachment("portfolio.json").json()
+const wikipedias = await loadProjectFile("overview", PROJECTS[0])
+const requestedProject = new URLSearchParams(location.search).get("project")
+// Totals always belong to one project. Numbers of several projects are never added up.
+const project = PROJECTS.find(({id}) => id === requestedProject && wikipedias.projects.includes(id)) ?? PROJECTS[0]
+const isWikipedia = project.id === "wikipedia"
+if (!isWikipedia) document.title = document.title.replace("Wikipedia", project.name)
+const portfolio = isWikipedia ? wikipedias : await loadProjectFile("overview", project)
 const ranking = await FileAttachment("top-wikipedias.json").json()
 const {coverageStart, latestOutput, latestWorkforce, latestChurn, latestInequality, latestPatrol, topVariation} = portfolio
 
@@ -23,13 +35,17 @@ const top50Wikis = ranking.editions.map(({rank, code, name}) => ({
 const top50WikiIds = new Set(top50Wikis.map(({wiki}) => wiki))
 const publishedWikiIds = new Set((portfolio.wikis ?? []).map(({wiki}) => wiki))
 const wikis = (portfolio.wikis ?? []).map(({wiki}) => ({wiki, name: editionName(wiki)}))
-const outsideTop50 = wikis.filter(({wiki}) => !top50WikiIds.has(wiki))
+const shownWikiIds = isWikipedia ? top50WikiIds : new Set((portfolio.ranking ?? []).slice(0, 50).map(({wiki}) => wiki))
+const outsideTop50 = wikis.filter(({wiki}) => !shownWikiIds.has(wiki))
   .sort((a, b) => a.name.localeCompare(b.name))
 const publishedTop50Count = top50Wikis.filter(({wiki}) => publishedWikiIds.has(wiki)).length
 const productiveShare = latestOutput.total_edits > 0
   ? latestOutput.productive_edits / latestOutput.total_edits * 100
   : null
-const picker = createWikiPicker(wikis.map(d => d.wiki), "enwiki", false)
+const wikiIds = wikis.map(d => d.wiki)
+// Outside Wikipedia the chosen edition goes in the address, so that every link on this page leads to it.
+const picker = createWikiPicker(wikiIds, homeEdition(wikiIds, rememberedEdition()), !isWikipedia)
+const largest = (portfolio.ranking ?? []).map(({wiki, edits}, i) => ({wiki, edits, rank: i + 1, name: languageName(parseWiki(wiki).language)}))
 const openEdition = html`<a class="portfolio-action primary">View community</a>`
 function updateDestination() {
   openEdition.href = "/labor?wiki=" + encodeURIComponent(picker.value)
@@ -47,8 +63,9 @@ function displayTitle(title) {
 ```
 
 <header class="portfolio-hero">
-  <h1>Who builds Wikipedia?</h1>
-  <p class="portfolio-deck">Editing activity across ${wikis.length} editions, from ${coverageStart} to ${portfolio.maxMonth ?? "the latest available month"}.</p>
+  ${projectTabs(wikipedias.projects, project, ({id}) => id === "wikipedia" ? "/" : "/?project=" + id)}
+  <h1>Who builds ${project.name}?</h1>
+  <p class="portfolio-deck">Editing activity across ${wikis.length} ${wikis.length === 1 ? "edition" : "editions"}, from ${coverageStart} to ${portfolio.maxMonth ?? "the latest available month"}. ${wikis.some(({wiki}) => contentNote(wiki)) ? contentNote(wikis.find(({wiki}) => contentNote(wiki)).wiki) : ""}</p>
 
   ${portfolio.earlierEditions.length ? html`<details class="portfolio-earlier"><summary>${portfolio.earlierEditions.length} editions have no data for ${portfolio.maxMonth}</summary>
     <p>Some editions are closed, or had no edits that month. Their last month with data: ${portfolio.earlierEditions.map(({wiki, through}) => editionName(wiki) + " " + through).join(", ")}.</p></details>` : ""}
@@ -151,7 +168,7 @@ display(withExport(Plot.plot({
     </div>
     <ol>
       ${topVariation.map(row => html`<li>
-        <span>${row.wiki.replace(/wiki$/, "")}</span>
+        <span>${parseWiki(row.wiki).language}</span>
         <a href=${articleUrl(row.wiki, row.page_title)} target="_blank" rel="noopener noreferrer">${displayTitle(row.page_title)}</a>
         <strong>+${fmtNum(row.wow_change)}</strong>
       </li>`)}
@@ -174,7 +191,7 @@ display(withExport(Plot.plot({
     <a href="/inequality"><strong>Edit distribution</strong><small>Who makes half the edits?</small></a>
     <a href="/patrol"><strong>Patrol</strong><small>How quickly are edits reviewed?</small></a>
     <a href="/business"><strong>Community health</strong><small>How many edits are reverted?</small></a>
-    <a href="/edit-variation"><strong>Edit variation</strong><small>Which articles saw the biggest spikes?</small></a>
+    <a href="/edit-variation"><strong>Edit variation</strong><small>Which pages saw the biggest spikes?</small></a>
     <a href="/account-creations"><strong>Account creation</strong><small>How many new accounts start editing?</small></a>
     <a href="/compare"><strong>Compare editions</strong><small>How do communities differ?</small></a>
   </div>
@@ -183,12 +200,13 @@ display(withExport(Plot.plot({
 <section id="choose-wiki" class="portfolio-wikis">
   <div class="portfolio-section-heading">
     <div>
-      <h2>Top 50 Wikipedia editions</h2>
-      <p>${publishedTop50Count} of the 50 largest editions have published data. Other links open Wikipedia.</p>
+      <h2>${isWikipedia ? "Top 50 Wikipedia editions" : "Busiest " + project.name + " editions"}</h2>
+      <p>${isWikipedia ? publishedTop50Count + " of the 50 largest editions have published data. Other links open Wikipedia."
+        : "Ranked by edits to content pages by registered editors in the 12 months to " + portfolio.maxMonth + "."}</p>
     </div>
   </div>
   <div class="portfolio-wiki-grid">
-    ${top50Wikis.map(({rank, code, wiki, name}) => {
+    ${isWikipedia ? top50Wikis.map(({rank, code, wiki, name}) => {
       const isPublished = publishedWikiIds.has(wiki)
       return html`<a class=${isPublished ? "is-published" : "is-unpublished"}
         href=${isPublished ? `/gdp?wiki=${wiki}` : `https://${code}.wikipedia.org`}>
@@ -196,11 +214,15 @@ display(withExport(Plot.plot({
       <strong>${name}</strong>
       <small>${code} · ${isPublished ? "Activity" : "Visit Wikipedia"}</small>
     </a>`
-    })}
+    }) : largest.slice(0, 50).map(({wiki, edits, rank, name}) => html`<a class="is-published" href=${`/gdp?wiki=${wiki}`}>
+      <span class="portfolio-wiki-rank">${rank}</span>
+      <strong>${name}</strong>
+      <small>${parseWiki(wiki).language.replaceAll("_", "-")} · ${fmtNum(edits)} edits</small>
+    </a>`)}
   </div>
   ${outsideTop50.length ? html`<details class="portfolio-extra-wikis"><summary>${outsideTop50.length} smaller editions</summary>
     <ul>${outsideTop50.map(({wiki, name}) => html`<li><a href=${`/gdp?wiki=${wiki}`}>${name}</a></li>`)}</ul></details>` : ""}
-  <p class="portfolio-ranking-note">Ranking by article count from <a href="https://meta.wikimedia.org/wiki/List_of_Wikipedias">Wikimedia Meta-Wiki</a>, checked ${ranking.rankedOn}. We update the charts after checking each monthly data release.</p>
+  <p class="portfolio-ranking-note">${isWikipedia ? html`Ranking by article count from <a href="https://meta.wikimedia.org/wiki/List_of_Wikipedias">Wikimedia Meta-Wiki</a>, checked ${ranking.rankedOn}. ` : ""}We update the charts after checking each monthly data release.</p>
 </section>
 
 <div class="portfolio-method-note">

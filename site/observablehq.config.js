@@ -1,6 +1,5 @@
-import {statSync, utimesSync, writeFileSync} from "node:fs";
-import {cohortData} from "./data-build/cohort-data.js";
-import {experimentsData} from "./data-build/experiments-data.js";
+import {mkdirSync, statSync, utimesSync, writeFileSync} from "node:fs";
+import {siteFiles} from "./data-build/site-files.js";
 import path from "node:path";
 import { siteFooter } from "./site-footer.js";
 
@@ -16,9 +15,10 @@ const sourceDir = process.env.WIKI_ECON_SITE_SOURCE_DIR
 if (process.env.WIKI_ECON_SITE_SOURCE_DIR && !adminStandalone) {
   const inputs = path.join(sourceDir, "data");
   const {mtime} = statSync(path.join(inputs, "manifest.json"));
-  for (const [name, project] of [["cohort-data.json", cohortData], ["experiments-data.json", experimentsData]]) {
+  for (const [name, contents] of siteFiles(process.env.WIKI_ECON_OUTPUT_DIR || inputs, inputs)) {
     const attachment = path.join(sourceDir, name);
-    writeFileSync(attachment, project(process.env.WIKI_ECON_OUTPUT_DIR || inputs));
+    mkdirSync(path.dirname(attachment), {recursive: true});
+    writeFileSync(attachment, contents);
     utimesSync(attachment, mtime, mtime);
   }
 }
@@ -47,6 +47,7 @@ export default {
   globalStylesheets: [],
   footer: siteFooter,
   head: () => `${adminStandalone ? '<base href="/admin-assets/">\n' : ""}<link rel="stylesheet" href="./style.css">
+${adminStandalone ? "" : '<script type="module" src="./components/site-search.js"></script>'}
 ${adminApiScript}
 <script>
 (function(){var t=localStorage.getItem("wk-theme");if(t&&t!=="auto"){document.documentElement.setAttribute("data-theme",t);document.documentElement.style.colorScheme=t;}})();

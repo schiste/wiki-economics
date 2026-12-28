@@ -1,12 +1,13 @@
 import {html} from "npm:htl@1.0.0";
-import {editionName} from "./filter-controls.js";
+import {homeEdition, projectOf} from "./edition-home.js";
+import {editionName, fullEditionName} from "./edition-name.js";
 import {copyText} from "./share-bar.js";
 import {experimentLink} from "./share-link.js";
 import {play, stayCrowd} from "./stay-crowd.js";
 import {dealRounds, newcomerClasses, remaining, scoreGuess} from "./stay-rounds.js";
 
 const ROUNDS = 5;
-const RANKS = [[425, "You know Wikipedians better than most Wikipedians."], [300, "You have a good feel for the crowd."],
+const RANKS = [[425, "You know editors better than most editors do."], [300, "You have a good feel for the crowd."],
   [150, "People surprised you."], [0, "Almost nobody guesses this one right at first."]];
 const later = years => years === 1 ? "one year later" : `${years} years later`;
 
@@ -27,7 +28,7 @@ export function whoStays(data, initialWiki, {invalidation}) {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const classes = newcomerClasses(data);
   const enough = [...new Set(classes.map(({wiki}) => wiki))].filter(wiki => classes.filter(item => item.wiki === wiki).length >= ROUNDS);
-  const home = enough.includes(initialWiki) ? initialWiki : enough.includes("enwiki") ? "enwiki" : enough[0];
+  const home = homeEdition(enough, initialWiki);
   if (!home) return html`<p>There are not enough newcomers to play with yet.</p>`;
   const language = html`<select><option value="">Mixed languages</option>
     ${enough.sort((a, b) => editionName(a).localeCompare(editionName(b))).map(wiki => html`<option value=${wiki}>${editionName(wiki)}</option>`)}</select>`;
@@ -94,7 +95,7 @@ export function whoStays(data, initialWiki, {invalidation}) {
       stage("told", last ? "See your score" : "Next round", last ? end : ask);
       words.replaceChildren(html`<h3>${verdict} <span class="stays-points">+${points}</span></h3>`,
         html`<p>You said ${guess}. It was <strong>${truth === 0 ? "fewer than 1" : truth}</strong> of every 100.</p>`,
-        html`<p class="stays-fact">${stayed[years].toLocaleString("en")} of the ${stayed[0].toLocaleString("en")} people who joined ${editionName(wiki)} Wikipedia in ${joined} were still editing ${later(years)}.</p>`);
+        html`<p class="stays-fact">${stayed[years].toLocaleString("en")} of the ${stayed[0].toLocaleString("en")} people who joined ${fullEditionName(wiki)} in ${joined} were still editing ${later(years)}.</p>`);
     };
     stage("reveal", "Skip", () => motion.finish());
     motion = play(still ? 1 : 1600 + 120 * years, draw, told);
@@ -108,7 +109,7 @@ export function whoStays(data, initialWiki, {invalidation}) {
     number.textContent = "?";
     unit.textContent = "of 100 still editing";
     crowd.show(100);
-    words.replaceChildren(html`<h3>${question.stayed[0].toLocaleString("en")} people joined ${editionName(question.wiki)} Wikipedia in ${question.joined}.</h3>`,
+    words.replaceChildren(html`<h3>${question.stayed[0].toLocaleString("en")} people joined ${fullEditionName(question.wiki)} in ${question.joined}.</h3>`,
       html`<p>Picture them as 100 people. How many were still editing <strong>${later(question.years)}</strong>, in ${question.joined + question.years}?</p>`,
       html`<p class="stays-hint">Tap the crowd or drag the slider.</p>`);
   };
@@ -124,7 +125,7 @@ export function whoStays(data, initialWiki, {invalidation}) {
     const total = stage("end", "Play again", begin);
     const status = html`<span class="share-status" role="status"></span>`;
     const copy = html`<button type="button" class="exp-button">Copy my score</button>`;
-    copy.addEventListener("click", () => copyText(`I scored ${total} out of ${ROUNDS * 100} at guessing who stays on Wikipedia. Can you beat me? ${experimentLink("stays", {}, location.href)}`, status, "Score copied"));
+    copy.addEventListener("click", () => copyText(`I scored ${total} out of ${ROUNDS * 100} at guessing who stays on ${projectOf(home).name}. Can you beat me? ${experimentLink("stays", {}, location.href)}`, status, "Score copied"));
     words.replaceChildren(summary(played, total), html`<div class="share-bar">${copy}${status}</div>`, html`<label>Play with ${language}</label>`);
   };
 

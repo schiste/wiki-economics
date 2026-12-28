@@ -15,6 +15,7 @@ import {queryGrouped, filterRows, filterActivityTiers, makeRowsLoader, makeJsonL
 import {periodAxis} from "./components/period-axis.js"
 import {withExport, pageExportBar} from "./components/exports.js"
 import {aggregateEditSurvival} from "./components/business-metrics.js"
+import {contentNamespaces} from "./components/wiki-projects.js"
 
 const meta = await FileAttachment("data/meta_business.json").json()
 const {wikis, nsByWiki, rangeByWiki, defaultWiki, maxMonth} = parseDefaultsMeta(meta)
@@ -160,7 +161,7 @@ if (useSurvivalDefaults) {
 ```js
 // Controversial equilibrium: talk page edits vs content page reverts
 const talkNs = [1, 3, 5, 7, 9, 11, 13, 15, 101, 829, 1729]
-const contentNs = [0, 2, 4, 6, 8, 10, 12, 14, 100, 828, 1728]
+const contentNs = [...new Set([0, 2, 4, 6, 8, 10, 12, 14, 100, 828, 1728, ...contentNamespaces(wiki)])]
 
 startLoading(useDefaults)
 let eqByPeriod

@@ -2,7 +2,6 @@ import {compressedWasmResponse} from "./decoder-response.js";
 import {createBrowserCache} from "./browser-cache.js";
 import {ALL_WIKIS, isAllWikis} from "./wiki-scope.js";
 
-const DEFAULT_INDEX_URL = "/browser-data/index.json";
 let decoderPromise;
 const DEFAULT_MAX_DECODED_ROWS = 50_000;
 
@@ -107,7 +106,6 @@ function emitLoad(detail) {
 }
 
 export function makeRowsLoader(metrics, {
-  indexUrl = DEFAULT_INDEX_URL,
   fetchImpl = (...args) => fetch(...args),
   cache = createBrowserCache(),
   decode = decodeParquet,
@@ -115,34 +113,37 @@ export function makeRowsLoader(metrics, {
   optionalMetrics = [],
   maxDecodedRows = DEFAULT_MAX_DECODED_ROWS,
 } = {}) {
-  let indexPromise;
-  let expiresAt = 0;
+  const indexes = new Map();
   const pending = new Map();
   let decoded;
 
-  async function indexAndUrl() {
-    if (!indexPromise || now() >= expiresAt) {
-      expiresAt = Infinity;
-      indexPromise = (async () => {
+  async function indexAndUrl(wiki) {
+    const known = indexes.get(wiki);
+    if (!known || now() >= known.expiresAt) {
+      // Each edition has its own index, so that a page does not read the list of all the others.
+      const indexUrl = `/browser-data/${wiki}/index.json`;
+      const entry = {expiresAt: Infinity};
+      indexes.set(wiki, entry);
+      entry.promise = (async () => {
         const response = await fetchImpl(indexUrl, {cache: "no-cache"});
         if (!response.ok) throw new Error(`Unable to load browser data index (${response.status})`);
         return {index: validateBrowserIndex(await response.json()), url: response.url || indexUrl};
       })().then(result => {
-        expiresAt = now() + 60_000;
+        entry.expiresAt = now() + 60_000;
         return result;
       }).catch(error => {
-        indexPromise = undefined;
+        indexes.delete(wiki);
         throw error;
       });
     }
-    return indexPromise;
+    return indexes.get(wiki).promise;
   }
 
   return async function loadRows(wiki, range = {}) {
     // The decoder does not depend on the index, so fetch both together. A
     // failure surfaces where the decoder is awaited below.
     if (decode === decodeParquet) decoder().catch(() => {});
-    const {index, url} = await indexAndUrl();
+    const {index, url} = await indexAndUrl(wiki);
     const entries = selectBrowserEntries(index, metrics, wiki, {...range, optionalMetrics});
     const key = JSON.stringify([index.generation, index.cache_schema_version, wiki,
       entries.map(entry => [entry.file, entry.sha256])]);
