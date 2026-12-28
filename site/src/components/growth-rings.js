@@ -3,7 +3,12 @@ import {editionName} from "./filter-controls.js";
 import {articleUrl} from "./article-url.js";
 import {forest} from "./forest.js";
 import {THEMES, growthRings, ringOutline, ringPoint, yearlyTotals} from "./ring-geometry.js";
+import {svgImage} from "./save-image.js";
+import {pictureButton, savePicture, shareBar} from "./share-bar.js";
+import {experimentLink} from "./share-link.js";
+import {experimentPicture, forestPicture} from "./share-picture.js";
 import {axisLabel, themeBars} from "./theme-labels.js";
+import {treePaths} from "./tree-paths.js";
 
 const SIZE = 300;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
@@ -15,12 +20,10 @@ function botShare({people, bots}) {
   return share > 0 && share < 1 ? "under 1%" : Math.round(share) + "%";
 }
 
-/** A whole edition in two paths: even-odd filling leaves only the wanted bands. */
 function thumbnail({themes}) {
-  const rings = growthRings(themes);
-  const people = rings.flatMap(({inner, middle}) => [ringOutline(inner, 30), ringOutline(middle, 30)]).join("");
-  const bots = rings.flatMap(({middle, outer}) => [ringOutline(middle, 30), ringOutline(outer, 30)]).join("");
+  const {people, bots, outline, mostly} = treePaths(themes, 30);
   return svg`<svg viewBox="-31 -31 62 62" aria-hidden="true">
+    <path class=${`trunk-${mostly}`} d=${outline}></path>
     <path class="ring-people" fill-rule="evenodd" d=${people}></path>
     <path class="ring-bots" fill-rule="evenodd" d=${bots}></path>
   </svg>`;
@@ -58,7 +61,7 @@ function editionTree(wiki, edition) {
 }
 
 /** Every edition as a tree trunk: one ring per year, one direction per theme. */
-export function growthRingsExplorer({editions: all}, initialWiki, {invalidation, onWiki}) {
+export function growthRingsExplorer({editions: all}, shared, {invalidation, onWiki}) {
   const editions = Object.fromEntries(Object.entries(all).filter(([, {themes}]) => themes));
   if (!Object.keys(editions).length) return html`<p>Article themes have not been counted yet.</p>`;
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -97,49 +100,82 @@ export function growthRingsExplorer({editions: all}, initialWiki, {invalidation,
     describe(value);
   }
 
+  function stop() { clearInterval(timer); timer = null; }
+
   function animate() {
-    clearInterval(timer);
+    stop();
     if (still) return show(tree.last);
     show(tree.totals.find(d => d.people + d.bots).year);
     timer = setInterval(() => {
-      if (year >= tree.last) clearInterval(timer);
+      if (year >= tree.last) stop();
       else show(year + 1);
     }, 110);
   }
 
-  const trees = forest(Object.entries(editions)
+  const listed = Object.entries(editions)
     .map(([wiki, {themes}]) => ({wiki, name: editionName(wiki), themes,
       size: yearlyTotals(themes).reduce((sum, d) => sum + d.people + d.bots, 0)}))
-    .sort((a, b) => a.name.localeCompare(b.name)), {
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const picker = html`<select>${listed.map(({wiki, name}) => html`<option value=${wiki}>${name}</option>`)}</select>`;
+  const pick = wiki => { select(wiki); onWiki(wiki, root); };
+  const trees = forest(listed, {
     draw: thumbnail,
     choose(wiki) {
-      select(wiki);
-      onWiki(wiki);
+      pick(wiki);
       if (stage.getBoundingClientRect().top < 0) stage.scrollIntoView({block: "start", behavior: still ? "auto" : "smooth"});
     },
   });
 
-  function select(wiki) {
+  function select(wiki, from) {
     root.value = wiki;
+    picker.value = wiki;
     tree = editionTree(wiki, editions[wiki]);
     slider.max = tree.last;
     trees.mark(wiki);
     const overall = tree.totals.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
-    stage.replaceChildren(html`<h3>${editionName(wiki)}</h3>
+    stage.replaceChildren(html`<h3>${editionName(wiki)} Wikipedia</h3>
       <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of article edits</span><span class="key-knot">A page surge</span></p>`, tree.drawing);
     tree.drawing.addEventListener("pointermove", event => {
       const target = event.target.closest("[data-year]");
       if (target && Number(target.dataset.year) <= year) describe(Number(target.dataset.year));
     });
     tree.drawing.addEventListener("pointerleave", () => describe(year));
-    animate();
+    if (from >= 2001 && from <= tree.last) { stop(); show(from); }
+    else animate();
   }
 
-  slider.addEventListener("input", () => { clearInterval(timer); show(Number(slider.value)); });
+  /** The tree as it stands; one that is still growing is finished first. */
+  async function picture(link) {
+    if (timer) { stop(); show(tree.last); }
+    const wiki = root.value;
+    const shown = tree.totals.slice(0, year - 2000);
+    const overall = shown.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
+    return {name: `${wiki}-rings-${year}`, canvas: await experimentPicture(root, {
+      title: `${editionName(wiki)} Wikipedia, cut open`,
+      note: `One ring per year to ${year}. ${count.format(overall.people + overall.bots)} article edits, ${botShare(overall)} made by bots.`,
+      keys: [["People", "--exp-people"], ["Bots", "--exp-bots"]],
+      drawing: size => svgImage(tree.drawing, size, size), link,
+    })};
+  }
+
+  const posterStatus = html`<span class="share-status" role="status"></span>`;
+  const poster = pictureButton(`Save all ${listed.length} trees as one picture`, posterStatus, async () => ({
+    name: "wikipedia-forest", canvas: forestPicture(root, listed, {
+      title: `${listed.length} Wikipedias, cut open`,
+      note: "One ring per year, one direction per theme. Compare shapes, not sizes.",
+      keys: [["Article edits by people", "--exp-people"], ["Article edits by bots", "--exp-bots"]],
+      link: experimentLink("rings", {}, location.href),
+    }),
+  }), savePicture);
+
+  picker.addEventListener("change", () => pick(picker.value));
+  slider.addEventListener("input", () => { stop(); show(Number(slider.value)); });
   grow.addEventListener("click", animate);
-  invalidation.then(() => clearInterval(timer));
-  root.append(stage, html`<div class="rings-side">${caption}
-    <div class="rings-controls">${slider}${grow}</div></div>`, trees);
-  select(editions[initialWiki] ? initialWiki : "enwiki" in editions ? "enwiki" : Object.keys(editions)[0]);
-  return root;
+  invalidation.then(stop);
+  root.append(stage, html`<div class="rings-side"><label class="exp-pick">Edition ${picker}</label>${caption}
+    <div class="rings-controls">${slider}${grow}</div>
+    ${shareBar({id: "rings", state: () => ({wiki: root.value, year: !timer && year < tree.last ? year : null}), draw: picture})}</div>`,
+    trees, html`<div class="share-bar rings-poster">${poster}${posterStatus}</div>`);
+  select(editions[shared.wiki] ? shared.wiki : "enwiki" in editions ? "enwiki" : Object.keys(editions)[0], shared.year);
+  return Object.assign(root, {choose(wiki) { if (editions[wiki]) select(wiki, 2000 + editions[wiki].themes.people.length); }});
 }

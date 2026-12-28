@@ -1,13 +1,15 @@
 import {html} from "npm:htl@1.0.0";
 import {editionName} from "./filter-controls.js";
 import {seating, seedPositions} from "./seed-head.js";
+import {shareBar} from "./share-bar.js";
+import {experimentPicture} from "./share-picture.js";
 
 const PIXELS = 1200;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August",
   "September", "October", "November", "December"];
 
 /** One seed per editor of a month; the heart made half of the edits. */
-export function sunflower({editions, months}, initialWiki, {invalidation}) {
+export function sunflower({editions, months}, shared, {invalidation, onWiki}) {
   const month = MONTHS[(months - 1) % 12];
   const wikis = Object.keys(editions).filter(wiki => editions[wiki].crowd.some(([crowd]) => crowd))
     .sort((a, b) => editionName(a).localeCompare(editionName(b)));
@@ -20,7 +22,8 @@ export function sunflower({editions, months}, initialWiki, {invalidation}) {
   const caption = html`<div class="flower-caption"></div>`;
   const root = html`<div class="flower">
     <div class="flower-stage">${canvas}</div>
-    <div class="flower-side"><label>Edition ${select}</label>${caption}<div class="rings-controls">${slider}${grow}</div></div>
+    <div class="flower-side"><label class="exp-pick">Edition ${select}</label>${caption}<div class="rings-controls">${slider}${grow}</div>
+      ${shareBar({id: "flower", state: () => ({wiki: select.value, year: slider.value === slider.max ? null : slider.value}), draw: picture})}</div>
   </div>`;
   let positions;
   let timer;
@@ -55,13 +58,24 @@ export function sunflower({editions, months}, initialWiki, {invalidation}) {
 
   function stop() { clearInterval(timer); timer = null; }
 
-  function start() {
+  async function picture(link) {
+    stop();
+    const [crowd, core] = editions[select.value].crowd[slider.value - 2001];
+    return {name: `${select.value}-sunflower-${slider.value}`, canvas: await experimentPicture(root, {
+      title: `The editors of ${editionName(select.value)} Wikipedia`,
+      note: `${month} ${slider.value}: ${crowd.toLocaleString("en")} editors, and ${core.toLocaleString("en")} made half of the edits.`,
+      keys: [["Made half of the edits", "--wk-text-primary"], ["Everyone else", "--exp-people"]],
+      drawing: async () => canvas, link,
+    })};
+  }
+
+  function start(year) {
     stop();
     const {crowd} = editions[select.value];
     positions = seedPositions(Math.max(...crowd.map(([editors]) => editors)));
     slider.min = 2001 + crowd.findIndex(([editors]) => editors);
     slider.max = 2000 + crowd.length;
-    slider.value = slider.max;
+    slider.value = year >= slider.min && year <= slider.max ? year : slider.max;
     draw();
   }
 
@@ -76,15 +90,15 @@ export function sunflower({editions, months}, initialWiki, {invalidation}) {
     }, still ? 1200 : 350);
   });
   slider.addEventListener("input", () => { stop(); draw(); });
-  select.addEventListener("change", start);
+  select.addEventListener("change", () => { start(); onWiki(select.value, root); });
   // Canvas pixels do not follow the theme by themselves.
   const theme = new MutationObserver(draw);
   theme.observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
   const scheme = matchMedia("(prefers-color-scheme: dark)");
   scheme.addEventListener("change", draw);
   invalidation.then(() => { stop(); theme.disconnect(); scheme.removeEventListener("change", draw); });
-  select.value = wikis.includes(initialWiki) ? initialWiki : wikis.includes("enwiki") ? "enwiki" : wikis[0];
+  select.value = wikis.includes(shared.wiki) ? shared.wiki : wikis.includes("enwiki") ? "enwiki" : wikis[0];
   // Theme colors are only known once the flower is on the page.
-  requestAnimationFrame(start);
-  return root;
+  requestAnimationFrame(() => start(shared.year));
+  return Object.assign(root, {choose(wiki) { if (wikis.includes(wiki)) { select.value = wiki; start(); } }});
 }

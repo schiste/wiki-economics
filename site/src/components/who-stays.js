@@ -1,5 +1,7 @@
 import {html} from "npm:htl@1.0.0";
 import {editionName} from "./filter-controls.js";
+import {copyText} from "./share-bar.js";
+import {experimentLink} from "./share-link.js";
 import {play, stayCrowd} from "./stay-crowd.js";
 import {dealRounds, newcomerClasses, remaining, scoreGuess} from "./stay-rounds.js";
 
@@ -120,7 +122,10 @@ export function whoStays(data, initialWiki, {invalidation}) {
 
   const end = () => {
     const total = stage("end", "Play again", begin);
-    words.replaceChildren(summary(played, total), html`<label>Play with ${language}</label>`);
+    const status = html`<span class="share-status" role="status"></span>`;
+    const copy = html`<button type="button" class="exp-button">Copy my score</button>`;
+    copy.addEventListener("click", () => copyText(`I scored ${total} out of ${ROUNDS * 100} at guessing who stays on Wikipedia. Can you beat me? ${experimentLink("stays", {}, location.href)}`, status, "Score copied"));
+    words.replaceChildren(summary(played, total), html`<div class="share-bar">${copy}${status}</div>`, html`<label>Play with ${language}</label>`);
   };
 
   stage("intro", "Start the game", begin);
