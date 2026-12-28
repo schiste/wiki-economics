@@ -34,7 +34,7 @@ fn content_is_the_main_namespace_unless_the_edition_says_more() {
 
 #[test]
 fn surging_pages_come_from_every_content_namespace() -> anyhow::Result<()> {
-    let weeks = df!(
+    let mut weeks = df!(
         "wiki" => &["enwikisource"; 3],
         "page_namespace" => &[0_i32, 1, 104],
         "week_start" => &["2026-01-05"; 3],
@@ -47,11 +47,10 @@ fn surging_pages_come_from_every_content_namespace() -> anyhow::Result<()> {
     let output = TestDir::new()?;
     let mut scope = dashboard::VariationScope::default();
     scope.observe(&weeks, "enwikisource", output.path())?;
-    std::fs::create_dir_all(output.path().join("enwikisource"))?;
-    std::fs::write(
-        output.path().join("enwikisource/page_weekly_edits.parquet"),
-        b"weeks",
-    )?;
+    let folder = output.path().join("enwikisource");
+    std::fs::create_dir_all(&folder)?;
+    let file = std::fs::File::create(folder.join("page_weekly_edits.parquet"))?;
+    ParquetWriter::new(file).finish(&mut weeks)?;
     dashboard::record_weekly_summary(output.path(), "enwikisource", scope)?;
     let surges = dashboard::surge_titles(output.path(), "enwikisource")?;
     let mut titles = surges.iter().map(|(_, title)| title).collect::<Vec<_>>();
