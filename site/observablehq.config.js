@@ -249,6 +249,7 @@ document.addEventListener("DOMContentLoaded",function(){
     { name: "Quality", pages: [{ name: "Patrol", path: "/patrol" }] },
     { name: "Learn", pages: [
       { name: "Guide and glossary", path: "/learn" },
+      { name: "How to read a tree", path: "/tree-rings" },
       { name: "Data coverage", path: "/coverage" },
       { name: "Saved views", path: "/saved" },
     ] },

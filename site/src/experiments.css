@@ -82,6 +82,21 @@
 #observablehq-main .forest-tree:hover { color: var(--wk-text-primary); background: var(--wk-surface-raised); }
 #observablehq-main .forest-tree[aria-pressed="true"] { border-color: var(--wk-text-primary); color: var(--wk-text-primary); }
 
+/* Explanations */
+#observablehq-main :is(.rings-stage, .tug-stage) { position: relative; }
+#observablehq-main .tree-axis[role="button"] { cursor: help; outline: none; text-decoration: underline dotted; text-underline-offset: 3px; }
+#observablehq-main .tree-axis[role="button"]:is(:hover, :focus-visible) { fill: var(--wk-text-primary); text-decoration-style: solid; }
+#observablehq-main .theme-tip { position: absolute; z-index: 2; width: min(17rem, 100%); padding: .75rem 1rem; border: 1px solid var(--wk-border-accent); border-radius: var(--wk-radius); background: var(--wk-surface); color: var(--wk-text-primary); font: .9rem/1.4 var(--wk-sans); }
+#observablehq-main .theme-tip[hidden] { display: none; }
+#observablehq-main .theme-tip p { margin: .2rem 0 .4rem; }
+#observablehq-main .tree-guide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem 3rem; align-items: center; margin: 2rem 0 3rem; }
+#observablehq-main .tree-guide ol { display: grid; gap: 1rem; margin: 0; padding-left: 1.5rem; }
+#observablehq-main .tree-guide-note { grid-column: 1 / -1; margin: 0; font-size: .9rem; }
+#observablehq-main .tree-mark circle { fill: var(--theme-background); stroke: var(--wk-text-primary); stroke-width: 2; }
+#observablehq-main .tree-mark text { fill: var(--wk-text-primary); font: 600 17px var(--wk-sans); }
+#observablehq-main .theme-topics { width: 100%; max-width: 72rem; font: .95rem/1.45 var(--wk-sans); }
+#observablehq-main .theme-topics :is(th, td) { padding: .6rem 1.25rem .6rem 0; text-align: left; vertical-align: top; white-space: normal; }
+
 /* Tug of war */
 #observablehq-main .tug, #observablehq-main .flower { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(16rem, 1fr); gap: 1rem 3rem; align-items: center; }
 #observablehq-main .tug { --tug: var(--exp-people); }
@@ -192,7 +207,7 @@
   #observablehq-main .tug-dot text { font-size: 14px; }
   #observablehq-main .tug-dot .tug-long { font-size: 9.5px; }
   #observablehq-main .experiment { margin-bottom: 3.5rem; scroll-margin-top: 4.5rem; }
-  #observablehq-main .rings, #observablehq-main .tug, #observablehq-main .flower, #observablehq-main .stays-board { grid-template-columns: minmax(0, 1fr); }
+  #observablehq-main .rings, #observablehq-main .tree-guide, #observablehq-main .tug, #observablehq-main .flower, #observablehq-main .stays-board { grid-template-columns: minmax(0, 1fr); }
   #observablehq-main .rings-caption { min-height: 15rem; }
   /* On a phone the question comes first, and a whole round fits on one screen. */
   #observablehq-main .stays { scroll-margin-top: 4.5rem; }

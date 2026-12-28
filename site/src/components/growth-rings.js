@@ -8,6 +8,7 @@ import {pictureButton, savePicture, shareBar} from "./share-bar.js";
 import {experimentLink} from "./share-link.js";
 import {experimentPicture, forestPicture} from "./share-picture.js";
 import {axisLabel, themeBars} from "./theme-labels.js";
+import {themeTips} from "./theme-tips.js";
 import {treePaths} from "./tree-paths.js";
 
 const SIZE = 300;
@@ -134,7 +135,8 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     trees.mark(wiki);
     const overall = tree.totals.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
     stage.replaceChildren(html`<h3>${editionName(wiki)} Wikipedia</h3>
-      <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of article edits</span><span class="key-knot">A page surge</span></p>`, tree.drawing);
+      <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of article edits</span><span class="key-knot">A page surge</span><a href="/tree-rings">How to read a tree</a></p>`, tree.drawing);
+    themeTips(stage, tree.drawing);
     tree.drawing.addEventListener("pointermove", event => {
       const target = event.target.closest("[data-year]");
       if (target && Number(target.dataset.year) <= year) describe(Number(target.dataset.year));
