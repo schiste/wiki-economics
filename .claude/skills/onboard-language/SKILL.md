@@ -52,6 +52,11 @@ scripts/admin-request.sh test etwiki      # registered and hidden
 scripts/admin-request.sh status
 ```
 
+Registration is refused while a request runs, so name all new languages in one
+`onboard`. New ones get a `medium_large` worker; add `size=small` for sources of
+30 MB or less, so that the small workers take them. If a small one runs out of
+memory, test that size before sending more.
+
 Send them all at once if you like: workers take them one after another
 and start a fresh container when memory fills up or a test fails. Do not run several
 languages in one container of your own: the disk cache of the first ones counts
@@ -113,7 +118,9 @@ scripts/admin-request.sh promote etwiki run=<run> page_weekly_edits=4000000 wait
 
 This publishes the language and schedules its monthly updates. Wait for each
 one to succeed: a promotion changes the registry, so one that was queued at the
-same time is refused. The publisher then runs by itself.
+same time is refused. For many, `scripts/promote-languages.sh` reads one line per
+language (`etwiki run=<run> gdp=400`) from its input, does exactly that, and stops
+at the first failure. The publisher then runs by itself.
 
 If the publisher says `ready index fields do not match the candidate receipt`,
 the sources were added after the promotion. Send
