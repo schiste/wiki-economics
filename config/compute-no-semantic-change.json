@@ -588,6 +588,12 @@
       "paths": ["src/compute/weekly/in_memory.rs"],
       "reason": "Raise the size limit of the in-memory route, which writes the same bytes as the disk route.",
       "base_commit": "4f698de3e43795e75a1847389d621b4d3dd09cb6"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/weekly/in_memory.rs"],
+      "reason": "Reserve more memory for the in-memory route, which writes the same bytes as the disk route.",
+      "base_commit": "a5d9b9789cdaa8d0420c59d35835c66e7ca9587b"
     }
   ]
 }
