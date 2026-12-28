@@ -46,3 +46,12 @@ test("edition labels match the roster when browsers omit language names", async 
     assert.ok(controls.includes("  " + code.replaceAll("-", "_") + ': "' + name + '"'));
   }
 });
+
+test("every page with a next step shows its view actions", async () => {
+  const read = name => readFile(new URL(`./src/${name}`, import.meta.url), "utf8");
+  const [, connections] = (await read("components/explore.js")).match(/const connections = \{([\s\S]*?)\n\};/);
+  for (const [, route] of connections.matchAll(/^ {2}"\/([\w-]*)":/gm)) {
+    // filters.js installs them for the pages that use it; the others call it themselves.
+    assert.match(await read(`${route || "index"}.md`), /from "\.\/components\/filters\.js"|^installExploration\(\)/m, route);
+  }
+});

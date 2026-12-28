@@ -1895,8 +1895,8 @@ body.wk-loading .wk-progress-status {
   background:var(--wk-surface); color:var(--wk-text-secondary);
   font:var(--wk-control-font); cursor:pointer;
 }
-.sidebar-search { width:calc(100% - 1.5rem); min-height:36px; margin:.75rem .75rem .25rem; padding:.25rem .6rem; text-align:left; }
-.sidebar-search span { flex:1; }
+.sidebar-search { width:calc(100% - 1.5rem); min-height:36px; gap:.4rem; margin:.75rem .75rem .25rem; padding:.25rem .5rem; text-align:left; }
+.sidebar-search span { flex:1; white-space:nowrap; }
 .sidebar-search kbd { font:.75rem/1 var(--wk-mono); }
 .masthead-search { justify-content:center; min-width:44px; min-height:44px; color:var(--wk-text-primary); }
 :is(.sidebar-search, .masthead-search):hover { color:var(--wk-text-primary); border-color:var(--wk-text-tertiary); }

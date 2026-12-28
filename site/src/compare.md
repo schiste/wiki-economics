@@ -19,6 +19,9 @@ import {loadProjectFile} from "./components/project-files.js"
 import {editionChips} from "./components/edition-chips.js"
 import {comparisonYears, readComparison, comparisonURL, comparisonSeries} from "./components/compare.js"
 import {withExport, pageExportBar} from "./components/exports.js"
+import {installExploration} from "./components/explore.js"
+
+installExploration()
 
 // Read only the projects being compared. An edition without cohorts gets an empty history.
 async function readEditions(wikis) {
