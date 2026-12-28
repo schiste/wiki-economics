@@ -30,5 +30,5 @@ export function contentName(wiki) {
 
 /** Wikisource keeps most of its work outside the main namespace, which its figures have to say. */
 export function contentNote(wiki) {
-  return contentNamespaces(wiki).length > 1 ? "Content pages include proofread pages, which this project keeps in their own namespaces." : "";
+  return parseWiki(wiki)?.project.id === "wikisource" && contentNamespaces(wiki).length > 1 ? "Content pages include proofread pages, which this project keeps in their own namespaces." : "";
 }
