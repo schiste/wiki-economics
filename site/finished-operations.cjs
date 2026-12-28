@@ -23,8 +23,8 @@ function operationLogTail(logPath, maxBytes = 64 * 1024) {
 
 const known = new Map();
 
-/** Finished records never change: read each one, and its log, only once. */
-function finishedOperations(directory, summarize) {
+/** Finished records never change: read each one, and its log, only once. Pauses after each. */
+function* finishedOperations(directory, summarize) {
   const files = new Set(fs.readdirSync(directory).filter((name) => name.endsWith(".json"))
     .map((name) => path.join(directory, name)));
   for (const file of known.keys()) if (!files.has(file)) known.delete(file);
@@ -38,8 +38,15 @@ function finishedOperations(directory, summarize) {
     }
     if (entry?.schemaVersion !== 1) continue;
     known.set(file, {...entry, ...summarize(entry, operationLogTail(entry.logPath).join(""))});
+    yield;
   }
   return [...known.values()];
 }
 
-module.exports = {finishedOperations, operationLogTail};
+/** Runs without the proof of every published file, 400 KB for each run. */
+function withoutPublications({history, ...runs}) {
+  const short = (run) => run && (({publication: _publication, ...rest}) => rest)(run);
+  return {...Object.fromEntries(Object.entries(runs).map(([name, run]) => [name, typeof run === "object" ? short(run) : run])), history: history.map(short)};
+}
+
+module.exports = {finishedOperations, operationLogTail, withoutPublications};

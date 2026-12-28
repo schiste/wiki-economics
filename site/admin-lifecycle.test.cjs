@@ -11,9 +11,10 @@ const {
   immutableAuditEvent,
   mutateRegistry,
   qualificationCandidates,
-  readAuditTrail,
   registryRevision,
 } = require("./admin-lifecycle.cjs");
+const {auditSteps} = require("./audit-trail.cjs");
+const {atOnce} = require("./steps.cjs");
 
 function registry() {
   return {
@@ -129,7 +130,7 @@ test("lifecycle writes use optimistic revisions and immutable authenticated audi
   assert.equal(applied.current.refresh, "paused");
   assert.notEqual(applied.afterRevision, expectedRevision);
   assert.equal(fs.readdirSync(auditDir).length, 2);
-  const trail = readAuditTrail(auditDir);
+  const trail = atOnce(auditSteps(auditDir, 104));
   assert.equal(trail.invalid.length, 0);
   assert.deepEqual(new Set(trail.events.map((event) => event.phase)), new Set(["prepared", "applied"]));
   assert.equal(trail.events[0].operator, "Alice");
@@ -150,7 +151,7 @@ test("lifecycle writes use optimistic revisions and immutable authenticated audi
   const tampered = JSON.parse(fs.readFileSync(file, "utf8"));
   tampered.operator = "Mallory";
   fs.writeFileSync(file, JSON.stringify(tampered));
-  const invalid = readAuditTrail(auditDir);
+  const invalid = atOnce(auditSteps(auditDir, 104));
   assert.equal(invalid.events.length, 1);
   assert.equal(invalid.invalid.length, 1);
 });

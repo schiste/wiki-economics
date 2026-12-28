@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {classifyError} = require("./admin-operation-status.cjs");
 const {buildWikiQuality} = require("./admin-quality.cjs");
+const {languageTruth} = require("./language-truth.cjs");
 
 function readJson(file) {
   try {
@@ -332,7 +333,8 @@ function wikiOperationalTruth({wiki, definitions, lifecycle, dataDir, outputDir,
     };
   });
   const issues = [];
-  const quality = buildWikiQuality({
+  // The details per dataset are only needed here: 32 KB for each language.
+  const {metrics: _details, ...quality} = buildWikiQuality({
     wiki,
     definitions: definitions.filter((definition) => expected.includes(definition.id)),
     dataDir,
@@ -518,7 +520,8 @@ function infrastructureTruth({capacity, fleet, adminOperations, scheduledRefresh
   };
 }
 
-function buildOperationalTruth({root, dataDir, outputDir, lifecycle, freshness, fleet, adminOperations, qualifications = {}, scheduledRefresh, sourceIdentity}) {
+/** Pauses after each language it has to work out again. */
+function* buildOperationalTruth({root, dataDir, outputDir, lifecycle, freshness, fleet, adminOperations, qualifications = {}, scheduledRefresh, sourceIdentity}) {
   const catalog = readJson(path.join(root, "config", "generated", "metric-catalog.json"));
   const definitions = metricDefinitions(catalog);
   const gate = publicationGate(outputDir);
@@ -532,9 +535,11 @@ function buildOperationalTruth({root, dataDir, outputDir, lifecycle, freshness, 
     ...jsonFileStems(path.join(outputDir, "_candidate-status")),
     ...jsonFileStems(path.join(outputDir, "_ready-index")),
   ]);
-  const wikis = Object.fromEntries([...wikiNames].sort().map((wiki) => [wiki, wikiOperationalTruth({
-    wiki, definitions, lifecycle, dataDir, outputDir, gate, scrub, qualityPolicy, capacityPolicy, nowUnix, qualifications,
-  })]));
+  const wikis = {};
+  for (const wiki of [...wikiNames].sort()) {
+    const inputs = {wiki, definitions, lifecycle, dataDir, outputDir, gate, scrub, qualityPolicy, capacityPolicy, nowUnix, qualifications};
+    wikis[wiki] = yield* languageTruth(inputs, () => wikiOperationalTruth(inputs));
+  }
   const pipelineIssues = Object.values(wikis).flatMap((wiki) => wiki.issues);
   if (qualityPolicy?.schema_version !== 1) pipelineIssues.unshift({
     code: "quality_policy_invalid",

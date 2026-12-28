@@ -30,7 +30,9 @@ const {
   wikisWithState,
 } = require("../scripts/wiki-lifecycle.cjs");
 const {evaluateFreshness} = require("./freshness.cjs");
-const {finishedOperations, operationLogTail} = require("./finished-operations.cjs");
+const {auditSteps} = require("./audit-trail.cjs");
+const {finishedOperations, operationLogTail, withoutPublications} = require("./finished-operations.cjs");
+const {atOnce, inTurns} = require("./steps.cjs");
 const {createMachineApi} = require("./machine-api.cjs");
 const {stripAnsi, summarizeOperationLog} = require("./admin-operation-status.cjs");
 const {buildOperationalTruth, latestPublicationPreflight} = require("./admin-operational-truth.cjs");
@@ -40,7 +42,6 @@ const {
   immutableAuditEvent,
   mutateRegistry,
   qualificationCandidates,
-  readAuditTrail,
   registryRevision,
 } = require("./admin-lifecycle.cjs");
 
@@ -949,7 +950,7 @@ function readAdminOperations() {
   ]
     .sort((left, right) => Date.parse(left.requestedAt || 0) - Date.parse(right.requestedAt || 0));
   const running = operationEntries(directories.running);
-  const recent = collapseOperationHistory(finishedOperations(directories.history, summarizeOperationLog))
+  const recent = collapseOperationHistory(atOnce(finishedOperations(directories.history, summarizeOperationLog)))
     .map((entry) => ({...entry, log: operationLogTail(entry.logPath).map(stripAnsi).filter(Boolean)}));
   const scheduled = queued.map((entry, index) => ({
     ...entry,
@@ -1833,10 +1834,12 @@ function wikiLifecycleStatus(now = Date.now()) {
   }));
 }
 
-function buildStatusPayload(req, session) {
+async function buildStatusPayload(req, session) {
+  // The first reading takes a while; answer other requests in the meantime.
+  await inTurns(finishedOperations(operationDirectories().history, summarizeOperationLog));
+  const lifecycleAudit = await inTurns(auditSteps(ADMIN_LIFECYCLE_AUDIT_DIR, ADMIN_JOB_HISTORY_LIMIT));
   reloadWikiLifecycle();
   const lifecycleRevision = registryRevision(WIKI_LIFECYCLE);
-  const lifecycleAudit = readAuditTrail(ADMIN_LIFECYCLE_AUDIT_DIR, ADMIN_JOB_HISTORY_LIMIT);
   const progress = getProgress();
   const scheduledRefresh = readRefreshStatus();
   const adminOperations = readAdminOperations();
@@ -1863,7 +1866,9 @@ function buildStatusPayload(req, session) {
         progress,
       }
     : lastJob;
-  const manifest = refreshManifestSafely() || { error: "Manifest unavailable" };
+  // The page needs neither the file lists nor their provenance: 2.7 MB for 364 languages.
+  const {browser_data: _files, downloadable_artifacts: _downloads, provenance: _provenance, ...pageManifest} = refreshManifestSafely()
+    || { error: "Manifest unavailable" };
   const qualifications = qualificationCandidates(OUTPUT_DIR, 10, QUALIFICATION_ROOT);
   const top50Onboarding = top50OnboardingStatus({
     editions: TOP50_RANKING.editions,
@@ -1873,7 +1878,7 @@ function buildStatusPayload(req, session) {
     capacityPolicy: CAPACITY_POLICY,
     executionMode: ADMIN_EXECUTION_MODE,
   });
-  const operationalTruth = buildOperationalTruth({
+  const operationalTruth = await inTurns(buildOperationalTruth({
     root: ROOT,
     dataDir: DATA_DIR,
     outputDir: OUTPUT_DIR,
@@ -1887,7 +1892,8 @@ function buildStatusPayload(req, session) {
       sourceCommit: process.env.WIKI_ECON_SOURCE_COMMIT || null,
       siteSourceCommit: process.env.WIKI_ECON_SITE_SOURCE_COMMIT || null,
     },
-  });
+  }));
+
   return {
     running: currentJob !== null,
     command: effectiveJob?.command ?? null,
@@ -1896,7 +1902,7 @@ function buildStatusPayload(req, session) {
     log: effectiveJob?.log ?? [],
     exitCode: effectiveJob?.exitCode ?? jobExitCode,
     progress,
-    manifest,
+    manifest: pageManifest,
     job: effectiveJob,
     wikiJobs: Object.fromEntries(lastWikiJobs.entries()),
     globalJob: lastGlobalJob,
@@ -1917,7 +1923,7 @@ function buildStatusPayload(req, session) {
     top50Onboarding,
     wikiStates: wikiLifecycleStatus(),
     runner: runnerInfo(),
-    scheduledRefresh,
+    scheduledRefresh: withoutPublications(scheduledRefresh),
     freshness,
     operationalTruth,
     fleet,
@@ -2053,7 +2059,7 @@ async function handleRequest(req, res) {
       unauthorizedApiResponse(res, req);
       return;
     }
-    await sendStatus(req, res, buildStatusPayload(req, session));
+    await sendStatus(req, res, await buildStatusPayload(req, session));
     return;
   }
 

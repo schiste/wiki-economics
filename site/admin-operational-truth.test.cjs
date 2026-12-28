@@ -11,6 +11,7 @@ const {
   completedSnapshots,
   expectedMetricsForWiki,
 } = require("./admin-operational-truth.cjs");
+const {atOnce} = require("./steps.cjs");
 
 function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
@@ -148,7 +149,7 @@ test("operational truth separates a healthy publication from a failed newer cand
 
   writeJson(path.join(outputDir, "nlwiki", "article_themes.json"), {schema_version: 1, wiki: "nlwiki", snapshot: "2026-06"});
   writeJson(path.join(outputDir, "_staging", "account-creations", "nlwiki.json"), {schema_version: 2, wiki: "nlwiki", snapshot: "2026-05"});
-  const result = buildOperationalTruth({
+  const result = atOnce(buildOperationalTruth({
     root,
     dataDir,
     outputDir,
@@ -157,7 +158,7 @@ test("operational truth separates a healthy publication from a failed newer cand
     fleet: {work: [{wiki: "arwiki", state: "running", resourceClass: "medium_large"}]},
     adminOperations: {counts: {running: 0}},
     scheduledRefresh: {last: {state: "failed"}},
-  });
+  }));
 
   assert.equal(result.public.status, "healthy");
   assert.equal(result.public.gateValid, true);
@@ -198,11 +199,11 @@ test("metric completeness is exact and names every missing registered metric", (
     },
   });
 
-  const result = buildOperationalTruth({
+  const result = atOnce(buildOperationalTruth({
     root, dataDir, outputDir, lifecycle: policy,
     freshness: {status: "critical", alerts: [], summary: {}},
     fleet: {work: []}, adminOperations: {counts: {}}, scheduledRefresh: {last: null},
-  });
+  }));
 
   assert.deepEqual(result.wikis.nlwiki.metrics.published.present, ["gdp"]);
   assert.deepEqual(result.wikis.nlwiki.metrics.published.missing, ["patrol"]);
@@ -220,7 +221,7 @@ test("qualification projects expect the complete metric registry", () => {
 
 test("a validated hidden qualification is first-class pipeline evidence", (t) => {
   const {root, dataDir, outputDir} = fixture(t);
-  const result = buildOperationalTruth({
+  const result = atOnce(buildOperationalTruth({
     root, dataDir, outputDir, lifecycle: lifecycle(),
     freshness: {status: "healthy", alerts: [], summary: {}},
     fleet: {work: []}, adminOperations: {counts: {}}, scheduledRefresh: {last: null},
@@ -237,7 +238,7 @@ test("a validated hidden qualification is first-class pipeline evidence", (t) =>
         structurallyValid: true,
       }],
     },
-  });
+  }));
 
   assert.equal(result.wikis.dewiki.qualification.runId, "qualified-dewiki");
   assert.equal(result.wikis.dewiki.snapshots.qualification, "2026-08");
@@ -265,11 +266,11 @@ test("quarantined projects with the same root failure form one actionable blocke
   const fleet = {work: ["nlwiki", "dewiki"].map((wiki) => ({
     wiki, state: "quarantined", taskId: `${wiki}-task`, error: "retry_limit_exhausted",
   }))};
-  const result = buildOperationalTruth({
+  const result = atOnce(buildOperationalTruth({
     root, dataDir, outputDir, lifecycle: policy,
     freshness: {status: "healthy", alerts: [], summary: {}},
     fleet, adminOperations: {counts: {}}, scheduledRefresh: {last: null},
-  });
+  }));
 
   assert.equal(result.pipeline.blockerGroups.length, 1);
   assert.deepEqual(result.pipeline.blockerGroups[0].affectedWikis, ["dewiki", "nlwiki"]);
@@ -314,11 +315,11 @@ test("a deployed profile admission turns an old quarantine into an explicit retr
     wiki: "nlwiki", state: "quarantined", taskId: "nlwiki-task", error: "retry_limit_exhausted",
   }]};
 
-  const result = buildOperationalTruth({
+  const result = atOnce(buildOperationalTruth({
     root, dataDir, outputDir, lifecycle: policy,
     freshness: {status: "healthy", alerts: [], summary: {}},
     fleet, adminOperations: {counts: {}}, scheduledRefresh: {last: null},
-  });
+  }));
 
   assert.equal(result.wikis.nlwiki.workloadProfile.productionQualified, true);
   assert.equal(result.pipeline.blockerGroups[0].code, "workload_profile_retry_ready");
@@ -358,11 +359,11 @@ test("publication preflight is current only while it names the indexed candidate
     changed: [{wiki: "nlwiki", family: "monthly"}],
     reused: [],
   });
-  const current = buildOperationalTruth({
+  const current = atOnce(buildOperationalTruth({
     root, dataDir, outputDir, lifecycle: policy,
     freshness: {status: "healthy", alerts: [], summary: {}},
     fleet: {work: []}, adminOperations: {counts: {}}, scheduledRefresh: {last: null},
-  });
+  }));
   assert.equal(current.public.publication.preflight.current, true);
   current.wikis.nlwiki.ready.run_id = "different";
 
@@ -373,11 +374,11 @@ test("publication preflight is current only while it names the indexed candidate
       run_id: "different",
     },
   });
-  const stale = buildOperationalTruth({
+  const stale = atOnce(buildOperationalTruth({
     root, dataDir, outputDir, lifecycle: policy,
     freshness: {status: "healthy", alerts: [], summary: {}},
     fleet: {work: []}, adminOperations: {counts: {}}, scheduledRefresh: {last: null},
-  });
+  }));
   assert.equal(stale.public.publication.preflight.current, false);
 });
 
@@ -401,11 +402,11 @@ test("newest scheduled publication preflight supersedes a stale admin report", (
     wikis: [{wiki: "nlwiki", candidate_run_id: "ready-run"}],
   });
 
-  const current = buildOperationalTruth({
+  const current = atOnce(buildOperationalTruth({
     root, dataDir, outputDir, lifecycle: policy,
     freshness: {status: "healthy", alerts: [], summary: {}},
     fleet: {work: []}, adminOperations: {counts: {}}, scheduledRefresh: {last: null},
-  });
+  }));
   assert.equal(current.public.publication.preflight.eligible, true);
   assert.equal(current.public.publication.preflight.current, true);
   assert.equal(current.public.publication.preflight.reportSource, "scheduled");
