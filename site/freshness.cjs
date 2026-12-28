@@ -6,6 +6,7 @@ const OPERATIONS_SLOS = require("../config/operations-slos.json");
 const SMALL_LOG_ITEMS = 100_000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SCHEDULER_GAP_MS = 4 * DAY_MS;
 const DEFAULT_THRESHOLDS = Object.freeze({
   memoryWarningRatio: OPERATIONS_SLOS.memory.warning_ratio,
   memoryCriticalRatio: OPERATIONS_SLOS.memory.critical_ratio,
@@ -44,7 +45,7 @@ function stageStart(record) {
   return timestamp(current?.startedAt);
 }
 
-function evaluateFreshness({last = null, history = [], lastSuccessful = null, lastSuccessfulPublication = null, lifecycle, scrubStatus = null, fingerprintDriftStatus = null, now = Date.now(), thresholds = {}}) {
+function evaluateFreshness({last = null, history = [], lastSuccessful = null, lastSuccessfulPublication = null, lifecycle, scrubStatus = null, fingerprintDriftStatus = null, schedulerCheck = null, now = Date.now(), thresholds = {}}) {
   const settings = {
     ...DEFAULT_THRESHOLDS,
     ...thresholds,
@@ -94,6 +95,14 @@ function evaluateFreshness({last = null, history = [], lastSuccessful = null, la
         runId: fingerprintDriftStatus.publication_run_id,
       });
     }
+  }
+
+  // The scheduler looks for new monthly data at least every third day.
+  const sinceCheck = schedulerCheck ? now - schedulerCheck.finished_at_unix * 1000 : 0;
+  if (!(sinceCheck < SCHEDULER_GAP_MS)) {
+    alert("scheduler_stopped", "critical", "The scheduler has not looked for new monthly data for more than four days.", {
+      ageMs: sinceCheck, thresholdMs: SCHEDULER_GAP_MS,
+    });
   }
 
   for (const [wiki, entry] of scheduledWikis) {

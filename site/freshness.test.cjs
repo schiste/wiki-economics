@@ -410,3 +410,12 @@ test("monthly grace follows the next release across years and leap February", ()
     assert.equal(stale(Date.parse(due) + 1), true);
   }
 });
+
+test("a scheduler that stopped is reported before the data is late", () => {
+  const record = success();
+  const now = Date.parse("2026-08-22T03:00:00Z");
+  const codes = (schedulerCheck) => evaluateFreshness({last: record, history: [record], lifecycle, now, schedulerCheck}).alerts.map(({code}) => code);
+  assert.deepEqual(codes({finished_at_unix: (now - 3 * DAY_MS) / 1000}), []);
+  assert.deepEqual(codes({finished_at_unix: (now - 5 * DAY_MS) / 1000}), ["scheduler_stopped"]);
+  assert.deepEqual(codes({}), ["scheduler_stopped"], "an unreadable date is not a healthy one");
+});

@@ -140,8 +140,9 @@
   mem: 2Gi
   cpu: "1"
 
-# Toolforge only appends to job logs. Shorten the large ones once a day, at a
-# minute when no other scheduled job starts.
+# Toolforge only appends to job logs. Once a day, at a minute when no other
+# scheduled job starts, shorten the large ones, delete old logs and abandoned
+# temporary files, and copy the language list to backups/wiki-lifecycle.
 - name: wiki-econ-log-trim
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: node deploy/toolforge/trim-logs.cjs /data/project/wiki-economics
@@ -157,7 +158,7 @@
 - name: wiki-econ-fingerprint-check
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: deploy/toolforge/run-fingerprint-check.sh
-  schedule: "7,37 * * * *"
+  schedule: "50 1,7,13,19 * * *"
   filelog: true
   mount: all
   mem: 1Gi

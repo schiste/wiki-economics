@@ -8,6 +8,12 @@ wiki_econ_init_runtime
 wiki_econ_ensure_local_dirs
 
 : "${WIKI_ECON_BIN:?Toolforge publication requires WIKI_ECON_BIN}"
+# A request from the admin page brings its own run ID and always runs in full.
+check="$(node "$ROOT/deploy/toolforge/publication-check.cjs" compare)"
+if [ -z "${WIKI_ECON_RUN_ID:-}" ] && [ "${check%% *}" = unchanged ]; then
+  echo "Nothing changed since the last full check; nothing to publish at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 export WIKI_ECON_RUN_ID="${WIKI_ECON_RUN_ID:-publish-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 export CARGO_TERM_COLOR=never NO_COLOR=1 OBSERVABLE_TELEMETRY_DISABLE=true WIKI_ECON_LOG_ANSI=0
 export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"
@@ -47,5 +53,7 @@ echo "=== publication start run_id=$WIKI_ECON_RUN_ID at=$(date -u +%Y-%m-%dT%H:%
   publication \
   "${WIKI_ECON_PUBLICATION_LOCK_STALE_SECS:-21600}" \
   "$ROOT/deploy/toolforge/publish-ready-transaction.sh"
+node "$ROOT/deploy/toolforge/publication-check.cjs" record "${check#* }" "$WIKI_ECON_RUN_ID" ||
+  echo "The next publication runs in full"
 
 echo "=== publication end run_id=$WIKI_ECON_RUN_ID at=$(date -u +%Y-%m-%dT%H:%M:%SZ) ==="

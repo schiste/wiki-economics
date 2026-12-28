@@ -78,13 +78,18 @@ function runWorker({
   adminExit = 75,
   recordAdmin = false,
   requests = [],
+  waitedMinutes = 0,
   publishExit = 0,
   ...options
 } = {}) {
   const state = fixture(options);
   const directory = path.join(state.root, "queue/notifications/publish");
   fs.mkdirSync(directory, {recursive: true});
-  for (const name of requests) fs.writeFileSync(path.join(directory, name), "{}");
+  for (const name of requests) {
+    fs.writeFileSync(path.join(directory, name), "{}");
+    const time = new Date(Date.now() - waitedMinutes * 60_000);
+    fs.utimesSync(path.join(directory, name), time, time);
+  }
   const publisher = path.join(state.root, "publish");
   fs.writeFileSync(publisher, `#!/bin/bash
 set -eu
@@ -205,7 +210,9 @@ test("only capable workers publish and acknowledge the captured requests", () =>
   const small = runWorker({requests});
   assert.equal(small.result.status, 0);
   assert.deepEqual(small.remaining, requests);
-  const completed = runWorker({resourceClass: "isolated", requests});
+  const recent = runWorker({resourceClass: "isolated", requests});
+  assert.equal(recent.calls.at(-1), "fleet-complete", "a busy worker leaves recent requests");
+  const completed = runWorker({resourceClass: "isolated", requests, waitedMinutes: 125});
   assert.equal(completed.result.status, 0, completed.result.stderr);
   assert.deepEqual(completed.calls.slice(-2), ["fleet-complete", "publish"]);
   assert.deepEqual(completed.remaining, ["concurrent.json"]);
@@ -213,8 +220,11 @@ test("only capable workers publish and acknowledge the captured requests", () =>
 
 test("idle medium worker retries failed publication without another ingestion", () => {
   const options = {resourceClass: "medium_large", idle: true, requests: ["ready.json"]};
+  const broken = runWorker({...options, publishExit: 1});
+  assert.equal(broken.result.status, 1);
+  assert.deepEqual(broken.remaining, ["concurrent.json", "ready.json"]);
   const failed = runWorker({...options, publishExit: 75});
-  assert.equal(failed.result.status, 75);
+  assert.equal(failed.result.status, 0, "a publication already running is not a failure");
   assert.deepEqual(failed.remaining, ["concurrent.json", "ready.json"]);
   const retry = runWorker({...options, requests: failed.remaining});
   assert.equal(retry.result.status, 0, retry.result.stderr);

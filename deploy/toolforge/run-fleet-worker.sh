@@ -77,13 +77,22 @@ export WIKI_ECON_PREPARE_LOCK_STALE_SECS="$prepare_lock_stale_secs"
 
 # Only 6 GiB pods may publish. Snapshot the request list before selection so
 # concurrent completions survive acknowledgement. The publisher owns the lock.
+# Every publication covers all languages, so a busy worker only publishes when a
+# request has waited two hours; an idle one publishes at once.
 publish_requested() (
+  local minimum_age=$1 status=0
   if [ "$resource_class" = small ]; then return 0; fi
   shopt -s nullglob
   requests=("$queue_dir"/notifications/publish/*.json)
   if [ "${#requests[@]}" -eq 0 ]; then return 0; fi
+  if [ "$minimum_age" -gt 0 ] && [ -z "$(find "${requests[@]}" -mmin "+$minimum_age")" ]; then return 0; fi
   unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT
-  "${WIKI_ECON_FLEET_PUBLISH_WRAPPER:-$ROOT/deploy/toolforge/run-publish-ready.sh}"
+  "${WIKI_ECON_FLEET_PUBLISH_WRAPPER:-$ROOT/deploy/toolforge/run-publish-ready.sh}" || status=$?
+  if [ "$status" -eq 75 ]; then
+    echo "Another publication is running; the requests wait for the next start"
+    return 0
+  fi
+  [ "$status" -eq 0 ] || return "$status"
   rm -f -- "${requests[@]}"
 )
 
@@ -134,7 +143,7 @@ while true; do
     --receipt "$claim_receipt"
 
   if [ ! -f "$claim_receipt" ]; then
-    publish_requested
+    publish_requested 0
     if [ "$once" -eq 1 ]; then
       exit 0
     fi
@@ -235,7 +244,7 @@ process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.tas
   rm -f -- "$claim_receipt"
   trap - EXIT INT TERM
   unset WIKI_ECON_RUN_ID WIKI_ECON_PREPARE_SNAPSHOT WIKI_ECON_PREPARE_REBUILD
-  publish_requested
+  publish_requested 120
   report_work
 
   if [ "$once" -eq 1 ]; then
