@@ -52,7 +52,8 @@ scripts/admin-request.sh test etwiki      # registered and hidden
 scripts/admin-request.sh status
 ```
 
-Registration is refused while a request runs, so name all new languages in one
+Registration is refused while a promotion or another change to the list of
+languages runs; private tests do not block it. Name all new languages in one
 `onboard`. New ones get a `medium_large` worker; add `size=small` for sources of
 30 MB or less, so that the small workers take them. If a small one runs out of
 memory, test that size before sending more.

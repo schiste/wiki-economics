@@ -916,6 +916,22 @@ test("one generic onboarding transaction registers and queues any supported proj
   assert.equal(persisted.wikis.hiwiki.refresh, "scheduled");
   assert.deepEqual(persisted.publication_contract.datasets.page_weekly_edits.wikis, ["hiwiki", "kowiki", "nlwiki"]);
   assert.equal(fs.readdirSync(path.join(outputDir, "_admin", "operations", "queued")).length, 3);
+
+  // A private test only reads the registry; a promotion rewrites it.
+  const onboardWhile = async (action, wiki) => {
+    const file = path.join(outputDir, "_admin", "operations", "running", "other.json");
+    fs.writeFileSync(file, JSON.stringify({
+      schemaVersion: 1, requestId: "other", action, wiki: "svwiki", state: "running", heartbeatAt: new Date().toISOString(),
+    }));
+    return (await invoke(module, {
+      method: "POST",
+      url: "/api/onboard-wiki",
+      headers: {host, "content-type": "application/json"},
+      body: JSON.stringify({wiki, mode: "qualification", resourceClass: "small", version: "2026-08"}),
+    })).statusCode;
+  };
+  assert.equal(await onboardWhile("promote-qualification", "bnwikiquote"), 409);
+  assert.equal(await onboardWhile("qualify", "bnwikiquote"), 202);
 });
 
 test("top-50 onboarding registers hidden candidates and starts one bounded qualification campaign", async (t) => {
