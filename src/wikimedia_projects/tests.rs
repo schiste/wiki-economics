@@ -1,4 +1,5 @@
 use super::*;
+use crate::{dashboard, test_support::TestDir};
 use polars::prelude::*;
 
 #[test]
@@ -43,8 +44,18 @@ fn surging_pages_come_from_every_content_namespace() -> anyhow::Result<()> {
         "wow_change" => &[1_i64; 3],
         "wow_rate" => &[1.0_f64; 3],
     )?;
-    let mut scope = crate::dashboard::VariationScope::default();
-    scope.observe(&weeks, "enwikisource", std::path::Path::new("weeks"))?;
-    assert_eq!(serde_json::to_value(scope)?["matching_rows"], 2);
+    let output = TestDir::new()?;
+    let mut scope = dashboard::VariationScope::default();
+    scope.observe(&weeks, "enwikisource", output.path())?;
+    std::fs::create_dir_all(output.path().join("enwikisource"))?;
+    std::fs::write(
+        output.path().join("enwikisource/page_weekly_edits.parquet"),
+        b"weeks",
+    )?;
+    dashboard::record_weekly_summary(output.path(), "enwikisource", scope)?;
+    let surges = dashboard::surge_titles(output.path(), "enwikisource")?;
+    let mut titles = surges.iter().map(|(_, title)| title).collect::<Vec<_>>();
+    titles.sort();
+    assert_eq!(titles, ["Page", "Work"]);
     Ok(())
 }
