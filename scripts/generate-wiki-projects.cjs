@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 "use strict";
 
-// Writes the site's copies of config/wikimedia-projects.json. Use --check in tests.
+// Writes the site's copies of config/wikimedia-projects.json and config/namespace-names.json. Use --check in tests.
 const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const target = path.join(root, "site/src/components/wiki-project-data.js");
+const namesTarget = path.join(root, "site/src/components/namespace-names.js");
 const editionsTarget = path.join(root, "site/src/wikimedia-editions.json");
 
 function browserCopy() {
@@ -19,6 +20,15 @@ function browserCopy() {
     `export const CONTENT_NAMESPACES = {${spaces ? `\n${spaces}\n` : ""}};\n`;
 }
 
+function namespaceNames() {
+  const {names} = JSON.parse(fs.readFileSync(path.join(root, "config/namespace-names.json"), "utf8"));
+  const rows = Object.entries(names).map(([wiki, list]) =>
+    `  ${wiki}: {${Object.entries(list).map(([n, name]) => `${n}: ${JSON.stringify(name)}`).join(", ")}},`);
+  return "// Written by scripts/generate-wiki-projects.cjs from config/namespace-names.json.\n" +
+    "/** Names that an edition outside Wikipedia gives to its own namespaces. */\n" +
+    `export const NAMESPACE_NAMES = {\n${rows.join("\n")}\n};\n`;
+}
+
 /** Every edition Wikimedia has, so that the search can tell "not published here" from "does not exist". */
 function editionList() {
   const {databases} = JSON.parse(fs.readFileSync(path.join(root, "config/wikimedia-projects.json"), "utf8"));
@@ -28,7 +38,7 @@ function editionList() {
 }
 
 if (require.main === module) {
-  for (const [file, contents] of [[target, browserCopy()], [editionsTarget, editionList()]]) {
+  for (const [file, contents] of [[target, browserCopy()], [namesTarget, namespaceNames()], [editionsTarget, editionList()]]) {
     if (!process.argv.includes("--check")) fs.writeFileSync(file, contents);
     else if (fs.readFileSync(file, "utf8") !== contents) {
       console.error(`${path.relative(root, file)} is out of date: run node scripts/generate-wiki-projects.cjs`);
@@ -37,4 +47,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = {browserCopy, editionList, editionsTarget, target};
+module.exports = {browserCopy, editionList, editionsTarget, namesTarget, namespaceNames, target};

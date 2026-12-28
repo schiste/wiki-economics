@@ -80,16 +80,22 @@ test("choosing an edition keeps the page, or opens its activity", () => {
   assert.equal(to("/compare", "frwiki"), "/compare?wiki=frwiki");
 });
 
-test("namespaces outside Wikipedia keep only the names that all projects share", () => {
+test("namespaces outside Wikipedia have the names their own edition gives them", () => {
   assert.equal(nsLabel(0), "Article");
   assert.equal(nsLabel(100, "frwiki"), "Portal");
   assert.equal(nsLabel(0, "frwiktionary"), "Main");
   assert.equal(nsLabel(4, "frwiktionary"), "Wiktionary");
-  assert.equal(nsLabel(100, "dewiktionary"), "ns 100");
-  assert.equal(nsLabel(100, "frwiktionary"), "Content (ns 100)");
+  assert.equal(nsLabel(104, "enwikisource"), "Page");
+  assert.equal(nsLabel(105, "enwikisource"), "Page Talk");
+  assert.equal(nsLabel(106, "enwikisource"), "Index");
+  assert.equal(nsLabel(106, "frwikisource"), "Portail");
+  assert.equal(nsLabel(112, "frwikisource"), "Index");
+  assert.equal(nsLabel(102, "enwikibooks"), "Cookbook");
+  assert.equal(nsLabel(998, "enwikibooks"), "ns 998");
   assert.equal(nsLabel(250, "pawikisource"), "Page");
   assert.equal(nsLabel(250, "frwiktionary"), "ns 250");
   assert.equal(nsLabel(828, "frwiktionary"), "Module");
+  assert.equal(nsLabel(1728, "frwiktionary"), "Event");
   assert.equal(contentName("frwiki"), "article");
   assert.equal(contentName("frwikisource"), "content page");
   assert.equal(contentNote("frwiktionary"), "");
