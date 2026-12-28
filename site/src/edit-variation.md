@@ -32,8 +32,11 @@ const surgeYear = Generators.input(yearInput)
 ```
 
 ```js
-const {byWiki} = await loadProjectFile("surges", projectOf(wiki))
-const selected = byWiki.find(d => d.wiki === wiki) ?? {summary: [], topVariation: []}
+const defaults = await loadProjectFile("surges", projectOf(wiki))
+```
+
+```js
+const selected = (defaults.byWiki ?? []).find(d => d.wiki === wiki) ?? {summary: [], topVariation: []}
 const summary = selected.summary?.[0] ?? {rows: null, min_week: "—", max_week: "—"}
 const rankedSurges = selected.topVariation ?? []
 ```
