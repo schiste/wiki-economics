@@ -109,3 +109,13 @@ test("production runtime verifies an immutable site-source release independently
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /failed identity verification/);
 });
+
+test("jobs return finished memory at once unless told otherwise", () => {
+  const limits = (extra) => {
+    const env = {...process.env, WIKI_ECON_BIN: "", ...extra};
+    for (const name of ["MALLOC_MMAP_THRESHOLD_", "MALLOC_TRIM_THRESHOLD_"]) if (!(name in extra)) delete env[name];
+    return spawnSync("bash", ["-c", `set -euo pipefail; source "${LIBRARY}"; wiki_econ_init_runtime; env | grep ^MALLOC_ | sort`], {encoding: "utf8", env}).stdout.trim().split("\n");
+  };
+  assert.deepEqual(limits({}), ["MALLOC_MMAP_THRESHOLD_=1048576", "MALLOC_TRIM_THRESHOLD_=1048576"]);
+  assert.deepEqual(limits({MALLOC_MMAP_THRESHOLD_: "4096"}), ["MALLOC_MMAP_THRESHOLD_=4096", "MALLOC_TRIM_THRESHOLD_=1048576"]);
+});
