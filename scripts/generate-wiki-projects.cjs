@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 "use strict";
 
-// Writes the browser's copy of config/wikimedia-projects.json. Use --check in tests.
+// Writes the site's copies of config/wikimedia-projects.json. Use --check in tests.
 const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const target = path.join(root, "site/src/components/wiki-project-data.js");
+const editionsTarget = path.join(root, "site/src/wikimedia-editions.json");
 
 function browserCopy() {
   const {projects, content_namespaces} = JSON.parse(fs.readFileSync(path.join(root, "config/wikimedia-projects.json"), "utf8"));
@@ -18,12 +19,22 @@ function browserCopy() {
     `export const CONTENT_NAMESPACES = {${spaces ? `\n${spaces}\n` : ""}};\n`;
 }
 
+/** Every edition Wikimedia has, so that the search can tell "not published here" from "does not exist". */
+function editionList() {
+  const {databases} = JSON.parse(fs.readFileSync(path.join(root, "config/wikimedia-projects.json"), "utf8"));
+  const [, wikipedias] = fs.readFileSync(path.join(root, "src/fetch.rs"), "utf8").match(/WIKIPEDIA_DATABASES: &\[&str\] = &\[([^\]]+)\]/);
+  const all = new Set([...Object.values(databases).flat(), ...Array.from(wikipedias.matchAll(/"(\w+)"/g), ([, wiki]) => wiki)]);
+  return JSON.stringify([...all].sort()) + "\n";
+}
+
 if (require.main === module) {
-  if (!process.argv.includes("--check")) fs.writeFileSync(target, browserCopy());
-  else if (fs.readFileSync(target, "utf8") !== browserCopy()) {
-    console.error("site/src/components/wiki-project-data.js is out of date: run node scripts/generate-wiki-projects.cjs");
-    process.exitCode = 1;
+  for (const [file, contents] of [[target, browserCopy()], [editionsTarget, editionList()]]) {
+    if (!process.argv.includes("--check")) fs.writeFileSync(file, contents);
+    else if (fs.readFileSync(file, "utf8") !== contents) {
+      console.error(`${path.relative(root, file)} is out of date: run node scripts/generate-wiki-projects.cjs`);
+      process.exitCode = 1;
+    }
   }
 }
 
-module.exports = {browserCopy, target};
+module.exports = {browserCopy, editionList, editionsTarget, target};

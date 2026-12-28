@@ -1,5 +1,5 @@
 import {html, svg} from "npm:htl@1.0.0";
-import {editionName} from "./filter-controls.js";
+import {editionName, fullEditionName} from "./edition-name.js";
 import {accents} from "./accents.js";
 import {articleUrl} from "./article-url.js";
 import {shareBar} from "./share-bar.js";
@@ -113,7 +113,7 @@ export function editionScore({editions, months}, {invalidation}) {
   function announce({wiki, title, edits}) {
     lastHeadline = month;
     headline.replaceChildren(html`<a href=${articleUrl(wiki, title)} dir="auto">${title.replaceAll("_", " ")}</a>
-      <span>${edits.toLocaleString("en")} edits in one week on ${editionName(wiki)} Wikipedia, ${clock.textContent}</span>`);
+      <span>${edits.toLocaleString("en")} edits in one week on ${fullEditionName(wiki)}, ${clock.textContent}</span>`);
   }
 
   function soundMonth() {

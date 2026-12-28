@@ -1,4 +1,5 @@
 import {unpackAccountReport} from "./account-columns.js";
+import {parseWiki} from "./wiki-projects.js";
 
 export const ACCOUNT_SCOPE_ALL = "all_permanent_accounts";
 export const ACCOUNT_SCOPE_EXCLUDE_INDEFINITE = "exclude_indefinitely_blocked";
@@ -67,13 +68,13 @@ export function applyAccountScope(row, scope) {
 }
 
 
-const WIKI_ID = /^[a-z0-9_]+wiki$/;
+const WIKI_ID = /^[a-z0-9_]+$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** Check the report identity and monthly conservation before any rendering. */
 export function validateAccountReport(report, expectedWiki = report?.wiki) {
   if (report?.schema_version !== 2 || report.license_spdx !== "MIT" ||
-      !WIKI_ID.test(expectedWiki) || report.wiki !== expectedWiki ||
+      !WIKI_ID.test(expectedWiki) || !parseWiki(expectedWiki) || report.wiki !== expectedWiki ||
       !MONTH.test(report.snapshot) || typeof report.metric_version !== "string" ||
       !/^\d{8}$/.test(report.logging_dump_date) || !Array.isArray(report.rows) ||
       !report.rows.length) {

@@ -1,3 +1,5 @@
+import {parseWiki} from "./wiki-projects.js";
+
 const detailed = new Set(["/labor", "/gdp", "/business", "/inequality", "/patrol"]);
 const bucketPages = new Set(["/labor", "/gdp", "/business", "/cohorts"]);
 
@@ -6,10 +8,13 @@ export function relatedView(source, destination) {
   const target = new URL(destination);
   if (target.origin !== source.origin || target.pathname === source.pathname ||
       target.searchParams.has("wiki") || target.searchParams.has("wikis")) return target;
-  if (!detailed.has(target.pathname) && !["/cohorts", "/edit-variation", "/compare", "/account-creations"].includes(target.pathname)) return target;
   const from = source.searchParams;
   const wiki = from.get("wiki") ?? from.get("wikis")?.split(",")[0];
-  if (!wiki || !/^[a-z0-9_]+wiki$/.test(wiki)) return target;
+  const edition = /^[a-z0-9_]+$/.test(wiki ?? "") && parseWiki(wiki);
+  // The overview of the project being read; Wikipedia has the plain address.
+  if (target.pathname === "/" && edition && edition.project.id !== "wikipedia") target.searchParams.set("project", edition.project.id);
+  if (!detailed.has(target.pathname) && !["/cohorts", "/edit-variation", "/compare", "/account-creations", "/experiments"].includes(target.pathname)) return target;
+  if (!edition) return target;
   target.searchParams.set("wiki", wiki);
   if (detailed.has(source.pathname) && detailed.has(target.pathname)) {
     for (const key of ["types", "gran", "start", "end", "ns"]) {

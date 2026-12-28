@@ -4,7 +4,7 @@ title: Guide and glossary
 
 # Reading Wiki Economics
 
-Pick one Wikipedia and follow a question across charts. The examples below use illustrative numbers. **Copy link** shares the current filters. **Save view** keeps a private note in this browser.
+Pick one edition and follow a question across charts. The examples below use illustrative numbers. **Copy link** shares the current filters. **Save view** keeps a private note in this browser.
 
 ## Is a community growing?
 
@@ -18,11 +18,11 @@ Start with [the editors behind half the edits](/inequality), then check [content
 
 ## What happened during a spike?
 
-Find a week in [Edit variation](/edit-variation). Follow the article link and inspect its revision history for that week. In [Patrol](/patrol), look for a matching change in review volume. A coincidence in time does not establish a cause. Record your hypothesis and date with **Save view**.
+Find a week in [Edit variation](/edit-variation). Follow the link to the page and inspect its revision history for that week. In [Patrol](/patrol), look for a matching change in review volume. A coincidence in time does not establish a cause. Record your hypothesis and date with **Save view**.
 
 ## Active
 
-An **active editor** made at least one edit in the period. An account editing in January and March counts once in the annual total. Editor identities across Wikipedias are counted separately. A bot is an automated contributor. Temporary accounts and anonymous identities can reflect changes in how a wiki records edits.
+An **active editor** made at least one edit in the period. An account editing in January and March counts once in the annual total. Editor identities across editions are counted separately. A bot is an automated contributor. Temporary accounts and anonymous identities can reflect changes in how a wiki records edits.
 
 ## Churn
 
@@ -43,7 +43,7 @@ A **cohort** groups editors by first edit year. If 40 of 100 starters have an ed
 
 ## Namespace
 
-A namespace groups pages by purpose. Article pages contain encyclopedia entries. Talk pages hold discussions. Wiki-wide counts can include both even when a separate output chart is filtered to articles.
+A namespace groups pages by purpose. Content pages hold what readers come for, such as Wikipedia articles, Wiktionary entries, or the proofread pages of Wikisource. Talk pages hold discussions. Wiki-wide counts can include both even when a separate output chart is filtered to content pages.
 
 ## Bytes
 

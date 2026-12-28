@@ -8,12 +8,13 @@ toc: false
 These are the public editions in the current release. Select a language to inspect its community. Dates show the first and last available months in the activity data. Individual metrics can cover shorter periods.
 
 ```js
-import {editionName} from "./components/filters.js"
+import {editionNamer} from "./components/edition-name.js"
 const meta = await FileAttachment("data/meta_labor.json").json()
-import {accountReportIndex} from "./components/account-cohorts.js"
-const accounts = accountReportIndex(await FileAttachment("account-data.json").json())
+const accounts = new Map(Object.entries(await FileAttachment("registrations.json").json()))
 const activityRanges = new Map(meta.rangeByWiki.filter(d => d.wiki !== "all").map(d => [d.wiki, d]))
-const editions = [...new Set([...activityRanges.keys(), ...accounts.keys()])]
+const wikis = [...new Set([...activityRanges.keys(), ...accounts.keys()])]
+const editionName = editionNamer(wikis)
+const editions = wikis
   .map(wiki => activityRanges.get(wiki) ?? {wiki, mn: null, mx: null})
   .sort((a,b) => editionName(a.wiki).localeCompare(editionName(b.wiki)))
 ```
@@ -21,8 +22,8 @@ const editions = [...new Set([...activityRanges.keys(), ...accounts.keys()])]
 **${editions.length} editions** · Latest activity through **${meta.maxMonth}**. Each monthly release extends the observation window. A partial year includes only the months processed so far.
 
 ```js
-html`<table><thead><tr><th>Wikipedia</th><th>Code</th><th>From</th><th>Through</th><th>Registrations</th></tr></thead>
-<tbody>${editions.map(d => html`<tr><td><a href=${(activityRanges.has(d.wiki) ? "/labor?wiki=" : "/account-creations?wiki=")+d.wiki}>${editionName(d.wiki)}</a></td><td>${d.wiki}</td><td>${d.mn ?? "—"}</td><td>${d.mx ?? "—"}</td><td>${accounts.has(d.wiki) ? html`<a href=${"/account-creations?wiki=" + d.wiki}>Through ${accounts.get(d.wiki).snapshot}</a>` : "Awaiting report"}</td></tr>`)}</tbody></table>`
+html`<table><thead><tr><th>Edition</th><th>Code</th><th>From</th><th>Through</th><th>Registrations</th></tr></thead>
+<tbody>${editions.map(d => html`<tr><td><a href=${(activityRanges.has(d.wiki) ? "/labor?wiki=" : "/account-creations?wiki=")+d.wiki}>${editionName(d.wiki)}</a></td><td>${d.wiki}</td><td>${d.mn ?? "—"}</td><td>${d.mx ?? "—"}</td><td>${accounts.has(d.wiki) ? html`<a href=${"/account-creations?wiki=" + d.wiki}>Through ${accounts.get(d.wiki)}</a>` : "Awaiting report"}</td></tr>`)}</tbody></table>`
 ```
 
 ## Where coverage differs

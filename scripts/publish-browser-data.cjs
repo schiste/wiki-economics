@@ -69,6 +69,13 @@ function publishBrowserData({dataDir, distDir}) {
   }
   fs.copyFileSync(indexPath, path.join(publicRoot, "index.json"));
   copied.push("browser-data/index.json");
+  // A page about one edition reads only that edition's part of the index.
+  for (const wiki of new Set(index.entries.map((entry) => entry.wiki))) {
+    const file = `browser-data/${wiki}/index.json`;
+    fs.mkdirSync(path.join(publicRoot, wiki), {recursive: true});
+    fs.writeFileSync(path.join(distDir, file), JSON.stringify({...index, entries: index.entries.filter((entry) => entry.wiki === wiki)}));
+    copied.push(file);
+  }
   return copied.sort();
 }
 
@@ -76,7 +83,7 @@ function main() {
   const [dataDir, distDir] = process.argv.slice(2);
   if (!dataDir || !distDir) throw new Error("usage: publish-browser-data.cjs DATA_DIR DIST_DIR");
   const files = publishBrowserData({dataDir: path.resolve(dataDir), distDir: path.resolve(distDir)});
-  process.stdout.write(`Published ${files.length - 1} indexed browser data partitions.\n`);
+  process.stdout.write(`Published ${files.filter((file) => file.endsWith(".parquet")).length} indexed browser data partitions.\n`);
 }
 
 if (require.main === module) {

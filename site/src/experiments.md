@@ -12,8 +12,15 @@ import {sunflower} from "./components/sunflower.js"
 import {tugOfWar} from "./components/tug-of-war.js"
 import {sharedEdition, sharedState} from "./components/share-link.js"
 import {whoStays} from "./components/who-stays.js"
+import {projectOf} from "./components/edition-home.js"
+import {loadEditions} from "./components/edition-list.js"
+import {loadProjectFile} from "./components/project-files.js"
+import {projectTabs} from "./components/project-tabs.js"
+import {PROJECTS, parseWiki, wikiId} from "./components/wiki-projects.js"
 
-const experiments = await FileAttachment("experiments-data.json").json()
+// The whole page is about one project, the one of the edition in its address.
+const project = projectOf(new URLSearchParams(location.search).get("wiki"))
+const experiments = await loadProjectFile("experiments", project)
 const shared = id => sharedState(id, location.href)
 // Choosing an edition in one experiment shows it in the others too.
 const editions = sharedEdition(wiki => {
@@ -26,7 +33,20 @@ const editions = sharedEdition(wiki => {
 
 # Five ways to meet Wikipedia
 
-Pick an edition once and the tree, the tug of war and the sunflower all follow it. Every view has its own link to share.
+```js
+const {published} = await loadEditions()
+const language = parseWiki(new URLSearchParams(location.search).get("wiki") ?? "enwiki")?.language ?? "en"
+display(html`<div>${projectTabs(PROJECTS.map(({id}) => id).filter(id => published.some(wiki => parseWiki(wiki).project.id === id)), project,
+  ({id}) => "/experiments?wiki=" + wikiId(id, language))}</div>`)
+if (!project.themes) {
+  const [heading, intro] = document.querySelectorAll("#observablehq-main h1, .exp-intro")
+  heading.textContent = "Three ways to meet " + project.name
+  intro.textContent = `The tree and the tug of war need article themes, which exist for Wikipedia only, so ${project.name} has the three other experiments.`
+  for (const part of document.querySelectorAll('#rings, #tug, .exp-jump a:is([href$="#rings"], [href$="#tug"])')) part.hidden = true
+}
+```
+
+<p class="exp-intro">Pick an edition once and the tree, the tug of war and the sunflower all follow it. Every view has its own link to share.</p>
 
 <nav class="exp-jump" aria-label="Experiments on this page">
   <a href="#rings">Tree rings</a>
@@ -43,7 +63,7 @@ Pick an edition once and the tree, the tug of war and the sunflower all follow i
 Every year adds a ring, and each direction is a theme. The more article edits a theme received, the more wood it grew there, so a tree leans towards what its editors write about. Pick an edition from the list or from the forest below.
 
 ```js
-display(editions.join(growthRingsExplorer(experiments, shared("rings"), {invalidation, onWiki: editions.pick})))
+if (project.themes) display(editions.join(growthRingsExplorer(experiments, shared("rings"), {invalidation, onWiki: editions.pick})))
 ```
 
 </section>
@@ -55,7 +75,7 @@ display(editions.join(growthRingsExplorer(experiments, shared("rings"), {invalid
 Every edition is pulled towards the themes it edits more than the average edition does, and stands where the forces balance. In the middle, nothing stands out. Choose an edition to see its ropes and the path it took.
 
 ```js
-display(editions.join(tugOfWar(experiments, shared("tug"), {invalidation, onWiki: editions.pick})))
+if (project.themes) display(editions.join(tugOfWar(experiments, shared("tug"), {invalidation, onWiki: editions.pick})))
 ```
 
 </section>
@@ -88,7 +108,7 @@ display(editionScore(experiments, {invalidation}))
 
 ## Guess who stays
 
-A quick game. Thousands of people try editing Wikipedia every year, and most soon stop. Can you tell how many stay?
+A quick game. New people try editing every year, and most soon stop. Can you tell how many stay?
 
 ```js
 display(whoStays(experiments, shared("stays").wiki, {invalidation}))

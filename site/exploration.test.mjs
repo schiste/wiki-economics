@@ -25,6 +25,8 @@ test("navigation carries compatible filters and respects explicit edition links"
   assert.equal(link(src.replace("year", "month"), "/cohorts").searchParams.has("activityTiers"), false);
   assert.equal(link("/cohorts?wiki=frwiki&activityTiers=", "/labor").searchParams.get("activityTiers"), "");
   assert.equal(link("/compare?wikis=enwiki,frwiki", "/cohorts").search, "?wiki=enwiki");
+  assert.equal(link("/gdp?wiki=frwiktionary", "/labor").search, "?wiki=frwiktionary");
+  assert.equal(link("/gdp?wiki=nonsense", "/labor").search, "");
 });
 
 test("discovery routes are linked and built from tracked dashboard sources", async () => {
@@ -41,6 +43,6 @@ test("edition labels match the roster when browsers omit language names", async 
   const roster = JSON.parse(await readFile(new URL("./src/top-wikipedias.json", import.meta.url), "utf8"));
   const controls = await readFile(new URL("./src/components/edition-name.js", import.meta.url), "utf8");
   for (const {code, name} of roster.editions.filter(d => ["war", "ceb", "arz", "zh-min-nan", "simple"].includes(d.code))) {
-    assert.ok(controls.includes(code.replaceAll("-", "_") + 'wiki: "' + name + '"'));
+    assert.ok(controls.includes("  " + code.replaceAll("-", "_") + ': "' + name + '"'));
   }
 });

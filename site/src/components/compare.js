@@ -1,3 +1,5 @@
+import {homeEdition} from "./edition-home.js";
+import {parseWiki, wikiId} from "./wiki-projects.js";
 import {allEditorCohortDistribution, editionCohorts} from "./cohorts.js";
 
 const COMPARE_METRICS = Object.freeze(["newcomers", "retention"]);
@@ -13,7 +15,10 @@ export function comparisonYears(editions, wikis) {
 /** Restore the shared comparison, with a default of two available editions. */
 export function readComparison(search, wikis, years) {
   const params = new URLSearchParams(search);
-  const preferred = [params.get("wiki"), "enwiki", "frwiki", ...wikis]
+  // An edition is compared with a large one of its own project first.
+  const first = homeEdition(wikis, params.get("wiki"));
+  const projectId = parseWiki(first ?? "enwiki").project.id;
+  const preferred = [first, wikiId(projectId, "en"), wikiId(projectId, "fr"), "enwiki", ...wikis]
     .filter(wiki => wikis.includes(wiki));
   const defaults = [...new Set(preferred)].slice(0, 2);
   const requested = params.get("wikis");

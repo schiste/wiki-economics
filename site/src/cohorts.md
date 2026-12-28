@@ -17,10 +17,12 @@ import {countAxis, fmtNum, parseDefaultsMeta} from "./components/filters.js"
 import {COHORT_ACTIVITY_TIERS, allEditorCohortDistribution, summarizeCohortActivity, editionCohorts, retentionGrid, cohortRetentionComparison, representativeCohortYears, RETENTION_BENCHMARK_YEARS} from "./components/cohorts.js"
 import {createCohortFilterBar} from "./components/cohort-filters.js"
 import {withExport, pageExportBar} from "./components/exports.js"
+import {projectOf, rememberedEdition} from "./components/edition-home.js"
+import {loadProjectFile} from "./components/project-files.js"
 
-const [meta, editions] = await Promise.all([
+const [meta] = await Promise.all([
   FileAttachment("data/meta_labor.json").json(),
-  FileAttachment("cohort-data.json").json(),
+  loadProjectFile("cohorts", projectOf(rememberedEdition())),
 ])
 const {wikis, defaultWiki, maxMonth, rangeByWiki} = parseDefaultsMeta(meta)
 const controls = createCohortFilterBar({wikis, defaultWiki})
@@ -33,6 +35,10 @@ const wiki = Generators.input(controls.wikiInput)
 
 ```js
 const activityTiers = Generators.input(controls.tierInput)
+```
+
+```js
+const editions = await loadProjectFile("cohorts", projectOf(wiki))
 ```
 
 ```js
