@@ -594,6 +594,12 @@
       "paths": ["src/compute/weekly/in_memory.rs"],
       "reason": "Reserve more memory for the in-memory route, which writes the same bytes as the disk route.",
       "base_commit": "a5d9b9789cdaa8d0420c59d35835c66e7ca9587b"
+    },
+    {
+      "family": "monthly",
+      "paths": ["src/compute/monthly/mod.rs"],
+      "reason": "Record in the identity coverage report whether a month's anonymous edits all carry one valid IP address; metric formulas, rows and artifact bytes remain unchanged.",
+      "base_commit": "61e53ae5a6a8b3c7df574f315d111e61a7ee8388"
     }
   ]
 }

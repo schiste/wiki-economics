@@ -7098,7 +7098,11 @@ fn validate_editor_identity_semantics(
                 .map(|period| {
                     (
                         (period.year_month.as_str(), period.user_type.as_str()),
-                        (period.identified_edits, period.excluded_edits),
+                        (
+                            period.identified_edits,
+                            period.excluded_edits,
+                            period.one_ip_address,
+                        ),
                     )
                 })
                 .collect::<BTreeMap<_, _>>()
@@ -7134,10 +7138,10 @@ fn validate_editor_identity_semantics(
             total_edits = total_edits
                 .checked_add(edit_count)
                 .context("editor edit total overflow")?;
-            let (identified_edits, excluded_edits) = coverage_by_period
+            let (identified_edits, excluded_edits, one_ip_address) = coverage_by_period
                 .get(&(month, user_type))
                 .copied()
-                .unwrap_or((edit_count, 0));
+                .unwrap_or((edit_count, 0, false));
             ensure!(
                 identified_edits + excluded_edits == edit_count,
                 "{month} {user_type} editor identity coverage does not conserve edits"
@@ -7149,6 +7153,7 @@ fn validate_editor_identity_semantics(
             if user_type == "anonymous" {
                 several_addresses_seen |= editor_count > 1;
                 if editor_count == 1
+                    && !one_ip_address
                     && identified_edits >= SUBSTANTIAL_ANONYMOUS_EDITS
                     && single_address_month
                         .as_ref()
@@ -7160,7 +7165,9 @@ fn validate_editor_identity_semantics(
         }
     }
     // Lost identities leave one editor in every month. One busy address in one
-    // month of a small wiki is real, as on tywiki in January 2014.
+    // month of a small wiki is real, as on tywiki in January 2014. The report
+    // proves it when it saw the same valid IP address on every edit, as on
+    // sqwiktionary in July 2019 with 1,683 edits.
     if let Some((month, identified_edits)) = single_address_month {
         ensure!(
             several_addresses_seen && identified_edits < IMPLAUSIBLE_SINGLE_ADDRESS_EDITS,
@@ -9412,11 +9419,27 @@ mod tests {
                 total_edits: SUBSTANTIAL_ANONYMOUS_EDITS,
                 identified_edits: 0,
                 excluded_edits: SUBSTANTIAL_ANONYMOUS_EDITS,
+                one_ip_address: false,
             }],
         };
         validate_editor_identity_semantics(&path, Some(&coverage))?;
         coverage.periods[0].excluded_edits -= 1;
         assert!(validate_editor_identity_semantics(&path, Some(&coverage)).is_err());
+
+        // Any number of edits is accepted from an address that is proven.
+        let mut busy = DataFrame::new_infer_height(vec![
+            Column::new("year_month".into(), ["2025-08"]),
+            Column::new("user_type".into(), ["anonymous"]),
+            Column::new("edits".into(), [IMPLAUSIBLE_SINGLE_ADDRESS_EDITS as u32]),
+            Column::new("editors".into(), [1_u32]),
+        ])?;
+        ParquetWriter::new(File::create(&path)?).finish(&mut busy)?;
+        coverage.periods[0].total_edits = IMPLAUSIBLE_SINGLE_ADDRESS_EDITS;
+        coverage.periods[0].identified_edits = IMPLAUSIBLE_SINGLE_ADDRESS_EDITS;
+        coverage.periods[0].excluded_edits = 0;
+        assert!(validate_editor_identity_semantics(&path, Some(&coverage)).is_err());
+        coverage.periods[0].one_ip_address = true;
+        validate_editor_identity_semantics(&path, Some(&coverage))?;
         Ok(())
     }
 
