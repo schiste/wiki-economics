@@ -163,8 +163,9 @@ owned by:
   annual cache units, and family output assembly
 - `src/compute/lifecycle/`: lifecycle state, checkpoints, funnel/cohort/churn
   reducers, and family output assembly
-- `src/compute/weekly/`: page-week source projection, governed disk buckets,
-  reconciliation, output writing, and resource reports
+- `src/compute/weekly/`: page-week source projection, bucketed reconciliation
+  (in memory for small histories, on governed scratch files for large ones),
+  output writing, and resource reports
 
 `compute/mod.rs` may coordinate these APIs and fuse their input scans, but it
 must not own metric formulas or family-specific checkpoint/output logic.
