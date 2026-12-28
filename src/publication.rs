@@ -7470,10 +7470,22 @@ pub fn validate(
             };
             Some(receipted_summary_with_mode(&root, &identity, spec, mode)?)
         };
+        // Reading the receipts waits for the disk, so read several at once.
+        // The reports are still compared and added up in wiki order.
+        let listed = wikis.iter().collect::<Vec<_>>();
+        let summaries = crate::in_parallel::map_in_order(&listed, READY_CHECK_WORKERS, |wiki| {
+            let identity = format!("{wiki}/{}.parquet", spec.name);
+            let mode = if changed.contains(&(wiki.as_str(), family)) {
+                artifact_receipt::VerificationMode::Scrub
+            } else {
+                artifact_receipt::VerificationMode::Fast
+            };
+            receipted_summary_with_mode(&output_dir.join(&identity), &identity, spec, mode)
+        });
         let mut wiki_reports = BTreeMap::new();
         let mut source_rows = 0_u64;
         let mut source_total = 0_i64;
-        for wiki in wikis {
+        for (wiki, summary) in wikis.iter().cloned().zip(summaries) {
             if !changed.contains(&(wiki.as_str(), family)) {
                 let reused = previous_gate
                     .as_ref()
@@ -7486,16 +7498,8 @@ pub fn validate(
                             spec.name
                         )
                     })?;
-                let path = output_dir
-                    .join(&wiki)
-                    .join(format!("{}.parquet", spec.name));
                 let identity = format!("{wiki}/{}.parquet", spec.name);
-                let (authenticated_rows, authenticated_summary) = receipted_summary_with_mode(
-                    &path,
-                    &identity,
-                    spec,
-                    artifact_receipt::VerificationMode::Fast,
-                )?;
+                let (authenticated_rows, authenticated_summary) = summary?;
                 ensure!(
                     authenticated_summary.wiki_min == wiki
                         && authenticated_summary.wiki_max == wiki,
@@ -7543,16 +7547,8 @@ pub fn validate(
                 wiki_reports.insert(wiki, reused);
                 continue;
             }
-            let path = output_dir
-                .join(&wiki)
-                .join(format!("{}.parquet", spec.name));
             let identity = format!("{wiki}/{}.parquet", spec.name);
-            let (rows, summary) = receipted_summary_with_mode(
-                &path,
-                &identity,
-                spec,
-                artifact_receipt::VerificationMode::Scrub,
-            )?;
+            let (rows, summary) = summary?;
             let minimum_rows = contract.minimum_rows(&wiki);
             ensure!(
                 rows >= minimum_rows,
@@ -7671,32 +7667,32 @@ pub fn validate(
         .get("patrol")
         .context("missing patrol contract")?;
     let patrol_wikis = expected_wikis(&registry, patrol_contract)?;
-    let mut patrol_sources = BTreeMap::new();
-    for wiki in patrol_wikis.into_iter().filter(|wiki| {
-        context.refresh_wikis.contains(wiki)
-            || registry
-                .wikis
+    let patrol_wikis = patrol_wikis
+        .into_iter()
+        .filter(|wiki| {
+            context.refresh_wikis.contains(wiki)
+                || registry
+                    .wikis
+                    .get(wiki)
+                    .is_some_and(|lifecycle| lifecycle.refresh == "scheduled")
+        })
+        .collect::<Vec<_>>();
+    let patrol_sources =
+        crate::in_parallel::map_in_order(&patrol_wikis, READY_CHECK_WORKERS, |wiki| {
+            let snapshot = selected_snapshots
                 .get(wiki)
-                .is_some_and(|lifecycle| lifecycle.refresh == "scheduled")
-    }) {
-        let snapshot = selected_snapshots
-            .get(&wiki)
-            .with_context(|| format!("scheduled wiki {wiki} has no selected snapshot"))?;
-        let proof = wiki_proofs
-            .get(&wiki)
-            .with_context(|| format!("publication proof is missing for {wiki}"))?;
-        patrol_sources.insert(
-            wiki.clone(),
-            publication_patrol_source_report(
-                data_dir,
-                output_dir,
-                &wiki,
-                snapshot,
-                previous_gate.as_ref(),
-                proof,
-            )?,
-        );
-    }
+                .with_context(|| format!("scheduled wiki {wiki} has no selected snapshot"))?;
+            let proof = wiki_proofs
+                .get(wiki)
+                .with_context(|| format!("publication proof is missing for {wiki}"))?;
+            let gate = previous_gate.as_ref();
+            let report = publication_patrol_source_report(
+                data_dir, output_dir, wiki, snapshot, gate, proof,
+            )?;
+            Ok((wiki.clone(), report))
+        })
+        .into_iter()
+        .collect::<Result<BTreeMap<_, _>>>()?;
     let policy = licensing::publication_policy()?;
     let validated_at_unix = now_unix()?;
     let workload_profiles = if selection_path(output_dir, run_id)?.is_file() {
