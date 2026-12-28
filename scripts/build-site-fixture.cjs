@@ -149,7 +149,7 @@ function verifyBuild(distDir) {
   return files;
 }
 
-function buildFixture({dataDir, distDir, root = path.resolve(__dirname, ".."), runner = spawnSync}) {
+async function buildFixture({dataDir, distDir, root = path.resolve(__dirname, ".."), runner = spawnSync}) {
   if (!fs.statSync(dataDir, {throwIfNoEntry: false})?.isDirectory()) {
     throw new Error(`fixture data directory does not exist: ${dataDir}`);
   }
@@ -181,7 +181,7 @@ function buildFixture({dataDir, distDir, root = path.resolve(__dirname, ".."), r
       throw new Error(`Observable build failed\n${result.stdout || ""}${result.stderr || ""}`);
     }
     publishStaticRoot({sourceDir, distDir});
-    publishBrowserData({dataDir, distDir});
+    await publishBrowserData({dataDir, distDir});
     const files = verifyBuild(distDir);
     verifySiteDependencies(distDir);
     return files;
@@ -190,19 +190,17 @@ function buildFixture({dataDir, distDir, root = path.resolve(__dirname, ".."), r
   }
 }
 
-function main() {
+async function main() {
   const options = parseArguments(process.argv.slice(2));
-  const files = buildFixture({dataDir: options["data-dir"], distDir: options["dist-dir"]});
+  const files = await buildFixture({dataDir: options["data-dir"], distDir: options["dist-dir"]});
   process.stdout.write(`Verified Observable production build (${files.length} files).\n`);
 }
 
 if (require.main === module) {
-  try {
-    main();
-  } catch (error) {
+  main().catch((error) => {
     console.error(error.stack || error.message);
     process.exitCode = 1;
-  }
+  });
 }
 
 module.exports = {
