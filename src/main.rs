@@ -1680,34 +1680,15 @@ fn run_with_ops(cli: Cli, ops: &impl ApplicationOps) -> Result<()> {
 
         Commands::RetentionAudit { lifecycle, wikis } => {
             ensure!(!wikis.is_empty(), "retention requires at least one wiki");
-            let mut reports = Vec::with_capacity(wikis.len());
-            for wiki in wikis {
-                let authorization = publication::authorize_input_retention(
-                    &data_dir,
-                    &output_dir,
-                    &lifecycle,
-                    &wiki,
-                );
-                let authorization = authorization?;
-                reports.push(retention::audit_or_apply(&data_dir, authorization, false)?);
-            }
+            let reports =
+                publication::retain_inputs(&data_dir, &output_dir, &lifecycle, &wikis, false)?;
             println!("{}", serde_json::to_string_pretty(&reports)?);
         }
 
         Commands::RetentionApply { lifecycle, wikis } => {
             ensure!(!wikis.is_empty(), "retention requires at least one wiki");
-            let mut reports = Vec::with_capacity(wikis.len());
-            for wiki in wikis {
-                let authorization = publication::authorize_input_retention(
-                    &data_dir,
-                    &output_dir,
-                    &lifecycle,
-                    &wiki,
-                );
-                let authorization = authorization?;
-                reports.push(retention::audit_or_apply(&data_dir, authorization, true)?);
-                publication::reconcile_retained_index(&data_dir, &output_dir, &wiki)?;
-            }
+            let reports =
+                publication::retain_inputs(&data_dir, &output_dir, &lifecycle, &wikis, true)?;
             println!("{}", serde_json::to_string_pretty(&reports)?);
         }
 

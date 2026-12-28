@@ -32,17 +32,17 @@ function fixture() {
   return {dataDir, distDir, index, source};
 }
 
-test("publishes exactly the allowlisted indexed partitions", () => {
+test("publishes exactly the allowlisted indexed partitions", async () => {
   const {dataDir, distDir, source} = fixture();
   fs.mkdirSync(path.join(dataDir, "ptwiki"), {recursive: true});
   fs.writeFileSync(path.join(dataDir, "ptwiki", "gdp.parquet"), "must-not-copy");
-  const files = publishBrowserData({dataDir, distDir});
+  const files = await publishBrowserData({dataDir, distDir});
   assert.deepEqual(files, ["browser-data/gdp/nlwiki.parquet", "browser-data/index.json", "browser-data/nlwiki/index.json"]);
   assert.deepEqual(fs.readFileSync(path.join(distDir, "browser-data/gdp/nlwiki.parquet")), fs.readFileSync(source));
   assert.equal(fs.existsSync(path.join(distDir, "browser-data/gdp/ptwiki.parquet")), false);
 });
 
-test("publishes receipt-indexed global year shards for supported aggregation versions", () => {
+test("publishes receipt-indexed global year shards for supported aggregation versions", async () => {
   for (const aggregation_version of [
     "global-browser-aggregate-v3-null-zero-denominator-ratios",
     "global-browser-aggregate-v4-null-unknown-tier-reverts",
@@ -57,19 +57,35 @@ test("publishes receipt-indexed global year shards for supported aggregation ver
       file: "browser-data/gdp/all-2026.parquet", rows: 2, bytes, sha256,
       artifact_receipt_sha256: "c".repeat(64), scope: "global", shard: "2026", aggregation_version}];
     fs.writeFileSync(path.join(fixtureData.dataDir, "browser-data-index.json"), JSON.stringify(fixtureData.index));
-    const files = publishBrowserData(fixtureData);
+    const files = await publishBrowserData(fixtureData);
     assert.deepEqual(files, ["browser-data/all/index.json", "browser-data/gdp/all-2026.parquet", "browser-data/index.json"]);
     assert.deepEqual(fs.readFileSync(path.join(fixtureData.distDir, "browser-data/gdp/all-2026.parquet")), fs.readFileSync(source));
   }
 });
 
-test("fails closed on traversal and changed content", () => {
+test("fails closed on traversal and changed content", async () => {
   const unsafe = fixture();
   unsafe.index.entries[0].wiki = "../escape";
   fs.writeFileSync(path.join(unsafe.dataDir, "browser-data-index.json"), JSON.stringify(unsafe.index));
-  assert.throws(() => publishBrowserData(unsafe), /unsafe browser data entry/);
+  await assert.rejects(publishBrowserData(unsafe), /unsafe browser data entry/);
 
   const changed = fixture();
   fs.appendFileSync(changed.source, "changed");
-  assert.throws(() => publishBrowserData(changed), /does not match its index/);
+  await assert.rejects(publishBrowserData(changed), /does not match its index/);
+});
+
+test("copies many partitions and refuses a set with one bad or missing file", async () => {
+  const {dataDir, distDir, index, source} = fixture();
+  index.entries = Array.from({length: 40}, (_, number) => {
+    const wiki = `a${number}wiki`;
+    fs.mkdirSync(path.join(dataDir, wiki));
+    fs.copyFileSync(source, path.join(dataDir, wiki, "gdp.parquet"));
+    return {...index.entries[0], wiki, file: `browser-data/gdp/${wiki}.parquet`};
+  });
+  fs.writeFileSync(path.join(dataDir, "browser-data-index.json"), JSON.stringify(index));
+  const files = await publishBrowserData({dataDir, distDir});
+  assert.equal(files.length, 81);
+  assert.equal(fs.readdirSync(path.join(distDir, "browser-data/gdp")).length, 40);
+  fs.rmSync(path.join(dataDir, "a20wiki", "gdp.parquet"));
+  await assert.rejects(publishBrowserData({dataDir, distDir}), /a20wiki.*gdp\.parquet|does not match its index/);
 });

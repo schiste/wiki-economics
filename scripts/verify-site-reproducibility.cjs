@@ -23,15 +23,15 @@ function compareArtifactHashes(left, right) {
   return names;
 }
 
-function verifyReproducibility({dataDir, workDir, root = path.resolve(__dirname, "..")}) {
+async function verifyReproducibility({dataDir, workDir, root = path.resolve(__dirname, "..")}) {
   const ownedWorkDir = !workDir;
   const directory = workDir || fs.mkdtempSync(path.join(os.tmpdir(), "wiki-econ-site-repro-"));
   const first = path.join(directory, "build-a");
   const second = path.join(directory, "build-b");
   try {
     fs.mkdirSync(directory, {recursive: true});
-    buildFixture({dataDir, distDir: first, root});
-    buildFixture({dataDir, distDir: second, root});
+    await buildFixture({dataDir, distDir: first, root});
+    await buildFixture({dataDir, distDir: second, root});
     const files = compareArtifactHashes(artifactHashes(first), artifactHashes(second));
     return {files, first, second};
   } finally {
@@ -53,19 +53,17 @@ function parseArguments(argv) {
   return options;
 }
 
-function main() {
+async function main() {
   const options = parseArguments(process.argv.slice(2));
-  const result = verifyReproducibility({dataDir: options["data-dir"], workDir: options["work-dir"]});
+  const result = await verifyReproducibility({dataDir: options["data-dir"], workDir: options["work-dir"]});
   process.stdout.write(`Verified two byte-identical offline site builds (${result.files.length} artifacts).\n`);
 }
 
 if (require.main === module) {
-  try {
-    main();
-  } catch (error) {
+  main().catch((error) => {
     console.error(error.stack || error.message);
     process.exitCode = 1;
-  }
+  });
 }
 
 module.exports = {artifactHashes, compareArtifactHashes, parseArguments, verifyReproducibility};
