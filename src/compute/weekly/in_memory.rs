@@ -9,9 +9,12 @@
 use super::*;
 
 /// Largest history held in memory. Rows never outnumber edits, so this and
-/// `BYTES_PER_EDIT` bound the reservation at one gibibyte.
-pub(super) const MAX_EDITS: u64 = 8_388_608;
-const BYTES_PER_EDIT: u64 = 128;
+/// `BYTES_PER_EDIT` bound the reservation at two gibibytes. Workers with less
+/// free memory refuse the reservation and use the disk route.
+pub(super) const MAX_EDITS: u64 = 33_554_432;
+/// Twice the growth measured on Toolforge: 30 bytes per edit for nnwiki, whose
+/// 3.7 million edits raised the job's peak from 276 to 385 MB.
+const BYTES_PER_EDIT: u64 = 64;
 /// Finished buckets handed to the output writer at once.
 const BUCKETS_PER_APPEND: usize = 32;
 

@@ -582,6 +582,12 @@
       "paths": ["src/compute/mod.rs"],
       "reason": "Read a small month once into memory and share it between the existing reducers; projections, formulas, and artifact bytes are unchanged.",
       "base_commit": "7d1bdc2fd0a8fc14e53543bbbfecb113f9ec12e1"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/weekly/in_memory.rs"],
+      "reason": "Raise the size limit of the in-memory route, which writes the same bytes as the disk route.",
+      "base_commit": "4f698de3e43795e75a1847389d621b4d3dd09cb6"
     }
   ]
 }
