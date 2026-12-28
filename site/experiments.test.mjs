@@ -14,6 +14,7 @@ import {experimentLink, sharedEdition, sharedState} from "./src/components/share
 import {posterGrid} from "./src/components/share-picture.js";
 import {dealRounds, newcomerClasses, remaining, scoreGuess} from "./src/components/stay-rounds.js";
 import {treePaths} from "./src/components/tree-paths.js";
+import {THEME_TOPICS, topicName} from "./src/components/theme-topics.js";
 import {balancePoint, separate, themePulls} from "./src/components/theme-pull.js";
 
 const require = createRequire(import.meta.url);
@@ -133,6 +134,22 @@ test("a poster has room for every tree", () => {
 test("the page draws exactly the themes that are counted", () => {
   const {themes} = require("../config/article-themes.json");
   assert.deepEqual(THEMES.map(({id}) => id).sort(), themes.map(({id}) => id).sort());
+});
+
+test("the guide lists the topics that are really counted", () => {
+  const {themes} = require("../config/article-themes.json");
+  const fits = (name, topic) => name.endsWith(".") ? topic.startsWith(name) : topic === name;
+  assert.deepEqual(Object.keys(THEME_TOPICS).sort(), themes.map(({id}) => id).sort());
+  for (const {id, topics} of themes) {
+    for (const topic of THEME_TOPICS[id].topics) {
+      const owners = themes.filter(theme => theme.topics.some(name => fits(name, topic))).map(theme => theme.id);
+      assert.deepEqual(owners, [id], topic);
+    }
+    for (const name of topics) assert.ok(THEME_TOPICS[id].topics.some(topic => fits(name, topic)), `${name} is not explained`);
+  }
+  // Wikimedia has 64 topics; the 22 world regions are described together.
+  assert.equal(Object.values(THEME_TOPICS).flatMap(({topics}) => topics).length, 64 - 22);
+  assert.deepEqual(["Culture.Media.Video_games", "STEM.STEM*"].map(topicName), ["Video games", "STEM in general"]);
 });
 
 test("an edition is pulled towards the themes it edits more than others do", () => {

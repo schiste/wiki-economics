@@ -5,6 +5,7 @@ import {svgImage} from "./save-image.js";
 import {shareBar} from "./share-bar.js";
 import {experimentPicture} from "./share-picture.js";
 import {axisLabel} from "./theme-labels.js";
+import {themeTips} from "./theme-tips.js";
 import {balancePoint, separate, themePulls} from "./theme-pull.js";
 
 const SIZE = 300;
@@ -131,6 +132,7 @@ export function tugOfWar({editions}, shared, {invalidation, onWiki}) {
     <div class="tug-controls">${play}${slider}${clock}${sides.map(({button}) => button)}</div>
     ${shareBar({id: "tug", state: () => ({wiki: chosen, year: year < last ? year : null, by: series === "bots" ? series : null}), draw: picture})}
   </div>`;
+  themeTips(ring.parentElement, ring);
   draw();
   return Object.assign(root, {choose(wiki) { if (wikis.includes(wiki)) { chosen = wiki; draw(); } }});
 }
