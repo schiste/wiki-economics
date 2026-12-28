@@ -47,6 +47,12 @@ wiki_econ_init_runtime() {
   export WIKI_ECON_RUST_LOG
   export RUST_LOG
 
+  # Fixed limits make glibc hand back every freed block above 1 MB at once.
+  # By default it raises them as it goes and keeps gigabytes of finished work,
+  # which the memory guard then counts against the next step.
+  export MALLOC_MMAP_THRESHOLD_="${MALLOC_MMAP_THRESHOLD_:-1048576}"
+  export MALLOC_TRIM_THRESHOLD_="${MALLOC_TRIM_THRESHOLD_:-1048576}"
+
   wiki_econ_init_binary_provenance
   wiki_econ_init_image_provenance
   wiki_econ_init_site_source_provenance
