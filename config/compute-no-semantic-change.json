@@ -528,6 +528,12 @@
       "paths": ["src/compute/weekly/mod.rs"],
       "reason": "Read neighbouring small row groups in one request before secondary routing; batch boundaries, bucket contents and row order are unchanged.",
       "base_commit": "d6441ef912a9337fa8e2bc8a75641b73b78a46ed"
+    },
+    {
+      "family": "page_week",
+      "paths": ["src/compute/weekly/in_memory.rs", "src/compute/weekly/mod.rs", "src/compute/weekly/reconcile.rs"],
+      "reason": "Hold small histories in memory instead of scratch files and pass finished buckets directly to the output writer; formulas, bucket order, schemas, and artifact bytes remain unchanged.",
+      "base_commit": "efc5091a151196da306f72e598f6f02b594cf3fa"
     }
   ]
 }

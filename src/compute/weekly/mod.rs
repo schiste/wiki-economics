@@ -6,7 +6,10 @@ pub(crate) const ALGORITHM_VERSION: &str = "page-week-v2-governed-parallel-bucke
 pub(crate) const CONTRIBUTION_ALGORITHM_VERSION: &str =
     "page-week-month-contribution-v1-monday-boundary";
 
-use super::{PendingOutput, cached_or_compute, sort_frame, warehouse_lazyframe};
+mod in_memory;
+mod reconcile;
+
+use super::{PendingOutput, cached_or_compute, concat_frames, sort_frame, warehouse_lazyframe};
 use crate::{
     determinism,
     observability::MemorySnapshot,
@@ -19,6 +22,7 @@ use anyhow::{Context, Result};
 use chrono::{Datelike, Duration, NaiveDate};
 use polars::io::parquet::write::BatchedWriter;
 use polars::prelude::*;
+use reconcile::reconcile_weekly_frame;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::env;
@@ -26,6 +30,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tracing::info;
 
@@ -54,6 +59,9 @@ pub(crate) struct WeeklyAggregationConfig {
     pub(super) secondary_bucket_count: usize,
     pub(super) scratch_root: Option<PathBuf>,
     workload_algorithm_version: Option<String>,
+    /// Histories up to this many edits skip the scratch files. Zero keeps the
+    /// disk route, which explicit qualification configurations measure.
+    in_memory_edit_limit: u64,
 }
 
 impl WeeklyAggregationConfig {
@@ -83,6 +91,7 @@ impl WeeklyAggregationConfig {
             secondary_bucket_count,
             scratch_root,
             workload_algorithm_version: None,
+            in_memory_edit_limit: 0,
         })
     }
 
@@ -104,6 +113,7 @@ impl WeeklyAggregationConfig {
             let secondary = profile.parameters.secondary_buckets;
             let mut config = Self::new_two_level(primary, secondary, scratch_root)?;
             config.workload_algorithm_version = Some(profile.algorithm_version()?);
+            config.in_memory_edit_limit = in_memory::MAX_EDITS;
             return Ok(config);
         }
         anyhow::ensure!(
@@ -124,6 +134,7 @@ impl WeeklyAggregationConfig {
         )
         .expect("a validated workload profile always has a supported bucket topology");
         config.workload_algorithm_version = Some(profile.algorithm_version()?);
+        config.in_memory_edit_limit = in_memory::MAX_EDITS;
         Ok(config)
     }
 
@@ -359,6 +370,11 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         governor.validate_logical_partition(&partition.year_month, bytes)?;
     }
     governor.checkpoint("page_weekly_edits_preflight")?;
+    let source_rows = partitions
+        .iter()
+        .map(|partition| parquet_paths_row_count(&partition.files))
+        .collect::<Result<Vec<_>>>()?;
+    let mut held = in_memory::hold_contributions(config, &source_rows, governor);
 
     let event_date_options = StrptimeOptions {
         format: Some("%Y-%m-%d".into()),
@@ -387,10 +403,11 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         primary_buckets = config.primary_bucket_count,
         secondary_buckets = config.secondary_bucket_count,
         logical_buckets = config.logical_bucket_count(),
+        in_memory = held.is_some(),
         max_active_parquet_writers = governor.budget().max_active_parquet_writers,
         active_parquet_writers = 1,
         run_dir = %runs.path().display(),
-        "page_weekly_edits: starting disk-backed bucket reduction"
+        "page_weekly_edits: starting bucket reduction"
     );
     let mut running_rows: usize = 0;
     for (idx, partition) in partitions.iter().enumerate() {
@@ -428,7 +445,7 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         )?;
         running_rows += partition_weekly.height();
         let partition_edits = sum_edits_column(std::slice::from_ref(&partition_weekly))?;
-        let source_rows = parquet_paths_row_count(&partition.files)?;
+        let source_rows = source_rows[idx];
         anyhow::ensure!(
             u64::try_from(partition_edits)? == source_rows,
             "page_weekly_edits partition {} lost edits during monthly reduction: {source_rows} source rows, {partition_edits} reduced edits",
@@ -437,14 +454,18 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         total_edits_before = total_edits_before
             .checked_add(partition_edits)
             .context("page_weekly_edits input edit count overflow")?;
-        let stage_result = runs.stage(
-            idx,
-            &mut primary_bucket_rows,
-            &mut primary_bucket_edits,
-            partition_weekly,
-            config.primary_bucket_count,
-        );
-        staged_paths.push(stage_result?);
+        if let Some(held) = held.as_mut() {
+            held.push(partition_weekly);
+        } else {
+            let stage_result = runs.stage(
+                idx,
+                &mut primary_bucket_rows,
+                &mut primary_bucket_edits,
+                partition_weekly,
+                config.primary_bucket_count,
+            );
+            staged_paths.push(stage_result?);
+        }
         for file in &partition.files {
             storage::discard_path_cache(file);
         }
@@ -466,11 +487,13 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         );
     }
     anyhow::ensure!(
-        checked_sum_i64(&primary_bucket_edits, "primary routing edit count")? == total_edits_before,
+        held.is_some()
+            || checked_sum_i64(&primary_bucket_edits, "primary routing edit count")?
+                == total_edits_before,
         "page_weekly_edits primary routing lost or duplicated edits"
     );
     let mut scratch_peak_bytes = runs.size_bytes()?;
-    let primary_paths = if config.secondary_bucket_count > 1 {
+    let primary_paths = if held.is_none() && config.secondary_bucket_count > 1 {
         let compaction = compact_weekly_primary_buckets(
             &runs,
             &staged_paths,
@@ -515,7 +538,30 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         nonempty_buckets = bucket_rows.iter().filter(|&&rows| rows > 0).count(),
         "page_weekly_edits: reconciling staged buckets"
     );
-    if config.secondary_bucket_count == 1 {
+    if let Some(held) = held {
+        held.reconcile(config, wiki, &mut bucket_rows, |results| {
+            append_weekly_bucket_results(
+                wiki,
+                &runs,
+                results,
+                &final_path,
+                &mut output,
+                &mut total_edits_after,
+                &mut output_rows,
+                &mut min_week_start,
+                &mut max_week_start,
+                &mut scratch_peak_bytes,
+                &mut working_storage_peak_bytes,
+                &mut reconciliation_peak,
+            )
+        })?;
+        for (primary, rows) in primary_bucket_rows
+            .iter_mut()
+            .zip(bucket_rows.chunks(config.secondary_bucket_count))
+        {
+            *primary = checked_sum_usize(rows, "primary bucket row count")?;
+        }
+    } else if config.secondary_bucket_count == 1 {
         for primary_start in
             (0..config.primary_bucket_count).step_by(governor.budget().weekly_worker_limit)
         {
@@ -603,7 +649,7 @@ fn compute_page_weekly_edits_for_snapshot_with_governor(
         cgroup_current_bytes = ?memory.cgroup_current_bytes,
         cgroup_peak_bytes = ?memory.cgroup_peak_bytes,
         cgroup_limit_bytes = ?memory.cgroup_limit_bytes,
-        "page_weekly_edits: published disk-backed result"
+        "page_weekly_edits: published result"
     );
     Ok(Some(WeeklyAggregationReport {
         variation,
@@ -1739,11 +1785,10 @@ pub(super) struct WeeklyBucketResult {
     primary_bucket: usize,
     secondary_bucket: usize,
     staged_rows: usize,
-    output_rows: usize,
     edits: i64,
     minimum_week_start: Option<i32>,
     maximum_week_start: Option<i32>,
-    result_path: PathBuf,
+    frame: DataFrame,
     elapsed_ms: u64,
     memory: MemorySnapshot,
 }
@@ -1834,56 +1879,12 @@ pub(super) fn reconcile_weekly_bucket(
         Some(path) => ParquetReader::new(File::open(path)?).finish()?,
         None => read_staged_weekly_bucket(staged_paths, bucket.primary_bucket)?,
     };
-    anyhow::ensure!(
-        staged.height() == bucket.staged_rows,
-        "page_weekly_edits bucket {}/{} row count changed: expected {}",
-        bucket.primary_bucket,
-        bucket.secondary_bucket,
-        bucket.staged_rows
-    );
-    let edits_before = sum_edits_column(std::slice::from_ref(&staged))?;
-    let merged = staged
-        .lazy()
-        .group_by(weekly_group_keys())
-        .agg([col("edits").sum()])
-        .collect()?;
-    let merged = sort_frame(merged, weekly_sort_keys())?;
-    let weeks = merged.column("week_start")?.date()?.physical();
-    let minimum_week_start = weeks.min();
-    let maximum_week_start = weeks.max();
-    let edits_after = sum_edits_column(std::slice::from_ref(&merged))?;
-    anyhow::ensure!(
-        edits_before == edits_after,
-        "page_weekly_edits bucket {}/{} lost or duplicated edits: {edits_before} before, {edits_after} after",
-        bucket.primary_bucket,
-        bucket.secondary_bucket
-    );
-    let mut result = add_weekly_change_columns(merged, wiki)?;
-    let output_rows = result.height();
-    let result_path = runs.result_path(bucket.logical_bucket);
-    let pending = PendingOutput::new(result_path.clone())?;
-    let mut file = File::create(&pending.temp_path)?;
-    ParquetWriter::new(&mut file)
-        .with_compression(ParquetCompression::Zstd(None))
-        .finish(&mut result)?;
-    drop(file);
-    pending.publish()?;
+    // The finished bucket goes straight to the output writer: it is bounded by
+    // the bucket admission above, so a scratch copy would only add disk traffic.
+    let result = reconcile_weekly_frame(staged, &bucket, wiki, started)?;
     reclaim_completed_weekly_scratch(bucket.staged_path.as_deref())?;
-    let memory = MemorySnapshot::capture();
     governor.checkpoint("page_weekly_edits_reconcile_bucket")?;
-    Ok(WeeklyBucketResult {
-        logical_bucket: bucket.logical_bucket,
-        primary_bucket: bucket.primary_bucket,
-        secondary_bucket: bucket.secondary_bucket,
-        staged_rows: bucket.staged_rows,
-        output_rows,
-        edits: edits_after,
-        minimum_week_start,
-        maximum_week_start,
-        result_path,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-        memory,
-    })
+    Ok(result)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1907,21 +1908,11 @@ pub(super) fn append_weekly_bucket_results(
         result_count = results.len(),
         "page_weekly_edits: appending reconciled bucket batch"
     );
-    *scratch_peak_bytes = (*scratch_peak_bytes).max(runs.size_bytes()?);
+    let scratch_bytes = runs.size_bytes()?;
+    *scratch_peak_bytes = (*scratch_peak_bytes).max(scratch_bytes);
     for result in results {
-        info!(
-            logical_bucket = result.logical_bucket,
-            primary_bucket = result.primary_bucket,
-            secondary_bucket = result.secondary_bucket,
-            result_path = %result.result_path.display(),
-            final_output = %final_path.display(),
-            "page_weekly_edits: opening reconciled bucket"
-        );
-        let mut frame = ParquetReader::new(File::open(&result.result_path)?).finish()?;
-        anyhow::ensure!(
-            frame.height() == result.output_rows,
-            "weekly bucket result row count changed before final merge"
-        );
+        let mut frame = result.frame;
+        let merged_rows = frame.height();
         if output.is_none() {
             let writer = AtomicBatchedParquetWriter::new(final_path.to_path_buf(), frame.schema());
             *output = Some(writer?);
@@ -1930,10 +1921,8 @@ pub(super) fn append_weekly_bucket_results(
             .as_mut()
             .context("page_weekly_edits output writer was not initialized")?
             .write_batch(wiki, &mut frame)?;
-        storage::discard_path_cache(&result.result_path);
-        fs::remove_file(&result.result_path)?;
         *output_rows = output_rows
-            .checked_add(result.output_rows)
+            .checked_add(merged_rows)
             .context("page_weekly_edits output row count overflow")?;
         *total_edits_after = total_edits_after
             .checked_add(result.edits)
@@ -1946,13 +1935,12 @@ pub(super) fn append_weekly_bucket_results(
             .into_iter()
             .chain(result.maximum_week_start)
             .max();
-        let working_bytes = runs
-            .size_bytes()?
+        let working_bytes = scratch_bytes
             .checked_add(
                 output
                     .as_ref()
                     .context("page_weekly_edits output writer was not initialized")?
-                    .current_bytes()?,
+                    .current_bytes(),
             )
             .context("page_weekly_edits working storage byte count overflow")?;
         *working_storage_peak_bytes = (*working_storage_peak_bytes).max(working_bytes);
@@ -1962,7 +1950,7 @@ pub(super) fn append_weekly_bucket_results(
             secondary_bucket = result.secondary_bucket,
             logical_bucket = result.logical_bucket,
             staged_rows = result.staged_rows,
-            merged_rows = result.output_rows,
+            merged_rows,
             output_rows = *output_rows,
             elapsed_ms = result.elapsed_ms,
             rss_bytes = ?result.memory.rss_bytes,
@@ -2100,11 +2088,6 @@ impl WeeklyRunDir {
         ))
     }
 
-    pub(super) fn result_path(&self, logical_bucket: usize) -> PathBuf {
-        self.path
-            .join(format!("result-{logical_bucket:06}.parquet"))
-    }
-
     pub(super) fn size_bytes(&self) -> Result<u64> {
         fs::read_dir(&self.path)?.try_fold(0_u64, |total, entry| {
             let bytes = entry?.metadata()?.len();
@@ -2154,6 +2137,9 @@ impl Drop for WeeklyRunDir {
 /// pages can leave the Toolforge job's cgroup page cache as the file grows.
 struct CacheEvictingOutputFile {
     file: File,
+    /// Shared with the owner, because asking a network disk for the size of a
+    /// file that is still being written forces its pending pages out first.
+    bytes_written: Arc<AtomicU64>,
     bytes_since_eviction: u64,
     eviction_interval_bytes: u64,
 }
@@ -2166,6 +2152,7 @@ impl CacheEvictingOutputFile {
     fn with_eviction_interval(file: File, eviction_interval_bytes: u64) -> Self {
         Self {
             file,
+            bytes_written: Arc::default(),
             bytes_since_eviction: 0,
             eviction_interval_bytes,
         }
@@ -2175,6 +2162,8 @@ impl CacheEvictingOutputFile {
 impl Write for CacheEvictingOutputFile {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
         let written = self.file.write(buffer)?;
+        self.bytes_written
+            .fetch_add(written as u64, Ordering::Relaxed);
         self.bytes_since_eviction = self
             .bytes_since_eviction
             .saturating_add(u64::try_from(written).unwrap_or(u64::MAX));
@@ -2200,6 +2189,7 @@ pub(super) struct AtomicBatchedParquetWriter {
     variation: crate::dashboard::VariationScope,
     pending: PendingOutput,
     writer: Option<BatchedWriter<CacheEvictingOutputFile>>,
+    bytes_written: Arc<AtomicU64>,
     semantics: crate::artifact_receipt::SemanticAccumulator,
 }
 
@@ -2212,11 +2202,13 @@ impl AtomicBatchedParquetWriter {
             .to_string();
         let pending = PendingOutput::new(final_path)?;
         let file = CacheEvictingOutputFile::new(File::create(&pending.temp_path)?);
+        let bytes_written = Arc::clone(&file.bytes_written);
         let writer = ParquetWriter::new(file)
             .with_compression(ParquetCompression::Zstd(None))
             .batched(schema)?;
         Ok(Self {
             pending,
+            bytes_written,
             writer: Some(writer),
             variation: crate::dashboard::VariationScope::default(),
             semantics: crate::artifact_receipt::SemanticAccumulator::new(
@@ -2237,8 +2229,8 @@ impl AtomicBatchedParquetWriter {
         Ok(())
     }
 
-    pub(super) fn current_bytes(&self) -> Result<u64> {
-        Ok(fs::metadata(&self.pending.temp_path)?.len())
+    pub(super) fn current_bytes(&self) -> u64 {
+        self.bytes_written.load(Ordering::Relaxed)
     }
 
     pub(super) fn finish(mut self) -> Result<(u64, crate::dashboard::VariationScope)> {
@@ -2691,6 +2683,81 @@ mod governed_routing_tests {
                 .to_string()
                 .contains("could not admit one weekly route worker")
         );
+    }
+
+    #[test]
+    fn holding_contributions_in_memory_publishes_the_same_bytes_without_scratch() -> Result<()> {
+        let data = TestDir::new()?;
+        let wiki = "testwiki";
+        let warehouse = crate::storage::warehouse_wiki_dir(data.path(), wiki);
+        let dir = crate::storage::month_partition_dir(&warehouse, 2024, "2024-01");
+        fs::create_dir_all(&dir)?;
+        let pages: Vec<Option<i64>> = (0..5_000_i64)
+            .map(|row| (row % 97 != 0).then_some(row % 700))
+            .collect();
+        let mut frame = df!(
+            "event_timestamp" => (0..5_000).map(|row| format!("2024-01-{:02}", row % 31 + 1)).collect::<Vec<_>>(),
+            "page_id" => &pages,
+            "page_title" => pages.iter().map(|id| id.map(|id| format!("Page {id}"))).collect::<Vec<_>>(),
+            "page_namespace" => pages.iter().map(|id| id.map(|_| 0_i32)).collect::<Vec<_>>(),
+        )?;
+        ParquetWriter::new(File::create(dir.join("part-0.parquet"))?).finish(&mut frame)?;
+
+        let run = |limit: u64| -> Result<_> {
+            let output = TestDir::new()?;
+            let mut capacity = budget();
+            capacity.max_active_parquet_writers = 32;
+            let governor = ResourceGovernor::new(
+                capacity,
+                GovernorPaths::new(output.path().to_path_buf(), None),
+            );
+            let mut config = WeeklyAggregationConfig::new_two_level(32, 8, None)?;
+            config.in_memory_edit_limit = limit;
+            let report = compute_page_weekly_edits_for_snapshot_with_governor(
+                wiki,
+                data.path(),
+                output.path(),
+                &config,
+                None,
+                None,
+                &governor,
+                Instant::now(),
+            )?
+            .context("fixture should produce a report")?;
+            let bytes = fs::read(output.path().join(wiki).join("page_weekly_edits.parquet"))?;
+            Ok((bytes, report))
+        };
+        let (disk_bytes, disk) = run(0)?;
+        let (memory_bytes, memory) = run(5_000)?;
+        let (_, too_large) = run(4_999)?;
+
+        assert!(memory_bytes == disk_bytes);
+        assert!(disk.scratch_peak_bytes > 0);
+        assert!(too_large.scratch_peak_bytes > 0);
+        assert_eq!(memory.scratch_peak_bytes, 0);
+        assert_eq!(memory.output_bytes, disk.output_bytes);
+        assert_eq!(memory.bucket_staged_rows, disk.bucket_staged_rows);
+        assert_eq!(
+            memory.primary_bucket_staged_rows,
+            disk.primary_bucket_staged_rows
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn refused_memory_falls_back_to_the_disk_route() -> Result<()> {
+        let root = TestDir::new()?;
+        let mut config = WeeklyAggregationConfig::new_two_level(32, 8, None)?;
+        config.in_memory_edit_limit = in_memory::MAX_EDITS;
+        let mut capacity = budget();
+        capacity.memory_ceiling_bytes = 1;
+        let governor = ResourceGovernor::new(
+            capacity,
+            GovernorPaths::new(root.path().to_path_buf(), None),
+        );
+        assert!(in_memory::hold_contributions(&config, &[1_000], &governor).is_none());
+        assert_eq!(governor.sample()?.active_bucket_workers, 0);
+        Ok(())
     }
 
     #[test]
