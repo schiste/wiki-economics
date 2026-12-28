@@ -1,3 +1,5 @@
+mod page_week;
+
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDate;
 use polars::prelude::*;
@@ -359,7 +361,9 @@ impl SemanticAccumulator {
                 );
             }
             update_range(wiki, &mut self.minimum_wiki, &mut self.maximum_wiki);
-            self.previous_wiki = Some(wiki.to_string());
+            if self.previous_wiki.as_deref() != Some(wiki) {
+                self.previous_wiki = Some(wiki.to_string());
+            }
         }
         Ok(())
     }
@@ -400,11 +404,10 @@ impl SemanticAccumulator {
             let page_id = page_ids.get(row);
             let page_namespace = namespaces.get(row);
             let page_title = titles.get(row);
-            let week = NaiveDate::parse_from_str(
+            let week = page_week::parse_day(
                 weeks
                     .get(row)
                     .context("null week_start in page-week output")?,
-                "%Y-%m-%d",
             )?;
             let current_edits = edits.get(row).context("null edits in page-week output")?;
             let same_page = self.previous_page_week.as_ref().is_some_and(|prior| {
@@ -675,9 +678,8 @@ fn warn_metric_outliers(frame: &DataFrame, metric: MetricId, row_offset: u64) ->
         if SKIP_FIELDS.contains(&name) || !is_numeric_dtype(column.dtype()) || frame.height() < 7 {
             continue;
         }
-        let values = (0..frame.height())
-            .map(|row| numeric_value(frame, name, row))
-            .collect::<Result<Vec<_>>>()?;
+        let values = column.cast(&DataType::Float64)?;
+        let values = values.f64()?.iter().collect::<Vec<_>>();
         for row in 0..frame.height() {
             let Some(value) = values[row] else {
                 continue;
@@ -749,6 +751,9 @@ fn warn_metric_outliers(frame: &DataFrame, metric: MetricId, row_offset: u64) ->
 
 #[rustfmt::skip]
 fn validate_metric_invariants(frame: &DataFrame, metric: MetricId, row_offset: u64) -> Result<()> {
+    if metric == MetricId::PageWeeklyEdits && page_week::rows_certainly_hold(frame) {
+        return Ok(());
+    }
     let has = |name: &str| frame.schema().contains(name);
     let require =
         |name: &str, row: usize| -> Result<Option<f64>> { numeric_value(frame, name, row) };
