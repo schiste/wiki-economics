@@ -158,6 +158,8 @@ const BZ2_MAGIC: &[u8] = b"BZh";
 /// decides yearly vs all-time vs monthly per-wiki; this list is purely the
 /// picker's universe.
 ///
+/// Editions of the other projects are listed in config/wikimedia-projects.json.
+///
 /// The Rust binary itself does not reference this constant directly; the
 /// admin server in `site/admin-server.cjs` reads it via a regex scrape of
 /// this source file, which is why the dead-code lint is suppressed.
@@ -3088,7 +3090,7 @@ mod tests {
         // so the admin UI never offers a wiki the CLI cannot match against.
         for wiki in YEARLY_WIKIS {
             #[rustfmt::skip]
-            assert!(WIKIPEDIA_DATABASES.contains(wiki), "YEARLY_WIKIS entry {wiki} missing from WIKIPEDIA_DATABASES");
+            assert!(WIKIPEDIA_DATABASES.contains(wiki) || crate::wikimedia_projects::is_listed_edition(wiki), "YEARLY_WIKIS entry {wiki} missing from WIKIPEDIA_DATABASES");
         }
         for wiki in MONTHLY_WIKIS {
             #[rustfmt::skip]

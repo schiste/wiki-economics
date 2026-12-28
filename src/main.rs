@@ -50,6 +50,7 @@ mod storage;
 #[cfg(test)]
 mod test_support;
 mod wiki_lifecycle;
+mod wikimedia_projects;
 mod workload_profile;
 
 use anyhow::{Context, Result, ensure};

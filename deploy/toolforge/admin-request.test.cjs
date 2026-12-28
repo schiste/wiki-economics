@@ -79,6 +79,17 @@ test("promote queues the exact tested run in the name of the SSH user", async (t
   assert.match((await run(env, "status")).text, new RegExp(`queued ${request.requestId}`));
 });
 
+test("onboard registers several languages in one call with the given size", async (t) => {
+  const {env, operations} = fixture(t);
+  const {code, text} = await run(env, "onboard", "kkwiki", "frwikiquote", "size=small");
+  assert.equal(code, 0, text);
+  assert.deepEqual(queued(operations).map(({action, wiki}) => `${action} ${wiki}`).sort(), ["qualify frwikiquote", "qualify kkwiki"]);
+  const {wikis} = JSON.parse(fs.readFileSync(env.WIKI_ECON_WIKI_LIFECYCLE_FILE, "utf8"));
+  for (const wiki of ["kkwiki", "frwikiquote"]) assert.equal(wikis[wiki].fleet_resource_class, "small");
+  assert.equal((await run(env, "onboard", "hewiki")).code, 0);
+  assert.equal(queued(operations).length, 3);
+});
+
 test("requests that the admin page would refuse are refused", async (t) => {
   const {env, operations} = fixture(t);
   for (const [words, reason] of [
@@ -89,6 +100,9 @@ test("requests that the admin page would refuse are refused", async (t) => {
     [["prepare", "frwiki"], /Usage/],
     [["retry", "frwiki"], /Usage/],
     [["unknown", "etwiki"], /Usage/],
+    [["onboard", "kkwiki", "size=huge"], /Resource class must be/],
+    [["onboard", "xxwiktionary"], /./],
+    [["onboard", "size=small"], /Usage/],
     [[], /Usage/],
   ]) {
     const {code, text} = await run(env, ...words);

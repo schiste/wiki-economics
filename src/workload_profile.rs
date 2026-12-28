@@ -1,6 +1,5 @@
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
 use std::io::Write;
@@ -8,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 use crate::snapshot_plan::SnapshotPlan;
 use crate::storage::{self, GenerationLayer};
+use capacity_policy::CapacityPolicy;
+
+mod capacity_policy;
 
 const PROFILE_SCHEMA_VERSION: u32 = 3;
 const PREVIOUS_PROFILE_SCHEMA_VERSION: u32 = 2;
@@ -156,30 +158,6 @@ pub(crate) struct WorkloadProfile {
     pub(crate) selection_mode: ProfileSelectionMode,
     pub(crate) signals: WorkloadSignals,
     pub(crate) parameters: WorkloadParameters,
-}
-
-#[derive(Deserialize)]
-struct CapacityPolicy {
-    wikis: BTreeMap<String, WikiCapacityPolicy>,
-}
-
-#[derive(Deserialize)]
-struct WikiCapacityPolicy {
-    qualified_workload_profiles: Vec<WorkloadProfileName>,
-    qualified_workload_bucket_counts: Vec<usize>,
-    maximum_source_workers: usize,
-    #[serde(default = "default_maximum_source_fetches")]
-    maximum_source_fetches: usize,
-    #[serde(default = "default_publication_eligible")]
-    publication_eligible: bool,
-}
-
-fn default_maximum_source_fetches() -> usize {
-    1
-}
-
-fn default_publication_eligible() -> bool {
-    true
 }
 
 pub(crate) fn profile_path(data_dir: &Path, wiki: &str, snapshot: &str) -> Result<PathBuf> {
@@ -400,8 +378,7 @@ impl WorkloadProfile {
         );
         let policy: CapacityPolicy = serde_json::from_str(CAPACITY_POLICY)?;
         let wiki = policy
-            .wikis
-            .get(&self.wiki)
+            .for_profile(self)
             .with_context(|| format!("{} has no production capacity qualification", self.wiki))?;
         ensure!(
             wiki.publication_eligible,
@@ -441,8 +418,7 @@ impl WorkloadProfile {
         }
         let policy: CapacityPolicy = serde_json::from_str(CAPACITY_POLICY)?;
         let wiki = policy
-            .wikis
-            .get(&self.wiki)
+            .for_profile(self)
             .context("production capacity qualification disappeared")?;
         ensure!(
             effective_source_workers <= wiki.maximum_source_workers,
@@ -458,7 +434,7 @@ impl WorkloadProfile {
         effective_source_fetches: usize,
     ) -> Result<()> {
         let policy: CapacityPolicy = serde_json::from_str(CAPACITY_POLICY)?;
-        let Some(wiki) = policy.wikis.get(&self.wiki) else {
+        let Some(wiki) = policy.for_profile(self) else {
             return Ok(());
         };
         ensure!(
@@ -1017,6 +993,32 @@ mod tests {
             ProfileSelectionMode::Automatic,
         );
         assert!(unknown.ensure_compute_qualified_with(true).is_err());
+        // An edition of another project may use the measurement of a larger edition.
+        let mut wiktionary = profile(
+            "frwiktionary",
+            WorkloadProfileName::Small,
+            ProfileSelectionMode::Automatic,
+        );
+        wiktionary.ensure_source_qualified_with(2, true)?;
+        assert!(wiktionary.ensure_source_qualified_with(3, true).is_err());
+        wiktionary.signals.total_compressed_bytes = 15_467_688_816;
+        assert!(wiktionary.ensure_compute_qualified_with(true).is_err());
+        let large_wiktionary = profile(
+            "frwiktionary",
+            WorkloadProfileName::Large,
+            ProfileSelectionMode::Automatic,
+        );
+        assert!(
+            large_wiktionary
+                .ensure_compute_qualified_with(true)
+                .is_err()
+        );
+        let unlisted = profile(
+            "xxwiktionary",
+            WorkloadProfileName::Small,
+            ProfileSelectionMode::Automatic,
+        );
+        assert!(unlisted.ensure_compute_qualified_with(true).is_err());
         let mut unqualified_layout = selected.clone();
         unqualified_layout.parameters.primary_buckets = 64;
         assert!(

@@ -891,7 +891,7 @@ test("one generic onboarding transaction registers and queues any supported proj
   }, lifecycle);
 
   for (const [wiki, mode, expectedAction] of [
-    ["bgwiki", "qualification", "qualify"],
+    ["frwikiquote", "qualification", "qualify"],
     ["kowiki", "manual", "run"],
     ["hiwiki", "scheduled", "run"],
   ]) {
@@ -911,7 +911,7 @@ test("one generic onboarding transaction registers and queues any supported proj
   }
 
   const persisted = JSON.parse(fs.readFileSync(path.join(tempRoot, "wiki-lifecycle.json"), "utf8"));
-  assert.equal(persisted.wikis.bgwiki.refresh, "qualification");
+  assert.equal(persisted.wikis.frwikiquote.refresh, "qualification");
   assert.equal(persisted.wikis.kowiki.refresh, "manual");
   assert.equal(persisted.wikis.hiwiki.refresh, "scheduled");
   assert.deepEqual(persisted.publication_contract.datasets.page_weekly_edits.wikis, ["hiwiki", "kowiki", "nlwiki"]);

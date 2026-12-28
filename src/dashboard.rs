@@ -10,6 +10,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
+use crate::wikimedia_projects::{content_namespaces, counts_in_all_wikipedias};
 use crate::{licensing, storage};
 
 const LARGE_METRIC_BATCH_ROWS: usize = 250_000;
@@ -532,10 +533,13 @@ fn common_meta_with_overrides(
     }
 
     let all_namespaces = namespaces
-        .values()
-        .flat_map(|(values, _)| values.iter().copied())
+        .iter()
+        .filter(|(wiki, _)| counts_in_all_wikipedias(wiki))
+        .flat_map(|(_, (values, _))| values.iter().copied())
         .collect::<BTreeSet<_>>();
-    let all_has_null = namespaces.values().any(|(_, has_null)| *has_null);
+    let all_has_null = namespaces
+        .iter()
+        .any(|(wiki, (_, has_null))| *has_null && counts_in_all_wikipedias(wiki));
     let mut namespaces = namespaces
         .into_iter()
         .flat_map(|(wiki, (values, has_null))| {
@@ -558,8 +562,12 @@ fn common_meta_with_overrides(
         namespaces.push(json!({"wiki": ALL_WIKIS_SCOPE, "page_namespace": Value::Null}));
     }
 
-    let all_min = ranges.values().map(|range| range.0.clone()).min();
-    let all_max = ranges.values().map(|range| range.1.clone()).max();
+    let all_ranges = ranges
+        .iter()
+        .filter(|(wiki, _)| counts_in_all_wikipedias(wiki))
+        .map(|(_, range)| range);
+    let all_min = all_ranges.clone().map(|range| range.0.clone()).min();
+    let all_max = all_ranges.map(|range| range.1.clone()).max();
     let mut ranges = ranges
         .into_iter()
         .map(|(wiki, (mn, mx))| json!({"wiki": wiki, "mn": mn, "mx": mx}))
@@ -612,14 +620,17 @@ fn quarter(month: &str) -> Result<String> {
 }
 
 fn selected_month_row(df: &DataFrame, row: usize, wiki: &str, max_month: &str) -> Result<bool> {
-    Ok(
-        (wiki == ALL_WIKIS_SCOPE || string(df, "wiki", row)?.as_deref() == Some(wiki))
-            && string(df, "year_month", row)?.is_some_and(|month| month.as_str() <= max_month),
-    )
+    Ok(selected_wiki_row(df, row, wiki)?
+        && string(df, "year_month", row)?.is_some_and(|month| month.as_str() <= max_month))
 }
 
 fn selected_wiki_row(df: &DataFrame, row: usize, wiki: &str) -> Result<bool> {
-    Ok(wiki == ALL_WIKIS_SCOPE || string(df, "wiki", row)?.as_deref() == Some(wiki))
+    let row_wiki = string(df, "wiki", row)?;
+    Ok(if wiki == ALL_WIKIS_SCOPE {
+        row_wiki.as_deref().is_none_or(counts_in_all_wikipedias)
+    } else {
+        row_wiki.as_deref() == Some(wiki)
+    })
 }
 
 fn selected_activity_tier_row(
@@ -1375,7 +1386,7 @@ impl VariationScope {
         expected_wiki: &str,
         path: &Path,
     ) -> Result<()> {
-        let columns = VariationColumns::new(batch)?;
+        let columns = VariationColumns::new(batch, expected_wiki)?;
         let chunk_scopes = (0..batch.height())
             .step_by(VARIATION_SCAN_CHUNK_ROWS)
             .collect::<Vec<_>>()
@@ -1426,6 +1437,7 @@ impl VariationScope {
 }
 
 struct VariationColumns<'a> {
+    content: &'static [i64],
     wiki: &'a StringChunked,
     namespace: &'a Column,
     week: &'a StringChunked,
@@ -1437,8 +1449,9 @@ struct VariationColumns<'a> {
 }
 
 impl<'a> VariationColumns<'a> {
-    fn new(batch: &'a DataFrame) -> Result<Self> {
+    fn new(batch: &'a DataFrame, expected_wiki: &str) -> Result<Self> {
         Ok(Self {
+            content: content_namespaces(expected_wiki),
             wiki: batch.column("wiki")?.str()?,
             namespace: batch.column("page_namespace")?,
             week: batch.column("week_start")?.str()?,
@@ -1463,7 +1476,8 @@ impl<'a> VariationColumns<'a> {
             "{} contains rows for unexpected wiki {wiki}",
             path.display()
         );
-        if integer_value(self.namespace.get(row)?, "page_namespace")? != Some(0) {
+        let namespace = integer_value(self.namespace.get(row)?, "page_namespace")?;
+        if !namespace.is_some_and(|namespace| self.content.contains(&namespace)) {
             return Ok(());
         }
         scope.matching_rows = scope
@@ -1658,11 +1672,17 @@ fn variation_cache(
 ) -> Result<Option<VariationScope>> {
     use crate::fingerprint::{self, StageSpec, TrackedPath};
     let receipt = dir.join("receipt.json");
+    // Another set of content namespaces selects other pages.
+    let content = match content_namespaces(wiki) {
+        [0] => String::new(),
+        spaces => format!("-content{spaces:?}"),
+    };
+    let algorithm_version = format!("weekly-top-20-v1{content}");
     let spec = StageSpec {
         stage: "dashboard_variation",
         scope: wiki,
         selected_snapshot: None,
-        algorithm_version: "weekly-top-20-v1",
+        algorithm_version: &algorithm_version,
     };
     let input = format!("{wiki}/page_weekly_edits.parquet");
     let inputs = [TrackedPath::new(&input, output_dir.join(&input))];
@@ -1697,7 +1717,9 @@ fn edit_variation_artifact(
     let mut scopes = BTreeMap::new();
     for wiki in dashboard_wikis {
         let scope = variation_for_publication(output_dir, wiki)?;
-        all.merge(&scope)?;
+        if counts_in_all_wikipedias(wiki) {
+            all.merge(&scope)?;
+        }
         scopes.insert(wiki.clone(), scope);
     }
     all.top.sort_by(variation_order);
@@ -2642,6 +2664,25 @@ mod tests {
             meta.namespaces
                 .contains(&json!({"wiki":"awiki", "page_namespace": Value::Null}))
         );
+        let mixed = df!(
+            "wiki" => &["awiki", "frwiktionary"],
+            "year_month" => &["2026-02", "2026-01"],
+            "page_namespace" => &[0_i32, 100],
+        )
+        .expect("mixed project columns have equal lengths");
+        let meta = common_meta(&mixed, Some(&mixed))?;
+        assert_eq!(
+            meta.ranges.last(),
+            Some(&json!({"wiki":ALL_WIKIS_SCOPE, "mn":"2026-02", "mx":"2026-02"}))
+        );
+        assert!(
+            !meta
+                .namespaces
+                .contains(&json!({"wiki":ALL_WIKIS_SCOPE, "page_namespace": 100}))
+        );
+        assert!(selected_wiki_row(&mixed, 0, ALL_WIKIS_SCOPE)?);
+        assert!(!selected_wiki_row(&mixed, 1, ALL_WIKIS_SCOPE)?);
+        assert!(selected_wiki_row(&mixed, 1, "frwiktionary")?);
         let bounded = common_meta_with_overrides(
             &range,
             None,

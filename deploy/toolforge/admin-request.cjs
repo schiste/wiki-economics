@@ -14,7 +14,8 @@ const {Readable, Writable} = require("node:stream");
 const {qualificationCandidates, readLifecycle, registryRevision} = require("../../site/admin-lifecycle.cjs");
 
 const USAGE = `Usage: admin-request.cjs COMMAND [ARGUMENTS] [wait]
-  onboard WIKI                          register a new language, hidden, and test it
+  onboard WIKI.. [size=SIZE]            register new languages, hidden, and test them
+                                        (small, medium_large or isolated)
   test WIKI                             test a hidden language again
   promote WIKI run=RUN [METRIC=ROWS..]  publish one tested run and schedule updates
   prepare WIKI MONTH                    prepare a live language for one month
@@ -29,7 +30,7 @@ function adminCall([command, subject, ...rest], env) {
   if (command === "status" && !subject) return {action: "status"};
   if (!subject) throw new Error(USAGE);
   switch (command) {
-    case "onboard": return {action: "onboard-wiki", params: {wiki: subject, mode: "qualification"}};
+    case "onboard": return {action: "onboard-wiki", params: {wiki: subject, mode: "qualification", resourceClass: options.size}};
     case "test": return {action: "qualify", params: {wiki: subject}};
     case "cancel": return {action: "cancel", params: {requestId: subject}};
     case "prepare":
@@ -94,7 +95,13 @@ async function finalRecord(directory, requestId, pauseMs) {
 
 async function main(argv, env) {
   const wait = argv.at(-1) === "wait";
-  const call = adminCall(wait ? argv.slice(0, -1) : argv, env);
+  const words = wait ? argv.slice(0, -1) : argv;
+  // Workers block registration while they run, so several languages go in one call.
+  const settings = words.slice(1).filter((word) => word.includes("="));
+  const [call, ...more] = words[0] === "onboard" && words.length > 1
+    ? words.slice(1).filter((word) => !word.includes("=")).map((wiki) => adminCall(["onboard", wiki, ...settings], env))
+    : [adminCall(words, env)];
+  if (!call) throw new Error(USAGE);
   // Local mode is for this process only; the web server keeps its login.
   Object.assign(env, {
     WIKI_ECON_ENV: "local",
@@ -102,7 +109,8 @@ async function main(argv, env) {
     WIKI_ECON_ADMIN_AUTH_MODE: "none",
     WIKI_ECON_ADMIN_EXECUTION_MODE: "queue",
   });
-  const answer = await send(require("../../site/admin-server.cjs"), call);
+  const server = require("../../site/admin-server.cjs");
+  const answer = await send(server, call);
   if (call.action === "status") {
     const {queued, running} = answer.adminOperations;
     for (const {state, requestId} of [...running, ...queued]) console.log(`${state} ${requestId}`);
@@ -111,12 +119,21 @@ async function main(argv, env) {
   }
   const requestId = answer.requestId || answer.operation.requestId;
   console.log(`accepted ${requestId}`);
+  const requestIds = [requestId];
+  for (const next of more) {
+    requestIds.push((await send(server, next)).requestId);
+    console.log(`accepted ${requestIds.at(-1)}`);
+  }
   if (!wait) return 0;
   const operations = env.WIKI_ECON_ADMIN_OPERATION_DIR || path.join(env.WIKI_ECON_OUTPUT_DIR, "_admin", "operations");
   const pauseMs = Number(env.WIKI_ECON_ADMIN_REQUEST_POLL_MS || 20_000);
-  const record = await finalRecord(path.join(operations, "history"), requestId, pauseMs);
-  console.log(`${record.state} ${requestId} ${record.errorSummary || record.error || ""}`.trim());
-  return record.state === "succeeded" ? 0 : 1;
+  let failures = 0;
+  for (const id of requestIds) {
+    const record = await finalRecord(path.join(operations, "history"), id, pauseMs);
+    console.log(`${record.state} ${id} ${record.errorSummary || record.error || ""}`.trim());
+    if (record.state !== "succeeded") failures += 1;
+  }
+  return failures ? 1 : 0;
 }
 
 main(process.argv.slice(2), process.env).then(

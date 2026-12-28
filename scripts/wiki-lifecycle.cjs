@@ -2,10 +2,10 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const {WIKI_NAME} = require("./lib/wikimedia-projects.cjs");
 
 const PUBLICATION_STATES = new Set(["published", "hidden", "retired"]);
 const REFRESH_STATES = new Set(["scheduled", "manual", "paused", "qualification"]);
-const WIKI_NAME = /^[a-z0-9_]+wiki$/;
 const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATASET_NAME = /^[a-z][a-z0-9_]*$/;
 const FLEET_RESOURCE_CLASSES = new Set(["small", "medium_large", "isolated"]);

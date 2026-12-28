@@ -3,6 +3,7 @@
 
 const {streamFile} = require("./file-response.cjs");
 const {createMetricCache} = require("./metric-cache.cjs");
+const {WIKI_NAME, WIKI_PATTERN} = require("../scripts/lib/wikimedia-projects.cjs");
 
 // Public, read-only machine interfaces for the published wiki-economics data.
 // This module deliberately uses the publication manifest as its allow-list:
@@ -24,6 +25,8 @@ const MCP_SUPPORTED_PROTOCOLS = new Set([
   "2025-11-25",
   "2024-11-05",
 ]);
+const WIKI_METRIC_FILE = new RegExp(`^(${WIKI_PATTERN})/([a-z0-9_]+)\\.parquet$`);
+const WIKI_PATROL_FILE = new RegExp(`^(?:(${WIKI_PATTERN})/)?patrol\\.parquet$`);
 const MAX_MCP_BODY_BYTES = 1024 * 1024;
 const MAX_MCP_BATCH_MESSAGES = 64;
 const RATE_WINDOW_MS = 1_000;
@@ -103,7 +106,7 @@ const TOOL_DEFINITIONS = [
       type: "object",
       properties: {
         dataset: {type: "string", pattern: "^[a-z0-9_]+$", description: "Metric or JSON dataset identifier."},
-        wiki: {type: "string", pattern: "^[a-z0-9_]+wiki$", description: "Optional wiki-specific partition."},
+        wiki: {type: "string", pattern: WIKI_NAME.source, description: "Optional wiki-specific partition."},
       },
       required: ["dataset"],
       additionalProperties: false,
@@ -123,7 +126,7 @@ const TOOL_DEFINITIONS = [
       type: "object",
       properties: {
         dataset: {type: "string", pattern: "^[a-z0-9_]+$"},
-        wiki: {type: "string", pattern: "^[a-z0-9_]+wiki$"},
+        wiki: {type: "string", pattern: WIKI_NAME.source},
         from: {type: "string", description: "Inclusive YYYY, YYYY-MM, or ISO date boundary."},
         to: {type: "string", description: "Inclusive YYYY, YYYY-MM, or ISO date boundary."},
         granularity: {type: "string", enum: ["year", "month"]},
@@ -143,7 +146,7 @@ const TOOL_DEFINITIONS = [
     description: "Return a compact situation card for a published wiki: freshness, headline metrics, trends, ratios, movers, quality flags, and drill-down links.",
     inputSchema: {
       type: "object",
-      properties: {wiki: {type: "string", pattern: "^[a-z0-9_]+wiki$"}},
+      properties: {wiki: {type: "string", pattern: WIKI_NAME.source}},
       required: ["wiki"],
       additionalProperties: false,
     },
@@ -154,7 +157,7 @@ const TOOL_DEFINITIONS = [
     description: "Compatibility alias for get_wiki_briefing; return the compact situation card for one published wiki.",
     inputSchema: {
       type: "object",
-      properties: {wiki: {type: "string", pattern: "^[a-z0-9_]+wiki$"}},
+      properties: {wiki: {type: "string", pattern: WIKI_NAME.source}},
       required: ["wiki"],
       additionalProperties: false,
     },
@@ -189,7 +192,7 @@ const TOOL_DEFINITIONS = [
       type: "object",
       properties: {
         dataset: {type: "string", pattern: "^[a-z0-9_]+$"},
-        wikis: {type: "array", minItems: 2, maxItems: MAX_METRIC_WIKIS, items: {type: "string", pattern: "^[a-z0-9_]+wiki$"}},
+        wikis: {type: "array", minItems: 2, maxItems: MAX_METRIC_WIKIS, items: {type: "string", pattern: WIKI_NAME.source}},
         granularity: {type: "string", enum: ["year", "month"]},
       },
       required: ["dataset", "wikis"],
@@ -373,7 +376,7 @@ function jsonRpcResult(id, result) {
 }
 
 function validWiki(wiki) {
-  return typeof wiki === "string" && /^[a-z0-9_]+wiki$/.test(wiki);
+  return typeof wiki === "string" && WIKI_NAME.test(wiki);
 }
 
 function validDataset(dataset) {
@@ -1450,7 +1453,7 @@ function classifyArtifact(name, metricsById, publishedWikis) {
     return {kind: "merged_metric", dataset: rootMetric[1], wiki: null};
   }
 
-  const wikiMetric = /^([a-z0-9_]+wiki)\/([a-z0-9_]+)\.parquet$/.exec(name);
+  const wikiMetric = WIKI_METRIC_FILE.exec(name);
   if (wikiMetric && publishedWikis.has(wikiMetric[1]) && metricsById.has(wikiMetric[2])) {
     return {kind: "wiki_metric", dataset: wikiMetric[2], wiki: wikiMetric[1]};
   }
@@ -2346,7 +2349,7 @@ function createMachineApi(options = {}) {
         }]),
       };
     }
-    const patrolArtifact = /^(?:([a-z0-9_]+wiki)\/)?patrol\.parquet$/.exec(name);
+    const patrolArtifact = WIKI_PATROL_FILE.exec(name);
     if (patrolArtifact) {
       const applicability = WIKI_METRIC_QUALITY[patrolArtifact[1]]?.patrol_applicability || PATROL_APPLICABILITY.UNKNOWN;
       extraHeaders = {

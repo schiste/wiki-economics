@@ -9,6 +9,17 @@
     "evidence": "docs/evidence/toolforge-large-workload-profile-admission-2026-09-09.json",
     "rollback": "Remove large from the affected wiki allowlist; incomplete work remains publication-invisible and returns to quarantine."
   },
+  "smaller_editions": {
+    "policy_version": "measured-size-coverage-v1",
+    "applies_to": "Editions listed in config/wikimedia-projects.json that have no entry of their own below. They use the entry of measured_wiki while their source is no bigger than what was measured there.",
+    "measured_wiki": "eswiki",
+    "measured_snapshot": "2026-11",
+    "measured_workload_profile": "small",
+    "measured_compressed_bytes": 15467688815,
+    "measured_source_count": 26,
+    "measured_peak_memory_bytes": 3212476416,
+    "rollback": "Set measured_compressed_bytes to 0; editions without their own entry are then refused until each is measured."
+  },
   "wikis": {
     "dewiki": {
       "qualification_status": "promoted",
