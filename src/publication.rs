@@ -7101,7 +7101,7 @@ fn validate_editor_identity_semantics(
                         (
                             period.identified_edits,
                             period.excluded_edits,
-                            period.one_ip_address,
+                            period.one_known_actor,
                         ),
                     )
                 })
@@ -7138,7 +7138,7 @@ fn validate_editor_identity_semantics(
             total_edits = total_edits
                 .checked_add(edit_count)
                 .context("editor edit total overflow")?;
-            let (identified_edits, excluded_edits, one_ip_address) = coverage_by_period
+            let (identified_edits, excluded_edits, one_known_actor) = coverage_by_period
                 .get(&(month, user_type))
                 .copied()
                 .unwrap_or((edit_count, 0, false));
@@ -7153,7 +7153,7 @@ fn validate_editor_identity_semantics(
             if user_type == "anonymous" {
                 several_addresses_seen |= editor_count > 1;
                 if editor_count == 1
-                    && !one_ip_address
+                    && !one_known_actor
                     && identified_edits >= SUBSTANTIAL_ANONYMOUS_EDITS
                     && single_address_month
                         .as_ref()
@@ -7167,7 +7167,7 @@ fn validate_editor_identity_semantics(
     // Lost identities leave one editor in every month. One busy address in one
     // month of a small wiki is real, as on tywiki in January 2014. The report
     // proves it when it saw the same valid IP address on every edit, as on
-    // sqwiktionary in July 2019 with 1,683 edits.
+    // sqwiktionary in July 2019 with 1,683 edits, or MediaWiki's own script.
     if let Some((month, identified_edits)) = single_address_month {
         ensure!(
             several_addresses_seen && identified_edits < IMPLAUSIBLE_SINGLE_ADDRESS_EDITS,
@@ -9419,7 +9419,7 @@ mod tests {
                 total_edits: SUBSTANTIAL_ANONYMOUS_EDITS,
                 identified_edits: 0,
                 excluded_edits: SUBSTANTIAL_ANONYMOUS_EDITS,
-                one_ip_address: false,
+                one_known_actor: false,
             }],
         };
         validate_editor_identity_semantics(&path, Some(&coverage))?;
@@ -9438,7 +9438,7 @@ mod tests {
         coverage.periods[0].identified_edits = IMPLAUSIBLE_SINGLE_ADDRESS_EDITS;
         coverage.periods[0].excluded_edits = 0;
         assert!(validate_editor_identity_semantics(&path, Some(&coverage)).is_err());
-        coverage.periods[0].one_ip_address = true;
+        coverage.periods[0].one_known_actor = true;
         validate_editor_identity_semantics(&path, Some(&coverage))?;
         Ok(())
     }

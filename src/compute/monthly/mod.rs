@@ -23,6 +23,10 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use tracing::info;
 
+/// MediaWiki's own name for the edits of its page title conversion, which has
+/// no account. It made every anonymous edit on cowiktionary in February 2006.
+const CONVERSION_SCRIPT: &str = "Conversion script";
+
 pub(crate) const EDITOR_IDENTITY_REPORT: &str = "editor_identity_coverage.json";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -32,10 +36,14 @@ pub(crate) struct EditorIdentityCoveragePeriod {
     pub(crate) total_edits: u64,
     pub(crate) identified_edits: u64,
     pub(crate) excluded_edits: u64,
-    /// All identified anonymous edits carry the same valid IP address. The
-    /// address itself is not recorded.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) one_ip_address: bool,
+    /// All identified anonymous edits carry the same valid IP address, or the
+    /// name of `CONVERSION_SCRIPT`. The address itself is not recorded.
+    #[serde(
+        default,
+        alias = "one_ip_address",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub(crate) one_known_actor: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -150,15 +158,16 @@ pub(super) fn editor_identity_coverage_frame_lazy(base: LazyFrame) -> Result<Dat
         .map_err(Into::into)
 }
 
-/// Whether every identified edit of a row carries one and the same IP address.
-fn is_one_ip_address(frame: &DataFrame, row: usize, identified_edits: u64) -> Result<bool> {
+/// Whether every identified edit of a row carries one and the same IP address
+/// or comes from MediaWiki's conversion script.
+fn is_one_known_actor(frame: &DataFrame, row: usize, identified_edits: u64) -> Result<bool> {
     let first = frame.column("first_actor")?;
     let last = frame.column("last_actor")?.str()?.get(row);
     let actor_edits = frame.column("actor_edits")?.u32()?.get(row).unwrap_or(0);
     Ok(first.str()?.get(row).is_some_and(|actor| {
         last == Some(actor)
             && u64::from(actor_edits) == identified_edits
-            && actor.parse::<IpAddr>().is_ok()
+            && (actor == CONVERSION_SCRIPT || actor.parse::<IpAddr>().is_ok())
     }))
 }
 
@@ -204,10 +213,10 @@ pub(super) fn write_editor_identity_coverage(
                     .get(row)
                     .context("identity coverage excluded total is null")?,
             ),
-            one_ip_address: false,
+            one_known_actor: false,
         };
-        period.one_ip_address = period.user_type == "anonymous"
-            && is_one_ip_address(&frame, row, period.identified_edits)?;
+        period.one_known_actor = period.user_type == "anonymous"
+            && is_one_known_actor(&frame, row, period.identified_edits)?;
         anyhow::ensure!(
             period.total_edits == period.identified_edits + period.excluded_edits,
             "editor identity coverage does not conserve edits"
@@ -415,7 +424,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_ip_address_is_proven_only_when_every_edit_carries_it() -> Result<()> {
+    fn one_known_actor_is_proven_only_when_every_edit_carries_it() -> Result<()> {
         let missing = None::<&str>;
         for (user_type, actors, proven) in [
             ("anonymous", [Some("192.0.2.1"), Some("192.0.2.1")], true),
@@ -425,6 +434,16 @@ mod tests {
                 true,
             ),
             ("anonymous", [Some("192.0.2.1"), Some("192.0.2.2")], false),
+            (
+                "anonymous",
+                [Some(CONVERSION_SCRIPT), Some(CONVERSION_SCRIPT)],
+                true,
+            ),
+            (
+                "anonymous",
+                [Some(CONVERSION_SCRIPT), Some("192.0.2.1")],
+                false,
+            ),
             ("anonymous", [Some("unknown"), Some("unknown")], false),
             ("anonymous", [Some(""), Some("")], false),
             ("anonymous", [missing, missing], false),
@@ -442,10 +461,10 @@ mod tests {
             write_editor_identity_coverage("sqwiktionary", None, output.path(), vec![frame])?;
             let report = read_editor_identity_coverage(output.path(), "sqwiktionary")?
                 .context("the report was just written")?;
-            assert_eq!(report.periods[0].one_ip_address, proven, "{actors:?}");
+            assert_eq!(report.periods[0].one_known_actor, proven, "{actors:?}");
             let text =
                 fs::read_to_string(editor_identity_report_path(output.path(), "sqwiktionary"))?;
-            assert_eq!(text.contains("one_ip_address"), proven);
+            assert_eq!(text.contains("one_known_actor"), proven);
             assert!(!text.contains("192.0.2.1"));
         }
         Ok(())
