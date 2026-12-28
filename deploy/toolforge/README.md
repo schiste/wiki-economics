@@ -260,7 +260,9 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   edition keeps its previous report and the admin page shows a warning.
   The daily `wiki-econ-log-trim` job shortens every `wiki-econ-*.out` and
   `wiki-econ-*.err` log above 10 MiB to its newest 2 MiB. Logs written to in the
-  last three minutes wait until the next day.
+  last three minutes wait until the next day. It also deletes job and run logs
+  older than 60 days and temporary files abandoned for 7 days, and keeps the
+  last 30 versions of the language list in `backups/wiki-lifecycle/`.
   Scheduled production refresh still defaults `RAYON_NUM_THREADS` and
   `POLARS_MAX_THREADS` to `1`, matching its one-CPU request. The isolated
   four-CPU pipeline wrappers set both pools and the governor thread ceiling to

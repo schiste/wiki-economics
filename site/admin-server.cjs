@@ -1289,7 +1289,8 @@ function readRefreshStatus() {
   } catch {
     lastSuccessfulPublication = null;
   }
-  return { schedule: REFRESH_SCHEDULE, last, history, lastSuccessful, lastSuccessfulPublication };
+  const schedulerCheck = readJsonFile(path.join(FLEET_QUEUE_DIR, "last-check.json"));
+  return { schedulerCheck, schedule: REFRESH_SCHEDULE, last, history, lastSuccessful, lastSuccessfulPublication };
 }
 
 function readArtifactScrubStatus() {
@@ -1349,7 +1350,7 @@ function readyCandidateSupersedesTask(wiki, task) {
 }
 
 function readFleetStatus(now = Date.now()) {
-  const pendingEntries = directoryJsonEntries(path.join(FLEET_QUEUE_DIR, "pending"));
+  const pendingEntries = directoryJsonEntries(path.join(FLEET_QUEUE_DIR, "pending"), { limit: 1000 });
   const leaseEntries = directoryJsonEntries(path.join(FLEET_QUEUE_DIR, "leases"), { directories: true });
   const quarantineEntries = directoryJsonEntries(path.join(FLEET_QUEUE_DIR, "quarantine"), { limit: 25 });
   const failureEntries = directoryJsonEntries(path.join(FLEET_QUEUE_DIR, "failures"), { limit: 25 });

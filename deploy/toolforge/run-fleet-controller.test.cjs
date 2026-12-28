@@ -57,6 +57,8 @@ test("controller accepts a clean per-wiki discovery report", () => {
   const result = run(state);
   assert.equal(result.status, 0, result.stdout + "\n" + result.stderr);
   assert.match(result.stdout, /\{"scheduled":1,"failures":\[\]\}/);
+  const check = JSON.parse(fs.readFileSync(path.join(state.root, "output/_fleet/last-check.json"), "utf8"));
+  assert.ok(Date.now() / 1000 - check.finished_at_unix < 60);
 });
 
 test("controller marks partial discovery as failed after reporting successful work", () => {

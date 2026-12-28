@@ -3,6 +3,7 @@
 // them. Run daily by wiki-econ-log-trim; see README.md.
 const fs = require("node:fs");
 const path = require("node:path");
+const {tidy} = require("./tidy.cjs");
 
 const LIMIT = 10 * 1024 * 1024;
 const KEEP = 2 * 1024 * 1024;
@@ -39,7 +40,7 @@ function trimLogs(directory, options) {
 if (require.main === module) {
   const directory = process.argv[2];
   if (!directory) throw new Error("Usage: trim-logs.cjs <directory>");
-  console.log(JSON.stringify({type: "log_trim", ...trimLogs(directory)}));
+  console.log(JSON.stringify({type: "log_trim", ...trimLogs(directory), ...tidy(directory)}));
 }
 
 module.exports = {trimLogs};

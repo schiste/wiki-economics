@@ -95,12 +95,25 @@ The controller runs on the monthly release-window schedule above and resolves
 every scheduled wiki separately. If one wiki cannot be resolved, it records
 that failure and continues checking the rest; the controller job reports the
 partial failure after preserving successful queue writes. Workers retry at
-their fixed cadence, and the publisher checks for ready candidates every two
-hours. Operators can inspect `pending`, `leases`, `failures`, `quarantine`,
+their fixed cadence.
+
+Every publication covers all languages. A worker therefore publishes at once
+when it has nothing left to do, and while busy only when a request has waited
+two hours. On Toolforge, `wiki-econ-publish-ready` is also scheduled every two
+hours. It stops within seconds when nothing changed since a full run found
+nothing to do (`publication-check.cjs`), and still runs in full once a day.
+
+A language that failed three times is parked. Each controller run puts parked
+languages back in the queue after 20 hours, at most three times for the same
+month (`second-chance.cjs`). After that an operator decides. The public health
+check turns critical when the controller has not run for four days.
+
+Operators can inspect `pending`, `leases`, `failures`, `quarantine`,
 `completed`, and `notifications/ready` without scanning candidate trees.
 `wiki-econ fleet-recover` is an explicit, idempotent stale-lease pass. The old
 monolithic refresh and stage jobs remain on-demand recovery tools.
 
 `load-scheduled-jobs.sh` loads the monthly-window discovery controller, fixed
-workers, and publisher from the explicit schedule allowlist. It removes legacy
-per-wiki jobs and leaves one-off pipeline definitions on-demand.
+workers, and maintenance jobs from the explicit schedule allowlist. It removes
+legacy per-wiki jobs, leaves one-off pipeline definitions on-demand and keeps a
+schedule that an operator gave to an on-demand job, such as the publisher.
