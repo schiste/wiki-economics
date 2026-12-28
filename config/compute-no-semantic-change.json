@@ -600,6 +600,12 @@
       "paths": ["src/compute/monthly/mod.rs"],
       "reason": "Record in the identity coverage report whether a month's anonymous edits all carry one valid IP address; metric formulas, rows and artifact bytes remain unchanged.",
       "base_commit": "61e53ae5a6a8b3c7df574f315d111e61a7ee8388"
+    },
+    {
+      "family": "monthly",
+      "paths": ["src/compute/monthly/mod.rs"],
+      "reason": "Let the identity coverage report also recognise MediaWiki's conversion script as one known editor; metric formulas, rows and artifact bytes remain unchanged.",
+      "base_commit": "b5cad3fdca24868a2d05589c1e89802e38bef71c"
     }
   ]
 }
