@@ -11936,8 +11936,14 @@ mod tests {
             retain_inputs(data, output, &fixture.lifecycle_path, &wikis, true)
         };
         let manifest = storage::generation_manifest_path(data, "nlwiki", "2026-03")?;
+        assert!(!inputs_still_needed(output, "nlwiki")?);
         fixture.ready_candidate("first")?;
         publish("publish-first")?;
+        let index = ready_index_path(output, "nlwiki");
+        let hidden = index.with_extension("hidden");
+        fs::rename(&index, &hidden)?;
+        assert!(!inputs_still_needed(output, "nlwiki")?);
+        fs::rename(&hidden, &index)?;
 
         let lock = output.join("_prepare-locks/nlwiki.lock");
         fs::create_dir_all(&lock)?;
