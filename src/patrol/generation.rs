@@ -389,7 +389,7 @@ fn remove_spool_tree(root: &Path, kind: &str) -> Result<()> {
     Ok(())
 }
 
-fn remove_directory_tree(path: &Path) -> Result<()> {
+pub(super) fn remove_directory_tree(path: &Path) -> Result<()> {
     let context = format!(
         "failed to remove committed patrol scratch directory {}",
         path.display()
@@ -760,7 +760,7 @@ pub(super) fn preflight<T: PatrolTransport + ?Sized>(
     Ok(())
 }
 
-fn publish_current_pointer(
+pub(super) fn publish_current_pointer(
     data_dir: &Path,
     wiki: &str,
     generation: &PatrolGeneration,

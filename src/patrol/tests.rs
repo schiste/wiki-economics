@@ -4039,3 +4039,41 @@ fn mounted_logging_dump_is_read_without_a_download() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_rebuild_hands_its_review_files_over_to_production() -> Result<()> {
+    let (staged, production) = (TestDir::new()?, TestDir::new()?);
+    let fetch = |data: &Path, dump: &str| {
+        let bytes = gzip_bytes(dump)?;
+        let status = completed_dump_status("testwiki-20260901-pages-logging.xml.gz", &bytes);
+        let groups = vec![json!({"query": {"usergroups": []}})];
+        let transport =
+            FakePatrolTransport::new(vec![bytes], groups).with_dump_statuses(vec![status]);
+        generation::fetch(&transport, "testwiki", "2026-08", data)
+    };
+    let hand_over = || hand_over_sources(staged.path(), production.path(), "testwiki", "2026-08");
+    let manifest = |data: &Path| -> Result<Vec<u8>> {
+        let path = generation::manifest_path(data, "testwiki", "2026-08")?;
+        Ok(fs::read(path)?)
+    };
+
+    hand_over()?;
+    assert!(!generation::exists(
+        production.path(),
+        "testwiki",
+        "2026-08"
+    ));
+
+    for dump in [
+        "<mediawiki></mediawiki>",
+        "<mediawiki><logitem><type>move</type></logitem></mediawiki>",
+    ] {
+        fetch(staged.path(), dump)?;
+        let computed_from = manifest(staged.path())?;
+        hand_over()?;
+        assert_eq!(manifest(production.path())?, computed_from);
+        generation::load(production.path(), "testwiki", "2026-08")?;
+        assert!(!generation::exists(staged.path(), "testwiki", "2026-08"));
+    }
+    Ok(())
+}

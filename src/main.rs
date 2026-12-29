@@ -1513,6 +1513,7 @@ fn run_with_ops(cli: Cli, ops: &impl ApplicationOps) -> Result<()> {
             target_data_dir,
         } => {
             storage::materialize_generation_snapshot(&data_dir, &target_data_dir, &wiki, &version)?;
+            patrol::hand_over_sources(&data_dir, &target_data_dir, &wiki, &version)?;
             println!("materialized {wiki} {version}");
         }
 
