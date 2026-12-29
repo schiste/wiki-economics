@@ -242,14 +242,17 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   or malformed status raises a public freshness alert and blocks later
   publication until a successful scrub. This job does not deploy or republish
   data.
-  Candidate preparation also counts article edits by theme for the growth rings
+  Candidate preparation also counts edits by direction for the growth rings
   on `/experiments` (stage `article_themes`). It reuses the edits already
   ingested, and reads only the subject of each article from the weekly search
   dump mounted under `/public/dumps`, plus the subject topics in
   `data/article-topics/2024-07/`. The report, `article_themes.json`, sits next to
   the edition's other results and is published or rolled back with them. It is
   written only when every month equals the article edits in `gdp.parquet`, for
-  people and for bots. If the count fails, the edition is still published and
+  people and for bots. Wikipedia and Wikiquote are divided by topic, Wiktionary
+  by the language names in `config/wiktionary-languages.json`, and Wikisource by
+  the namespaces in `config/wikisource-sections.json`; Wikibooks has no trees.
+  If the count fails, the edition is still published and
   keeps its previous themes; the admin page then shows a warning. Themes are
   defined in `config/article-themes.json`; after changing them, use "Rebuild
   everything" on each language.

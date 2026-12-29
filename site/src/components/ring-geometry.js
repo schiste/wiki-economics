@@ -1,14 +1,5 @@
-/** The directions of a tree, clockwise from the top. Ids match config/article-themes.json. */
-export const THEMES = [
-  {id: "people", label: "Biographies"},
-  {id: "media", label: "Film, music & games"},
-  {id: "sport", label: "Sport"},
-  {id: "arts", label: "Arts & ideas"},
-  {id: "places", label: "Places"},
-  {id: "society", label: "History & society"},
-  {id: "science", label: "Science & tech"},
-  {id: "other", label: "Other"},
-];
+/** Every tree has the same number of directions, whatever they stand for. */
+const DIRECTIONS = 8;
 
 /** All themes of each year together. */
 export function yearlyTotals({people, bots}) {
@@ -22,7 +13,7 @@ export function yearlyTotals({people, bots}) {
  * not look larger than it is. The furthest theme reaches 1.
  */
 export function growthRings({people, bots}) {
-  let total = Array(THEMES.length).fill(0);
+  let total = Array(DIRECTIONS).fill(0);
   const rings = people.map((row, i) => {
     const inner = total;
     const middle = inner.map((edits, theme) => edits + row[theme]);
@@ -37,7 +28,7 @@ export function growthRings({people, bots}) {
 
 /** Position on the axis of a theme; the first theme points up and the others follow clockwise. */
 export function ringPoint(radius, theme) {
-  const angle = (theme / THEMES.length) * 2 * Math.PI - Math.PI / 2;
+  const angle = (theme / DIRECTIONS) * 2 * Math.PI - Math.PI / 2;
   return [radius * Math.cos(angle), radius * Math.sin(angle)];
 }
 

@@ -33,13 +33,17 @@ fn write_table(path: &Path, columns: Vec<Column>) -> Result<()> {
     Ok(())
 }
 
-fn edit(revision: usize, (day, page, namespace, bot): (&str, &str, &str, &str)) -> String {
+fn edit(
+    wiki: &str,
+    revision: usize,
+    (day, page, namespace, bot): (&str, &str, &str, &str),
+) -> String {
     let revision = revision.to_string();
     let time = format!("{day} 12:00:00.0");
     let title = format!("Page {page}");
     let mut row = vec![""; schema::COLUMNS.len()];
     for (name, value) in [
-        ("wiki_db", WIKI),
+        ("wiki_db", wiki),
         ("event_entity", "revision"),
         ("event_type", "create"),
         ("event_timestamp", &time),
@@ -71,6 +75,7 @@ fn edit(revision: usize, (day, page, namespace, bot): (&str, &str, &str, &str)) 
 
 /// A computed edition, its search dump, and the subject table.
 struct Fixture {
+    wiki: &'static str,
     root: TestDir,
     data: PathBuf,
     output: PathBuf,
@@ -79,6 +84,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Result<Self> {
+        Self::of(WIKI)
+    }
+
+    fn of(wiki: &'static str) -> Result<Self> {
         init_test_tracing();
         let root = TestDir::new()?;
         let folder = |name: &str| root.path().join(name);
@@ -98,15 +107,16 @@ impl Fixture {
         let rows: String = edits
             .into_iter()
             .enumerate()
-            .map(|(i, row)| edit(i + 1, row))
+            .map(|(i, row)| edit(wiki, i + 1, row))
             .collect();
         write_bz2(
-            &data.join("raw/tinywiki/2024-02.tinywiki.all-time.tsv.bz2"),
+            &data.join(format!("raw/{wiki}/2024-02.{wiki}.all-time.tsv.bz2")),
             &rows,
         )?;
-        ingest::ingest_wiki_snapshot(WIKI, SNAPSHOT, &data)?;
-        compute::compute_all_for_snapshot(WIKI, SNAPSHOT, &data, &candidate)?;
+        ingest::ingest_wiki_snapshot(wiki, SNAPSHOT, &data)?;
+        compute::compute_all_for_snapshot(wiki, SNAPSHOT, &data, &candidate)?;
         let fixture = Self {
+            wiki,
             root,
             data,
             output,
@@ -170,14 +180,14 @@ impl Fixture {
             .path()
             .join("dumps")
             .join(week)
-            .join("index_name=tinywiki_content");
+            .join(format!("index_name={}_content", self.wiki));
         write_bz2(&folder.join("part-0.json.bz2"), text)?;
         Ok(fs::write(folder.join("_SUCCESS"), "")?)
     }
 
     fn request(&self) -> ThemeRequest<'_> {
         ThemeRequest {
-            wiki: WIKI,
+            wiki: self.wiki,
             snapshot: SNAPSHOT,
             data_dir: &self.data,
             output_dir: &self.output,
@@ -193,7 +203,7 @@ impl Fixture {
     }
 
     fn report(&self) -> Result<Value> {
-        let path = self.candidate.join(WIKI).join(REPORT_FILE);
+        let path = self.candidate.join(self.wiki).join(REPORT_FILE);
         Ok(serde_json::from_slice(&fs::read(path)?)?)
     }
 }
@@ -281,8 +291,8 @@ fn a_failed_count_keeps_the_previous_report_and_never_fails_the_candidate() -> R
     let kept: Value = serde_json::from_slice(&fs::read(published.join(REPORT_FILE))?)?;
     assert_eq!(fixture.report()?, kept);
 
-    // Themes describe encyclopedia articles, so another project gets no report at all.
-    let wiki = "frwiktionary";
+    // The chapters of a textbook have no themes, so Wikibooks gets no report at all.
+    let wiki = "frwikibooks";
     for folder in [&fixture.output, &fixture.candidate] {
         fs::create_dir_all(folder.join(wiki))?;
     }
@@ -295,8 +305,67 @@ fn a_failed_count_keeps_the_previous_report_and_never_fails_the_candidate() -> R
 
     let totals = vec![[0; 2]; month_index(SNAPSHOT).context("month")? + 1];
     let partitions = edits::published_partitions(fixture.request(), totals.len())?;
-    let counts = edits::count(&partitions, &[], &[], totals.len())?;
-    let mismatch = Report::new(fixture.request(), String::new(), &counts, &totals);
+    let counts = edits::count(
+        &partitions,
+        &Placement::Pages(Vec::new()),
+        &[0],
+        &[],
+        totals.len(),
+    )?;
+    let mismatch = Report::new(fixture.request(), String::new(), &[], &counts, &totals);
     assert!(mismatch.is_err_and(|error| error.to_string().contains("[4, 0] is not [0, 0]")));
+    Ok(())
+}
+
+#[test]
+fn a_wiktionary_page_belongs_to_the_languages_it_describes() -> Result<()> {
+    let read = languages::page_themes("frwiktionary")?;
+    let page = |fields: &str| read(format!("{{{fields}, \"title\": \"mot\"}}").as_bytes());
+    // own, germanic, romance, slavic, europe, asia, world, other
+    assert_eq!(page(r#""heading": ["Français", "Étymologie"]"#), Some(1));
+    let two = r#""category": ["russe"], "heading": ["Allemand", "Italien"]"#;
+    assert_eq!(page(two), Some(0b110), "headings say more than categories");
+    assert_eq!(
+        page(r#""heading": ["Nom"], "category": ["russe"]"#),
+        Some(0b1000)
+    );
+    assert_eq!(page(r#""heading": ["kot (Allemand)"]"#), Some(0b10));
+    assert_eq!(page(r#""heading": ["Allemand (ancien)"]"#), Some(0b10));
+    assert_eq!(page(r#""text": "\"heading\": [\"Allemand\"]""#), None);
+    assert_eq!(page(r#""heading": [1]"#), None);
+    assert!(languages::page_themes("tinywiktionary").is_err());
+    Ok(())
+}
+
+#[test]
+fn a_wiktionary_candidate_counts_its_entries_by_language() -> Result<()> {
+    let fixture = Fixture::of("frwiktionary")?;
+    let row = |id: u32, language: &str| {
+        format!("{{\"index\": {{\"_id\": \"{id}\"}}}}\n{{\"heading\": [\"{language}\"]}}\n")
+    };
+    fixture.write_search("20240301", &(row(1, "Français") + &row(2, "Italien")))?;
+    prepare_from(fixture.request(), Some(fixture.sources()));
+    let report = fixture.report()?;
+    let january = month_index("2024-01").context("January")?;
+    assert_eq!(report["people"][january], json!([3, 0, 1, 0, 0, 0, 0, 0]));
+    assert_eq!(report["surges"], json!({"Page 1": ["own"]}));
+    Ok(())
+}
+
+#[test]
+fn a_wikisource_candidate_counts_every_namespace_by_its_section() -> Result<()> {
+    let fixture = Fixture::of("enwikisource")?;
+    prepare_from(fixture.request(), Some(fixture.sources()));
+    let report = fixture.report()?;
+    let january = month_index("2024-01").context("January")?;
+    // texts, scans, books, authors, discussion, community, tools, other
+    assert_eq!(report["people"][january], json!([4, 0, 0, 0, 1, 0, 0, 0]));
+    assert_eq!(report["surges"], json!({"Page 1": ["texts"]}));
+
+    let sections = sections::Sections::load("enwikisource")?;
+    let masks = [104, 106, 102, 114, 4, 10, 100].map(|space| sections.mask(Some(space)));
+    assert_eq!(masks, [2, 4, 8, 1, 32, 64, 0]);
+    assert_eq!((sections.mask(Some(105)), sections.mask(None)), (16, 0));
+    assert!(sections::Sections::load("tinywikisource").is_err());
     Ok(())
 }

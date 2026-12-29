@@ -1,14 +1,17 @@
 //! Themes of every Wikidata subject, voted across languages in July 2024.
 
+use super::search::number;
 use super::topics::theme_mask;
 use crate::storage::SequentialParquetReader;
 use anyhow::{Context, Result, ensure};
 use polars::prelude::DataFrame;
+use regex::bytes::Regex;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+const TAG: &str = "classification.prediction.articletopic/";
 const BATCH_ROWS: usize = 1 << 20;
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +72,24 @@ impl Subjects {
         let row = self.items.binary_search(&item).ok()?;
         Some(self.masks[row])
     }
+}
+
+/// The subject's themes come first, then the ones Wikimedia predicts for the page itself.
+pub(super) fn page_themes(subjects: &Subjects) -> Result<impl Fn(&[u8]) -> Option<u8> + Sync> {
+    // Quotes inside article text are escaped, so a quoted key can only be a real field.
+    let item_number = Regex::new(r#""wikibase_item": "Q(\d+)""#)?;
+    let own_tags = Regex::new(r#"(?s-u)"weighted_tags": \["(.*?)"\]"#)?;
+    Ok(move |line: &[u8]| {
+        let subject = number(&item_number, line).and_then(|item| subjects.themes(item));
+        let own = || {
+            let tags = own_tags.captures(line).map(|found| found[1].to_vec());
+            let tags = String::from_utf8(tags.unwrap_or_default()).unwrap_or_default();
+            let topics = tags.split('"').filter_map(|tag| tag.strip_prefix(TAG));
+            let topics = topics.filter_map(|topic| Some(topic.rsplit_once('|')?.0));
+            Some(theme_mask(&topics.collect::<Vec<_>>())).filter(|mask| *mask != 0)
+        };
+        subject.or_else(own)
+    })
 }
 
 pub(super) fn each_batch(

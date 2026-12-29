@@ -134,9 +134,9 @@ class CheckToolforgeWikisTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("may not update by itself", text)
 
-    def test_another_project_needs_no_themes_and_uses_the_measured_size(self) -> None:
+    def test_wikibooks_needs_no_themes_and_another_project_uses_the_measured_size(self) -> None:
         self.assertEqual([proposed_minimum(rows) for rows in (1, 2, 57, 500)], [1, 1, 51, 450])
-        self.assertIsNone(themes_problem(self.root / "missing.json", "frwikiquote", NEWEST))
+        self.assertIsNone(themes_problem(self.root / "missing.json", "frwikibooks", NEWEST))
         policy = {"wikis": {}, "smaller_editions": {"measured_compressed_bytes": 10, "measured_source_count": 1}}
         path = self.root / f"data/snapshots/frwikiquote/{NEWEST}/workload-profile.json"
         self.assertIn("never recorded", capacity_problem(self.root, "frwikiquote", NEWEST, policy))

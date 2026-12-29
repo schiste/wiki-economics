@@ -1,7 +1,8 @@
 import {existsSync, readFileSync} from "node:fs";
 import path from "node:path";
 import {editionPartitions} from "./cohort-data.js";
-import {THEMES} from "../src/components/ring-geometry.js";
+import {directionsOf} from "../src/components/tree-directions.js";
+import {PROJECTS} from "../src/components/wiki-projects.js";
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const SURGES_PER_EDITION = 20;
@@ -15,26 +16,27 @@ function monthIndex(month) {
   return (Number(match[1]) - 2001) * 12 + Number(match[2]) - 1;
 }
 
-/** Article edits per year and theme, counted by src/article_themes. */
-function themeReport(directory, wiki) {
+/** Edits per year and direction of the tree, counted by src/article_themes. */
+function themeReport(directory, wiki, directions) {
   const file = path.join(directory, wiki, "article_themes.json");
   if (!existsSync(file)) return null;
   const report = JSON.parse(readFileSync(file, "utf8"));
-  const columns = THEMES.map(({id}) => report.themes.indexOf(id));
+  const columns = directions.map(({id}) => report.themes.indexOf(id));
   if (report.schema_version !== 1 || report.wiki !== wiki || report.start !== "2001-01" ||
-      report.themes.length !== THEMES.length || columns.includes(-1)) throw new Error("Invalid article themes for " + wiki);
+      report.themes.length !== directions.length || columns.includes(-1)) throw new Error("Invalid article themes for " + wiki);
   const yearly = months => Array.from({length: Math.ceil(months.length / 12)}, (_, year) =>
     columns.map(column => months.slice(year * 12, year * 12 + 12).reduce((sum, month) => sum + month[column], 0)));
   return {people: yearly(report.people), bots: yearly(report.bots), months: report.people.length, surges: report.surges};
 }
 
-/** The theme that places a page on the tree. Being about a person says least, so it comes last. */
-function surgeTheme(themes) {
-  return THEMES.findIndex(({id}) => id === (themes.find(theme => theme !== "people") ?? themes[0] ?? "other"));
+/** The direction that places a page on the tree. Being about a person says least, so it comes last. */
+function surgeTheme(themes, directions) {
+  return directions.findIndex(({id}) => id === (themes.find(theme => theme !== "people") ?? themes[0] ?? "other"));
 }
 
 /** Everything the experiments page draws for one project, small enough to load at once. */
 export function experimentsData(directory, projectId = "wikipedia") {
+  const directions = directionsOf(PROJECTS.find(({id}) => id === projectId));
   const editions = Object.create(null);
   let months = 0;
   for (const {metric, wiki, table} of editionPartitions(directory, ["gdp", "labor_cohorts", "inequality"], projectId)) {
@@ -81,12 +83,12 @@ export function experimentsData(directory, projectId = "wikipedia") {
     for (const [year, stayed] of Object.entries(edition.classes)) edition.classes[year] = Array.from(stayed, count => count ?? 0);
     // The same month of every year, so that the newest month can be compared fairly.
     edition.crowd = Array.from({length: Math.ceil(months / 12)}, (_, year) => edition.crowd[year * 12 + (months - 1) % 12] ?? [0, 0]);
-    const report = themeReport(directory, wiki);
+    const report = themeReport(directory, wiki, directions);
     if (report) {
       const {surges, ...themes} = report;
       edition.themes = themes;
       edition.surges = edition.surges.filter(([index, title]) => index < report.months && Object.hasOwn(surges, title))
-        .map(surge => [...surge, surgeTheme(surges[surge[1]])]);
+        .map(surge => [...surge, surgeTheme(surges[surge[1]], directions)]);
     }
     edition.surges.sort((a, b) => a[0] - b[0]);
   }

@@ -6,6 +6,9 @@ use std::sync::LazyLock;
 /// Every combination of the seven real themes; 0 means "other".
 pub(super) const MASKS: usize = 128;
 
+/// Seven real themes, and "other" as the last one.
+pub(super) const DIRECTIONS: usize = 8;
+
 #[derive(Debug, Deserialize)]
 pub(super) struct Theme {
     pub(super) id: String,
@@ -24,6 +27,10 @@ pub(super) static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
         .expect("the checked-in themes are valid");
     config.themes
 });
+
+pub(super) fn directions() -> Vec<String> {
+    THEMES.iter().map(|theme| theme.id.clone()).collect()
+}
 
 /// Months since January 2001, the month Wikipedia started.
 pub(super) fn month_index(month: &str) -> Option<usize> {
@@ -60,13 +67,11 @@ pub(super) fn theme_mask(topics: &[&str]) -> u8 {
 
 /// Share edits equally between an article's themes, in whole edits that keep the exact total.
 pub(super) fn share_edits(counts: &[u64]) -> Vec<u64> {
-    let mut exact = vec![0.0; THEMES.len()];
+    let mut exact = vec![0.0; DIRECTIONS];
     for (mask, &edits) in counts.iter().enumerate() {
-        let mut members: Vec<usize> = (0..THEMES.len())
-            .filter(|bit| mask >> bit & 1 == 1)
-            .collect();
+        let mut members: Vec<usize> = (0..DIRECTIONS).filter(|bit| mask >> bit & 1 == 1).collect();
         if members.is_empty() {
-            members.push(THEMES.len() - 1);
+            members.push(DIRECTIONS - 1);
         }
         for &theme in &members {
             exact[theme] += edits as f64 / members.len() as f64;

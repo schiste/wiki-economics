@@ -1,9 +1,9 @@
 //! The published report, checked month by month against the edition's own totals.
 
 use super::ThemeRequest;
-use super::edits::Counts;
+use super::edits::{Counts, Placement};
 use super::subjects::each_batch;
-use super::topics::{THEMES, month_index, share_edits};
+use super::topics::{month_index, share_edits};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -34,6 +34,7 @@ impl Report {
     pub(super) fn new(
         request: ThemeRequest<'_>,
         search_dump: String,
+        directions: &[String],
         counts: &Counts,
         published: &Published,
     ) -> Result<Self> {
@@ -52,11 +53,9 @@ impl Report {
                 .collect()
         };
         let names = |mask: u8| {
-            let themes = THEMES.iter().enumerate();
-            themes
-                .filter(|(bit, _)| mask >> bit & 1 == 1)
-                .map(|(_, theme)| theme.id.clone())
-                .collect()
+            let named = directions.iter().enumerate();
+            let named = named.filter(|(bit, _)| mask >> bit & 1 == 1);
+            named.map(|(_, id)| id.clone()).collect()
         };
         let surges = counts.surges.iter();
         Ok(Self {
@@ -65,7 +64,7 @@ impl Report {
             snapshot: request.snapshot.to_string(),
             search_dump,
             start: "2001-01".to_string(),
-            themes: THEMES.iter().map(|theme| theme.id.clone()).collect(),
+            themes: directions.to_vec(),
             people: shared(0),
             bots: shared(1),
             surges: surges
@@ -75,7 +74,13 @@ impl Report {
     }
 }
 
-pub(super) fn published_edits(directory: &Path, wiki: &str, months: usize) -> Result<Published> {
+/// The edition's own totals, for the edits that the placement counts.
+pub(super) fn published_edits(
+    directory: &Path,
+    wiki: &str,
+    months: usize,
+    placement: &Placement,
+) -> Result<Published> {
     let mut published = vec![[0; 2]; months];
     each_batch(&directory.join(wiki).join("gdp.parquet"), |batch| {
         let months = batch.column("year_month")?.str()?;
@@ -85,7 +90,8 @@ pub(super) fn published_edits(directory: &Path, wiki: &str, months: usize) -> Re
             .column("total_edits")?
             .cast(&polars::prelude::DataType::UInt64)?;
         let edits = edits.u64()?;
-        for row in (0..batch.height()).filter(|&row| namespaces.get(row) == Some(0)) {
+        let counted = |row: &usize| placement.mask(namespaces.get(*row), None).is_some();
+        for row in (0..batch.height()).filter(counted) {
             let month = months
                 .get(row)
                 .and_then(month_index)

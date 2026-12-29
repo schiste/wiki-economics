@@ -1,15 +1,16 @@
 import {html, svg} from "npm:htl@1.0.0";
-import {homeEdition} from "./edition-home.js";
+import {homeEdition, projectOf} from "./edition-home.js";
 import {editionName, fullEditionName} from "./edition-name.js";
 import {articleUrl} from "./article-url.js";
 import {forest} from "./forest.js";
-import {THEMES, growthRings, ringOutline, ringPoint, yearlyTotals} from "./ring-geometry.js";
+import {growthRings, ringOutline, ringPoint, yearlyTotals} from "./ring-geometry.js";
 import {svgImage} from "./save-image.js";
 import {pictureButton, savePicture, shareBar} from "./share-bar.js";
 import {experimentLink} from "./share-link.js";
 import {experimentPicture, forestPicture} from "./share-picture.js";
 import {axisLabel, themeBars} from "./theme-labels.js";
 import {themeTips} from "./theme-tips.js";
+import {directionsOf, treeWords} from "./tree-directions.js";
 import {treePaths} from "./tree-paths.js";
 
 const SIZE = 300;
@@ -32,6 +33,7 @@ function thumbnail({themes}) {
 }
 
 function editionTree(wiki, edition) {
+  const directions = directionsOf(projectOf(wiki));
   const rings = growthRings(edition.themes);
   const totals = yearlyTotals(edition.themes);
   const knots = edition.surges.map(([index, title, edits, theme]) => ({year: 2001 + Math.floor(index / 12), month: index % 12, title, edits, theme}));
@@ -52,20 +54,23 @@ function editionTree(wiki, edition) {
   });
   const marks = knots.map(({point: [x, y], year}) => svg`<circle class="knot" data-year=${year} cx=${x} cy=${y} r="4.5"></circle>`);
   const drawing = svg`<svg class="tree" viewBox="-335 -335 670 670" role="img"
-    aria-label=${`Growth rings of ${fullEditionName(wiki)}, one ring per year and one direction per theme`}>
-    ${THEMES.map((_, i) => {
+    aria-label=${`Growth rings of ${fullEditionName(wiki)}, one ring per year and one direction per ${treeWords(projectOf(wiki)).direction}`}>
+    ${directions.map((_, i) => {
       const [x, y] = ringPoint(SIZE, i);
       return svg`<line class="tree-spoke" x2=${x} y2=${y}></line>`;
-    })}${THEMES.map((theme, i) => axisLabel(theme, i, SIZE))}
+    })}${directions.map((theme, i) => axisLabel(theme, i, SIZE))}
     ${groups}${marks}
   </svg>`;
   return {drawing, groups, marks, knots, totals, last: totals.at(-1).year};
 }
 
-/** Every edition as a tree trunk: one ring per year, one direction per theme. */
+/** Every edition of a project as a tree trunk: one ring per year, eight directions. */
 export function growthRingsExplorer({editions: all}, shared, {invalidation, onWiki}) {
   const editions = Object.fromEntries(Object.entries(all).filter(([, {themes}]) => themes));
-  if (!Object.keys(editions).length) return html`<p>Article themes have not been counted yet.</p>`;
+  if (!Object.keys(editions).length) return html`<p>These trees have not been counted yet.</p>`;
+  const project = projectOf(Object.keys(editions)[0]);
+  const directions = directionsOf(project);
+  const words = treeWords(project);
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const root = html`<div class="rings"></div>`;
   const stage = html`<div class="rings-stage"></div>`;
@@ -83,8 +88,8 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     const knots = tree.knots.filter(knot => knot.year === focus).sort((a, b) => b.edits - a.edits).slice(0, 3);
     const partial = focus === tree.last && months % 12;
     caption.replaceChildren(html`<p class="rings-year">${focus}</p>
-      ${edits ? html`<p><strong>${count.format(edits)} article edits${partial ? " so far" : ""}</strong>, ${botShare(total)} made by bots.</p>${themeBars(people[focus - 2001], bots[focus - 2001])}`
-        : html`<p>${fullEditionName(root.value)} had no recorded article edits yet.</p>`}
+      ${edits ? html`<p><strong>${count.format(edits)} ${words.edits}${partial ? " so far" : ""}</strong>, ${botShare(total)} made by bots.</p>${themeBars(directions, people[focus - 2001], bots[focus - 2001])}`
+        : html`<p>${fullEditionName(root.value)} had no recorded ${words.edits} yet.</p>`}
       ${knots.length ? html`<p>Pages that suddenly drew a crowd:</p><ul>${knots.map(({title, edits: n, month}) =>
         html`<li><a href=${articleUrl(root.value, title)} dir="auto">${title.replaceAll("_", " ")}</a> <span>${count.format(n)} edits in one week, ${MONTHS[month]}</span></li>`)}</ul>` : null}`);
     for (const node of [...tree.groups, ...tree.marks]) {
@@ -136,8 +141,8 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     trees.mark(wiki);
     const overall = tree.totals.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
     stage.replaceChildren(html`<h3>${fullEditionName(wiki)}</h3>
-      <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of article edits</span><span class="key-knot">A page surge</span><a href="/tree-rings">How to read a tree</a></p>`, tree.drawing);
-    themeTips(stage, tree.drawing);
+      <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of ${words.edits}</span><span class="key-knot">A page surge</span><a href=${words.guide}>How to read a tree</a></p>`, tree.drawing);
+    themeTips(stage, tree.drawing, directions, words);
     tree.drawing.addEventListener("pointermove", event => {
       const target = event.target.closest("[data-year]");
       if (target && Number(target.dataset.year) <= year) describe(Number(target.dataset.year));
@@ -155,7 +160,7 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     const overall = shown.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
     return {name: `${wiki}-rings-${year}`, canvas: await experimentPicture(root, {
       title: `${fullEditionName(wiki)}, cut open`,
-      note: `One ring per year to ${year}. ${count.format(overall.people + overall.bots)} article edits, ${botShare(overall)} made by bots.`,
+      note: `One ring per year to ${year}. ${count.format(overall.people + overall.bots)} ${words.edits}, ${botShare(overall)} made by bots.`,
       keys: [["People", "--exp-people"], ["Bots", "--exp-bots"]],
       drawing: size => svgImage(tree.drawing, size, size), link,
     })};
@@ -163,10 +168,10 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
 
   const posterStatus = html`<span class="share-status" role="status"></span>`;
   const poster = pictureButton(`Save all ${listed.length} trees as one picture`, posterStatus, async () => ({
-    name: "wikipedia-forest", canvas: forestPicture(root, listed, {
-      title: `${listed.length} Wikipedias, cut open`,
-      note: "One ring per year, one direction per theme. Compare shapes, not sizes.",
-      keys: [["Article edits by people", "--exp-people"], ["Article edits by bots", "--exp-bots"]],
+    name: `${project.id}-forest`, canvas: forestPicture(root, listed, {
+      title: `${listed.length} ${project.name} editions, cut open`,
+      note: `One ring per year, one direction per ${words.direction}. Compare shapes, not sizes.`,
+      keys: [["Edits by people", "--exp-people"], ["Edits by bots", "--exp-bots"]],
       link: experimentLink("rings", {}, location.href),
     }),
   }), savePicture);

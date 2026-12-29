@@ -6,12 +6,18 @@ toc: false
 <link rel="stylesheet" href="./experiments.css">
 
 ```js
-import {themeTable, treeExample} from "./components/tree-guide.js"
+import {directionTable, themeTable, treeExample} from "./components/tree-guide.js"
 ```
 
 # How to read a tree
 
-On the [experiments page](/experiments), every Wikipedia is drawn as a tree trunk cut open. The rings show how much its articles were edited each year, and the shape shows what those edits were about.
+On the [experiments page](/experiments), every edition is drawn as a tree trunk cut open. The rings show how much it was edited each year, and the shape shows what those edits were about. What a direction means depends on the project:
+
+- **Wikipedia and Wikiquote:** [the topic of the page](#which-topics-make-up-each-theme)
+- **Wiktionary:** [the language of the word](#wiktionary-the-language-of-the-word)
+- **Wikisource:** [the part of the library](#wikisource-the-part-of-the-library)
+
+The example below is a Wikipedia. Wikibooks has no trees yet.
 
 <section class="experiment tree-guide">
 
@@ -32,7 +38,8 @@ display(treeExample())
 
 ## What you can compare
 
-- **Compare shapes, not sizes.** Every tree fills its own drawing, so a small Wikipedia looks as large as English. The number of edits is written beside the tree.
+- **Compare shapes, not sizes.** Every tree fills its own drawing, so a small edition looks as large as English. The number of edits is written beside the tree.
+- **Compare within one project.** A dictionary and an encyclopedia are divided in different ways, so their shapes say different things.
 - **The area grows with the edits.** Four times as many edits reach twice as far, not four times as far. This keeps a large theme from looking larger than it is.
 - **A line instead of a trunk** means that nearly all edits went to one theme.
 - **The latest ring can be thin** because the current year is not finished.
@@ -52,17 +59,37 @@ display(themeTable())
 3. **Several themes share an edit.** An article about a footballer belongs to Biographies and to Sport, so each edit counts half for one and half for the other.
 4. **Without a theme, it goes to “Other”.**
 
+## Wiktionary: the language of the word
+
+```js
+display(directionTable("languages", "Direction"))
+```
+
+- Every edition names languages in its own way. We read them from the headings of an entry, and otherwise from its templates or categories.
+- An entry that describes a word in several groups of languages shares its edits equally between them.
+- “Own language” is taken out of its family. In the French Wiktionary, French counts as its own language and not as Romance.
+- Some editions rarely say which language a word belongs to. Most of their edits go to “Not recognised”.
+
+## Wikisource: the part of the library
+
+```js
+display(directionTable("sections", "Direction"))
+```
+
+- Wikisource keeps each kind of page in its own section, so nothing has to be guessed.
+- Here every edit counts, on talk and user pages too.
+
 ## What to keep in mind
 
+- Themes and languages are those of the page today. Past edits follow them, even if the page was different then.
 - Topics are predictions made by a computer model, so some articles are in the wrong place.
-- Past edits use the themes known today, even if an article was about something else at the time.
-- Only edits to articles count. Talk pages, user pages and files are left out.
+- Outside Wikisource, only edits to articles, entries and quote pages count. Talk pages, user pages and files are left out.
 - “Other” is not a subject. It is large in editions with many redirects, deleted articles or articles without a known topic.
 
 ## Sources
 
 - [The model that predicts article topics](https://meta.wikimedia.org/wiki/Machine_learning_models/Production/Language_agnostic_link-based_article_topic), on Meta-Wiki
 - [The 64 topics and where they come from](https://www.mediawiki.org/wiki/ORES/Articletopic), on MediaWiki
-- [The exact grouping we use](https://github.com/schiste/wiki-economics/blob/main/config/article-themes.json), in our source code
+- The exact lists we use for [topics](https://github.com/schiste/wiki-economics/blob/main/config/article-themes.json), [languages](https://github.com/schiste/wiki-economics/blob/main/config/wiktionary-languages.json) and [parts of the library](https://github.com/schiste/wiki-economics/blob/main/config/wikisource-sections.json), in our source code
 
 [Back to the trees](/experiments#rings)
