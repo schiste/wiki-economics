@@ -25,12 +25,12 @@ const LANGUAGES = [
 const SECTIONS = [
   {id: "texts", label: "Texts", about: "The works as readers see them, translations by the community included."},
   {id: "scans", label: "Scanned pages", about: "Single pages of a scanned book, typed out and proofread beside the picture."},
-  {id: "books", label: "Book indexes", about: "The overview of a scanned book that lists its pages and their state."},
+  {id: "books", label: "Book indexes", about: "The overview of a scanned book that lists its pages and their state, and catalogues of archives."},
   {id: "authors", label: "Authors", about: "Pages about an author, with a list of their works."},
   {id: "discussion", label: "Discussion", about: "Every talk page."},
   {id: "community", label: "Community", about: "User pages, project pages and help."},
   {id: "tools", label: "Templates & files", about: "Templates, categories, files and other building blocks."},
-  {id: "other", label: "Other", about: "Portals, publishers and other special sections."},
+  {id: "other", label: "Other", about: "Portals, publishers and other special sections, and pages that were deleted."},
 ];
 const DIRECTIONS = {topics: TOPICS, languages: LANGUAGES, sections: SECTIONS};
 

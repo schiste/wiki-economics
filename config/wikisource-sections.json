@@ -79,7 +79,7 @@
     "thwikisource": {"scans": [250], "books": [252], "authors": [102], "texts": [114]},
     "tlwikisource": {"scans": [250], "books": [252], "authors": [102]},
     "trwikisource": {"scans": [250], "books": [252], "authors": [100]},
-    "ukwikisource": {"scans": [250], "books": [252], "authors": [102]},
+    "ukwikisource": {"scans": [250], "books": [252, 116], "authors": [102]},
     "urwikisource": {"scans": [250], "books": [252], "authors": [102]},
     "vecwikisource": {"scans": [102], "books": [104], "authors": [100]},
     "viwikisource": {"scans": [104], "books": [106], "authors": [102], "texts": [114]},
