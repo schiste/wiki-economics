@@ -11,8 +11,19 @@ pub(crate) struct Project {
     id: String,
     pub(crate) suffix: String,
     pub(crate) domain: String,
-    /// Whether the edits of its editions are sorted into article themes.
-    pub(crate) themes: bool,
+    /// What the directions of its tree trunks stand for, if it has any.
+    pub(crate) themes: Option<Themes>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Themes {
+    /// What an article is about.
+    Topics,
+    /// Which part of a library is edited: scans, texts, authors and so on.
+    Sections,
+    /// The languages of the words on a page.
+    Languages,
 }
 
 #[derive(Debug, Deserialize)]

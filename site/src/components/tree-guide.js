@@ -1,9 +1,11 @@
 import {html, svg} from "npm:htl@1.0.0";
-import {THEMES, growthRings, ringOutline, ringPoint} from "./ring-geometry.js";
+import {growthRings, ringOutline, ringPoint} from "./ring-geometry.js";
 import {axisLabel} from "./theme-labels.js";
 import {THEME_TOPICS, topicName} from "./theme-topics.js";
+import {directionsOf} from "./tree-directions.js";
 
 const SIZE = 300;
+const THEMES = directionsOf({themes: "topics"});
 /** Made-up edits of a young edition: one row per year, one number per theme. */
 const EXAMPLE = {
   people: [[30, 20, 10, 25, 35, 30, 25, 10], [60, 45, 30, 30, 50, 45, 35, 10], [70, 60, 190, 35, 60, 50, 40, 15]],
@@ -39,4 +41,10 @@ export function themeTable() {
       return html`<tr><th scope="row">${label}</th><td>${about}</td>
         <td>${names}${id === "places" ? ". The 22 world regions, such as West Asia, count only when an article has no other theme." : ""}</td></tr>`;
     })}</tbody></table>`;
+}
+
+/** What each direction covers, for the projects that are not divided by topic. */
+export function directionTable(themes, heading) {
+  return html`<table class="theme-topics"><thead><tr><th scope="col">${heading}</th><th scope="col">What it covers</th></tr></thead>
+    <tbody>${directionsOf({themes}).map(({label, about}) => html`<tr><th scope="row">${label}</th><td>${about}</td></tr>`)}</tbody></table>`;
 }

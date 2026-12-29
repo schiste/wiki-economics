@@ -1,5 +1,5 @@
 import {html, svg} from "npm:htl@1.0.0";
-import {THEMES, ringPoint} from "./ring-geometry.js";
+import {ringPoint} from "./ring-geometry.js";
 
 const count = new Intl.NumberFormat("en", {notation: "compact", maximumSignificantDigits: 3});
 
@@ -14,10 +14,10 @@ export function axisLabel({label}, i, size) {
 }
 
 /** One bar per theme for a year, people first and then bots. */
-export function themeBars(people, bots) {
+export function themeBars(directions, people, bots) {
   const largest = Math.max(...people.map((value, i) => value + bots[i]), 1);
   const width = value => `width: ${100 * value / largest}%`;
-  return html`<ul class="theme-bars">${THEMES.map(({label}, i) => html`<li><span>${label}</span>
+  return html`<ul class="theme-bars">${directions.map(({label}, i) => html`<li><span>${label}</span>
     <span class="theme-bar" aria-hidden="true"><i class="bar-people" style=${width(people[i])}></i><i class="bar-bots" style=${width(bots[i])}></i></span>
     <span>${count.format(people[i] + bots[i])}</span></li>`)}</ul>`;
 }

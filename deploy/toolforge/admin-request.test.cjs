@@ -90,6 +90,14 @@ test("onboard registers several languages in one call with the given size", asyn
   assert.equal(queued(operations).length, 3);
 });
 
+test("rebuild queues one full rebuild for each live language", async (t) => {
+  const {env, operations} = fixture(t);
+  const {code, text} = await run(env, "rebuild", "frwiki", "month=2026-11");
+  assert.equal(code, 0, text);
+  const [{action, wiki, version, requestedBy}] = queued(operations);
+  assert.deepEqual({action, wiki, version, requestedBy}, {action: "rebuild-candidate", wiki: "frwiki", version: "2026-11", requestedBy: "ssh-alice"});
+});
+
 test("a failure that blocks a repeat is tested again only when its cause is said to be fixed", async (t) => {
   const {env, operations} = fixture(t);
   const failed = {
@@ -117,6 +125,8 @@ test("requests that the admin page would refuse are refused", async (t) => {
     [["test", "frwiki"], /must be registered as hidden/],
     [["prepare", "etwiki", "2026-11"], /must be registered as a manual or scheduled/],
     [["prepare", "frwiki"], /Usage/],
+    [["rebuild", "frwiki"], /Usage/],
+    [["rebuild", "etwiki", "month=2026-11"], /managed published wiki/],
     [["retry", "frwiki"], /Usage/],
     [["unknown", "etwiki"], /Usage/],
     [["onboard", "kkwiki", "size=huge"], /Resource class must be/],

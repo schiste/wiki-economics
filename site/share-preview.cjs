@@ -2,36 +2,40 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const {editionName} = require("./src/components/edition-name.js");
+const {fullEditionName} = require("./src/components/edition-name.js");
+const {projectOf} = require("./src/components/edition-home.js");
+const {treeWords} = require("./src/components/tree-directions.js");
 const {matchesEntityTag, staticEntityTag} = require("./static-cache.cjs");
 const {treeImage} = require("./tree-image.cjs");
 
 const IMAGE = /^\/experiments\/tree\/([a-z_]+)\.png$/;
-const DATA = /^experiments-data\.[0-9a-f]+\.json$/;
+const DATA = /^experiments(-data)?\.[0-9a-f]+\.json$/;
 
-/** The trees of the published site, read again only after a new release. */
+/** The trees of one published project, read again only after a new release. */
 function createTrees(distDir) {
-  let known = {tag: null};
-  return () => {
-    const folder = path.join(distDir, "_file");
+  const projects = new Map();
+  return ({id}) => {
+    const known = projects.get(id) ?? {tag: null};
+    const folder = path.join(distDir, "_file", id === "wikipedia" ? "" : `projects/${id}`);
     const name = fs.existsSync(folder) && fs.readdirSync(folder).find((file) => DATA.test(file));
     if (!name) return null;
     const tag = staticEntityTag(path.join(folder, name));
     if (tag !== known.tag) {
       const {editions} = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
-      known = {tag, images: new Map(), themes: new Map(Object.entries(editions).flatMap(([wiki, {themes}]) => themes ? [[wiki, themes]] : []))};
+      projects.set(id, {tag, images: new Map(), themes: new Map(Object.entries(editions).flatMap(([wiki, {themes}]) => themes ? [[wiki, themes]] : []))});
     }
-    return known;
+    return projects.get(id);
   };
 }
 
 /** What a messenger or social site shows for a link. The names come from the data, never from the address. */
 function previewTags(wiki, origin) {
-  const title = wiki ? `${editionName(wiki)} Wikipedia, cut open` : "Five ways to meet Wikipedia";
-  const description = "Every year adds a ring, and each direction is a theme. See what the editors of any Wikipedia write about.";
+  const project = projectOf(wiki);
+  const title = wiki ? `${fullEditionName(wiki)}, cut open` : "Five ways to meet Wikipedia";
+  const description = `Every year adds a ring, and each direction is a ${treeWords(project).direction}. See what the editors of any ${project.name} work on.`;
   const tags = {"og:type": "website", "og:site_name": "Wiki Economics", "og:title": title, "og:description": description,
     "og:image": `${origin}/experiments/tree/${wiki || "enwiki"}.png`, "og:image:width": 1200, "og:image:height": 630,
-    "og:image:alt": `Growth rings of ${editionName(wiki || "enwiki")} Wikipedia`};
+    "og:image:alt": `Growth rings of ${fullEditionName(wiki || "enwiki")}`};
   const attribute = (value) => String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
   return `<meta name="description" content="${attribute(description)}">\n<meta name="twitter:card" content="summary_large_image">\n`
     + Object.entries(tags).map(([name, value]) => `<meta property="${name}" content="${attribute(value)}">\n`).join("");
@@ -44,8 +48,8 @@ function createSharePreview(distDir) {
     const asked = IMAGE.exec(url.pathname)?.[1];
     const page = path.join(distDir, "experiments.html");
     if (!asked && (url.pathname !== "/experiments" || !fs.existsSync(page))) return false;
-    const trees = currentTrees();
     const wiki = asked ?? url.searchParams.get("wiki");
+    const trees = currentTrees(projectOf(wiki));
     const themes = trees?.themes.get(wiki);
     if (!trees || (asked && !themes)) return false;
     const chosen = themes ? wiki : null;

@@ -8,16 +8,18 @@ import test from "node:test";
 import {experimentsData} from "./data-build/experiments-data.js";
 import {accents} from "./src/components/accents.js";
 import {articleUrl} from "./src/components/article-url.js";
-import {THEMES, growthRings, ringOutline, ringPoint, yearlyTotals} from "./src/components/ring-geometry.js";
+import {growthRings, ringOutline, ringPoint, yearlyTotals} from "./src/components/ring-geometry.js";
 import {seating, seedPositions} from "./src/components/seed-head.js";
 import {experimentLink, sharedEdition, sharedState} from "./src/components/share-link.js";
 import {posterGrid} from "./src/components/share-picture.js";
 import {dealRounds, newcomerClasses, remaining, scoreGuess} from "./src/components/stay-rounds.js";
+import {directionsOf, treeWords} from "./src/components/tree-directions.js";
 import {treePaths} from "./src/components/tree-paths.js";
 import {THEME_TOPICS, topicName} from "./src/components/theme-topics.js";
 import {balancePoint, separate, themePulls} from "./src/components/theme-pull.js";
 
 const require = createRequire(import.meta.url);
+const THEMES = directionsOf({themes: "topics"});
 
 test("the projection adds people and bots separately and pads missing months", () => {
   const {Table, writeParquet} = require("parquet-wasm");
@@ -133,7 +135,26 @@ test("a poster has room for every tree", () => {
 
 test("the page draws exactly the themes that are counted", () => {
   const {themes} = require("../config/article-themes.json");
-  assert.deepEqual(THEMES.map(({id}) => id).sort(), themes.map(({id}) => id).sort());
+  const {projects, databases} = require("../config/wikimedia-projects.json");
+  const lists = {topics: themes.map(({id}) => id)};
+  for (const [kind, file, project] of [["languages", "wiktionary-languages", "wiktionary"], ["sections", "wikisource-sections", "wikisource"]]) {
+    const {directions, editions} = require(`../config/${file}.json`);
+    lists[kind] = directions;
+    assert.deepEqual(Object.keys(editions).sort(), [...databases[project]].sort(), "every edition is listed");
+    for (const [wiki, parts] of Object.entries(editions)) {
+      assert.ok(Object.keys(parts).every(part => directions.includes(part)), wiki);
+      const names = Object.values(parts).flat();
+      assert.equal(new Set(names).size, names.length, `${wiki} places a name twice`);
+    }
+  }
+  for (const [kind, ids] of Object.entries(lists)) {
+    const drawn = directionsOf({themes: kind});
+    assert.deepEqual(drawn.map(({id}) => id).sort(), [...ids].sort());
+    assert.equal(drawn.at(-1).id, "other");
+    assert.equal(ids.at(-1), "other", "edits without a direction are counted in the last one");
+    assert.ok(treeWords({themes: kind}).ringsText);
+  }
+  assert.deepEqual(projects.filter(({themes}) => !themes).map(({id}) => id), ["wikibooks"]);
 });
 
 test("the guide lists the topics that are really counted", () => {

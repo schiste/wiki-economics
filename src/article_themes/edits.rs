@@ -1,6 +1,7 @@
 //! Counts article edits by month, people or bots, and combination of themes.
 
 use super::ThemeRequest;
+use super::sections::Sections;
 use super::topics::{MASKS, month_index};
 use crate::storage::{GenerationLayer, PartitionSpec, SequentialParquetReader};
 use anyhow::{Context, Result};
@@ -12,6 +13,25 @@ const BATCH_ROWS: usize = 250_000;
 pub(super) struct Counts {
     pub(super) months: Vec<[Vec<u64>; 2]>,
     pub(super) surges: BTreeMap<String, u8>,
+}
+
+/// How an edit finds its themes: by its page, or by the part of the edition it is in.
+pub(super) enum Placement {
+    Pages(Vec<u8>),
+    Sections(Sections),
+}
+
+impl Placement {
+    /// The themes of an edit, or nothing if edits there are not counted.
+    pub(super) fn mask(&self, namespace: Option<i32>, page: Option<i64>) -> Option<u8> {
+        match self {
+            Self::Sections(sections) => Some(sections.mask(namespace)),
+            Self::Pages(pages) => (namespace == Some(0)).then(|| {
+                let page = page.and_then(|page| usize::try_from(page).ok());
+                page.and_then(|page| pages.get(page)).copied().unwrap_or(0)
+            }),
+        }
+    }
 }
 
 /// The edition's edits, one partition per published month.
@@ -32,7 +52,8 @@ pub(super) fn published_partitions(
 
 pub(super) fn count(
     partitions: &[(usize, PartitionSpec)],
-    pages: &[u8],
+    placement: &Placement,
+    content: &[i64],
     surges: &[(String, String)],
     months: usize,
 ) -> Result<Counts> {
@@ -44,7 +65,10 @@ pub(super) fn count(
         titles.entry(month + 1).or_default().insert(title);
     }
     let count = |(month, partition): &(usize, PartitionSpec)| {
-        Ok((*month, count_month(partition, pages, titles.get(month))?))
+        Ok((
+            *month,
+            count_month(partition, (placement, content), titles.get(month))?,
+        ))
     };
     let counted = crate::storage::side_by_side(partitions, count)?;
     let mut total = Counts {
@@ -68,7 +92,7 @@ type MonthCounts = ([Vec<u64>; 2], BTreeMap<String, u8>);
 
 fn count_month(
     partition: &PartitionSpec,
-    pages: &[u8],
+    (placement, content): (&Placement, &[i64]),
     wanted: Option<&BTreeSet<&str>>,
 ) -> Result<MonthCounts> {
     let mut counts = [vec![0; MASKS], vec![0; MASKS]];
@@ -87,13 +111,14 @@ fn count_month(
                 .map(|_| batch.column("page_title")?.str())
                 .transpose()?;
             for (row, ((namespace, id), bot)) in namespaces.zip(ids).zip(bots).enumerate() {
-                if namespace != Some(0) {
+                let Some(mask) = placement.mask(namespace, id) else {
                     continue;
-                }
-                let page = id.and_then(|id| usize::try_from(id).ok());
-                let mask = page.and_then(|page| pages.get(page)).copied().unwrap_or(0);
+                };
                 counts[usize::from(bot.is_some_and(|bot| !bot.is_empty()))][usize::from(mask)] += 1;
-                let title = titles.and_then(|titles| titles.get(row));
+                // A talk page has the title of its page, but only the page can surge.
+                let listed = namespace.is_some_and(|space| content.contains(&i64::from(space)));
+                let title = titles.filter(|_| listed);
+                let title = title.and_then(|titles| titles.get(row));
                 let surge = title.filter(|title| wanted.is_some_and(|names| names.contains(title)));
                 surges.extend(surge.map(|title| (title.to_string(), mask)));
             }

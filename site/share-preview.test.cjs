@@ -61,4 +61,10 @@ test("a link to an edition is announced with its name and tree", (t) => {
   assert.equal(ask("/experiments/tree/frwiki.png", {}, "HEAD").body, undefined);
   assert.equal(ask("/experiments/tree/dewiki.png"), false, "no themes, no tree");
   assert.equal(ask("/gdp"), false);
+
+  assert.equal(ask("/experiments/tree/frwiktionary.png"), false, "its project is not published yet");
+  fs.mkdirSync(path.join(dist, "_file/projects/wiktionary"), {recursive: true});
+  fs.writeFileSync(path.join(dist, "_file/projects/wiktionary/experiments.0a1b2c3d.json"), JSON.stringify({editions: {frwiktionary: {themes}}}));
+  assert.match(String(ask("/experiments?wiki=frwiktionary").body), /og:title" content="French Wiktionary, cut open"[^]+group of languages/);
+  assert.equal(ask("/experiments/tree/frwiktionary.png").headers["Content-Type"], "image/png");
 });

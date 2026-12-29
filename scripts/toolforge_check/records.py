@@ -26,8 +26,8 @@ def file_problem(path: Path, record: dict) -> str | None:
 
 
 def themes_problem(path: Path, wiki: str, snapshot: str) -> str | None:
-    # Only Wikipedia articles are sorted into themes, and only its names end in "wiki".
-    if not wiki.endswith("wiki"):
+    # The chapters of a textbook are not sorted into themes.
+    if wiki.endswith("wikibooks"):
         return None
     if not path.is_file():
         # Without a single article an edition has no search dump to count themes from.
@@ -40,7 +40,8 @@ def themes_problem(path: Path, wiki: str, snapshot: str) -> str | None:
     if len(themes["people"]) != (last_year - year) * 12 + last_month - month + 1:
         return "article themes do not cover every month"
     edits = [sum(people) + sum(bots) for people, bots in zip(themes["people"], themes["bots"], strict=True)]
-    if not sum(edits):
+    # An edition outside Wikipedia can consist of project pages only.
+    if not sum(edits) and wiki.endswith("wiki"):
         return "article themes have no edits"
     # Small editions have months without any; an active one does not stop at once.
     if not edits[-1] and sum(edits[-13:-1]) >= 1200:

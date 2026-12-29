@@ -63,7 +63,8 @@ Log files keep old runs. Match the run ID and time before believing an error.
 - **Fewer rows than the minimum:** treat it as a data problem until you have
   shown why the drop is real.
 - **A rebuild after a code change:** deploy first (`toolforge-deploy`), then
-  `scripts/admin-request.sh prepare <wiki> <month> wait`. Try one small language and check
+  `scripts/admin-request.sh rebuild <wiki>.. month=<month> wait`. (`prepare`
+  keeps results that are already there.) Try one small language and check
   it before starting the rest.
 
 Before a rebuild, note the language's current rows and run from

@@ -20,6 +20,8 @@ const USAGE = `Usage: admin-request.cjs COMMAND [ARGUMENTS] [wait]
                                         blocks a repeat, say that its cause is fixed
   promote WIKI run=RUN [METRIC=ROWS..]  publish one tested run and schedule updates
   prepare WIKI MONTH                    prepare a live language for one month
+  rebuild WIKI.. month=MONTH            compute live languages again from their source files,
+                                        for example after a change to the tree trunks
   retry WIKI TASK                       retry one failed scheduled task
   cancel REQUEST                        cancel one request
   status                                show requests that are waiting or running`;
@@ -39,6 +41,9 @@ function adminCall([command, subject, ...rest], env) {
     case "prepare":
       if (!value) throw new Error(USAGE);
       return {action: "run", params: {wiki: subject, version: value}};
+    case "rebuild":
+      if (!options.month) throw new Error(USAGE);
+      return {action: "rebuild-candidate", params: {wiki: subject, version: options.month}};
     case "retry":
       if (!value) throw new Error(USAGE);
       return {action: "quarantine-retry", params: {wiki: subject, taskId: value}};
@@ -101,7 +106,7 @@ async function main(argv, env) {
   const words = wait ? argv.slice(0, -1) : argv;
   // Starting this program takes longer than one request, so several languages go in one call.
   const settings = words.slice(1).filter((word) => word.includes("="));
-  const [call, ...more] = ["onboard", "test"].includes(words[0]) && words.length > 1
+  const [call, ...more] = ["onboard", "test", "rebuild"].includes(words[0]) && words.length > 1
     ? words.slice(1).filter((word) => !word.includes("=")).map((wiki) => adminCall([words[0], wiki, ...settings], env))
     : [adminCall(words, env)];
   if (!call) throw new Error(USAGE);

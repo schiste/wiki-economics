@@ -1,4 +1,4 @@
-import {THEMES, ringPoint} from "./ring-geometry.js";
+import {ringPoint} from "./ring-geometry.js";
 
 const ENOUGH_EDITS = 500;
 
@@ -13,7 +13,7 @@ export function themePulls(editions, series, year) {
     const total = edits.reduce((a, b) => a + b, 0);
     return total < ENOUGH_EDITS ? [] : [{wiki, total, share: edits.map(value => value / total)}];
   });
-  const average = THEMES.map((_, theme) => shares.reduce((sum, {share}) => sum + share[theme], 0) / shares.length);
+  const average = Array.from({length: 8}, (_, theme) => shares.reduce((sum, {share}) => sum + share[theme], 0) / shares.length);
   return shares.map(({wiki, total, share}) => ({wiki, total, share,
     pull: share.map((value, theme) => average[theme] ? value / average[theme] : 1)}));
 }

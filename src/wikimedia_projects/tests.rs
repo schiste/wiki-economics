@@ -9,8 +9,8 @@ fn a_database_name_gives_its_project() {
     assert_eq!(domain("zh_min_nanwiktionary"), Some("wiktionary.org"));
     assert_eq!(domain("enwikisource"), Some("wikisource.org"));
     assert_eq!(domain("wiktionary"), None);
-    assert!(project("frwiki").is_some_and(|project| project.themes));
-    assert!(project("frwikiquote").is_some_and(|project| !project.themes));
+    assert!(project("frwiki").is_some_and(|project| project.themes.is_some()));
+    assert!(project("frwikibooks").is_some_and(|project| project.themes.is_none()));
 }
 
 #[test]
