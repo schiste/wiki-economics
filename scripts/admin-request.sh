@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Submit an admin request on Toolforge over SSH, without a browser.
-# Usage: admin-request.sh onboard|test|promote|prepare|retry|cancel|status ...
+# Usage: admin-request.sh onboard|test|promote|prepare|rebuild|retry|cancel|status ...
 # Run it without arguments for the full list. End with "wait" to see the result.
 set -euo pipefail
 
