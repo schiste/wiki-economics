@@ -62,6 +62,10 @@ concurrently; a second preparation for the same wiki exits with status 75.
 The lock heartbeat also prevents stale cleanup from removing a candidate's
 unselected input generation.
 
+A publication also leaves the input files of a wiki alone while this lock is held,
+or while a newer candidate for the published month waits. The publication that
+puts the newer candidate online removes them.
+
 ## Publication transaction
 
 `wiki-econ publication-prepare-ready` runs under the sole global

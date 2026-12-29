@@ -6770,15 +6770,42 @@ pub(crate) fn retain_inputs(
     let wikis = wikis.iter().collect::<BTreeSet<_>>();
     let wikis = wikis.into_iter().collect::<Vec<_>>();
     crate::in_parallel::map_in_order(&wikis, READY_CHECK_WORKERS, |wiki| {
+        if inputs_still_needed(output_dir, wiki)? {
+            info!(wiki, "input files kept for a newer candidate");
+            return Ok(None);
+        }
         let allowed = authorize_input_retention(data_dir, output_dir, &registry, &gate, wiki)?;
-        let report = crate::retention::audit_or_apply(data_dir, allowed, apply)?;
+        let report = crate::retention::audit_or_apply(data_dir, allowed, apply)
+            .with_context(|| format!("input cleanup failed for {wiki}"))?;
         if apply {
             reconcile_retained_index(data_dir, output_dir, wiki)?;
         }
-        Ok(report)
+        Ok(Some(report))
     })
     .into_iter()
+    .filter_map(Result::transpose)
     .collect()
+}
+
+/// Whether a worker is preparing this wiki, or a candidate for the published month waits for
+/// the next publication. Both need the same input files, which that publication then removes.
+fn inputs_still_needed(output_dir: &Path, wiki: &str) -> Result<bool> {
+    let lock = output_dir
+        .join("_prepare-locks")
+        .join(format!("{wiki}.lock"));
+    if lock.is_dir() {
+        return Ok(true);
+    }
+    let index_path = ready_index_path(output_dir, wiki);
+    let Some(active) = active_candidate_relative(output_dir, wiki)? else {
+        return Ok(false);
+    };
+    if !index_path.is_file() {
+        return Ok(false);
+    }
+    let newest = read_json::<ReadyCandidateIndex>(&index_path)?.newest_valid_ready;
+    let published_month = candidate_identity(Path::new(&active)).map(|(snapshot, _)| snapshot);
+    Ok(newest.candidate_relative != active && published_month == Some(newest.snapshot.as_str()))
 }
 
 fn authorize_input_retention(
@@ -11892,6 +11919,43 @@ mod tests {
         assert_eq!(migration.source_run_id, "retained-v3-current-source");
         assert_eq!(migration.migration, RETAINED_LIFECYCLE_MIGRATION_ID);
         validate_ready_candidate(fixture.data.path(), migrated_candidate, &migrated_ready)?;
+        Ok(())
+    }
+
+    #[test]
+    fn inputs_stay_while_a_newer_candidate_is_prepared_or_waits() -> Result<()> {
+        let fixture = Fixture::new()?;
+        let data = fixture.data.path();
+        let output = fixture.output.path();
+        let publish = |run_id: &str| -> Result<()> {
+            prepare_ready_publication(data, output, &fixture.lifecycle_path, run_id)?;
+            commit_ready_publication(data, output, run_id)
+        };
+        let clean = || {
+            let wikis = ["nlwiki".to_string()];
+            retain_inputs(data, output, &fixture.lifecycle_path, &wikis, true)
+        };
+        let manifest = storage::generation_manifest_path(data, "nlwiki", "2026-03")?;
+        assert!(!inputs_still_needed(output, "nlwiki")?);
+        fixture.ready_candidate("first")?;
+        publish("publish-first")?;
+        let index = ready_index_path(output, "nlwiki");
+        let hidden = index.with_extension("hidden");
+        fs::rename(&index, &hidden)?;
+        assert!(!inputs_still_needed(output, "nlwiki")?);
+        fs::rename(&hidden, &index)?;
+
+        let lock = output.join("_prepare-locks/nlwiki.lock");
+        fs::create_dir_all(&lock)?;
+        assert!(clean()?.is_empty());
+        fs::remove_dir(&lock)?;
+        fixture.ready_candidate("second")?;
+        assert!(clean()?.is_empty());
+        assert!(manifest.is_file());
+
+        publish("publish-second")?;
+        assert_eq!(clean()?.len(), 1);
+        assert!(!manifest.exists());
         Ok(())
     }
 
