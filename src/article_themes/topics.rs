@@ -67,7 +67,7 @@ pub(super) fn theme_mask(topics: &[&str]) -> u8 {
 
 /// Share edits equally between an article's themes, in whole edits that keep the exact total.
 pub(super) fn share_edits(counts: &[u64]) -> Vec<u64> {
-    let mut exact = vec![0.0; DIRECTIONS];
+    let mut exact = [0.0; DIRECTIONS];
     for (mask, &edits) in counts.iter().enumerate() {
         let mut members: Vec<usize> = (0..DIRECTIONS).filter(|bit| mask >> bit & 1 == 1).collect();
         if members.is_empty() {

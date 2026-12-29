@@ -339,11 +339,11 @@ fn a_wiktionary_page_belongs_to_the_languages_it_describes() -> Result<()> {
 
 #[test]
 fn a_wiktionary_candidate_counts_its_entries_by_language() -> Result<()> {
-    let fixture = Fixture::of("frwiktionary")?;
+    let fixture = Fixture::of("cowiktionary")?;
     let row = |id: u32, language: &str| {
         format!("{{\"index\": {{\"_id\": \"{id}\"}}}}\n{{\"heading\": [\"{language}\"]}}\n")
     };
-    fixture.write_search("20240301", &(row(1, "Français") + &row(2, "Italien")))?;
+    fixture.write_search("20240301", &(row(1, "Corsu") + &row(2, "Latino")))?;
     prepare_from(fixture.request(), Some(fixture.sources()));
     let report = fixture.report()?;
     let january = month_index("2024-01").context("January")?;
@@ -354,7 +354,7 @@ fn a_wiktionary_candidate_counts_its_entries_by_language() -> Result<()> {
 
 #[test]
 fn a_wikisource_candidate_counts_every_namespace_by_its_section() -> Result<()> {
-    let fixture = Fixture::of("enwikisource")?;
+    let fixture = Fixture::of("brwikisource")?;
     prepare_from(fixture.request(), Some(fixture.sources()));
     let report = fixture.report()?;
     let january = month_index("2024-01").context("January")?;
