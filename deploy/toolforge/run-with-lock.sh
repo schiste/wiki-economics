@@ -139,7 +139,8 @@ if [ "$lock_owned" -ne 1 ]; then
 fi
 
 (
-  while sleep "$heartbeat_seconds"; do
+  # Without its own output, a sleep left behind would keep the caller's log pipe open.
+  while sleep "$heartbeat_seconds" >/dev/null 2>&1; do
     [ -f "$lock_dir/owner-token" ] || exit 0
     [ "$(<"$lock_dir/owner-token")" = "$owner_token" ] || exit 0
     if ! write_owner "$lock_dir"; then

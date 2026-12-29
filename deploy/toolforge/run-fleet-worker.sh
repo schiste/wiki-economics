@@ -181,7 +181,8 @@ process.stdout.write(`${claim.task.wiki} ${claim.task.snapshot} ${claim.task.tas
   trap 'task_error="fleet worker terminated"; exit 143' TERM
 
   (
-    while sleep "$heartbeat_secs"; do
+    # Without its own output, a sleep left behind would keep the caller's log pipe open.
+    while sleep "$heartbeat_secs" >/dev/null 2>&1; do
       "$WIKI_ECON_BIN" \
         --data-dir "$WIKI_ECON_DATA_DIR" \
         --output-dir "$WIKI_ECON_OUTPUT_DIR" \

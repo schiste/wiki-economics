@@ -272,7 +272,8 @@ report_refresh_lock_owner() {
 start_refresh_lock_heartbeat() {
   (
     cd "$REFRESH_LOCK_DIR" || exit 0
-    while sleep "$REFRESH_LOCK_HEARTBEAT_SECS"; do
+    # Without its own output, a sleep left behind would keep the caller's log pipe open.
+    while sleep "$REFRESH_LOCK_HEARTBEAT_SECS" >/dev/null 2>&1; do
       [ -f owner-token ] || exit 0
       [ "$(<owner-token)" = "$REFRESH_LOCK_TOKEN" ] || exit 0
       if ! write_refresh_lock_metadata || ! node "$RUN_RECORD_HELPER" write; then
@@ -596,7 +597,7 @@ start_qualification_receipt() {
   # always taken synchronously, so a short stage still has an end measurement.
   (
     while [ -f "$start_file" ]; do
-      sleep "${WIKI_ECON_QUALIFICATION_SAMPLE_SECS:-15}" || exit 0
+      sleep "${WIKI_ECON_QUALIFICATION_SAMPLE_SECS:-15}" >/dev/null 2>&1 || exit 0
       [ -f "$start_file" ] || exit 0
       node "$QUALIFICATION_RECEIPT_HELPER" sample >/dev/null 2>&1 || exit 0
     done
