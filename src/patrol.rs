@@ -3740,6 +3740,8 @@ fn round1(value: f64) -> f64 {
 mod generation;
 pub(crate) use generation::generation_dir;
 mod account_index;
+mod handover;
+pub(crate) use handover::hand_over_sources;
 mod incremental;
 use account_index::AccountIndex;
 mod plan;
