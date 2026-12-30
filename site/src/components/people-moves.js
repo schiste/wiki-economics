@@ -10,15 +10,15 @@ export function moves({movement, snapshot}, wiki) {
   });
 }
 
-/** Everyone who changed their main language to or from an edition since a year, by the other edition. */
+/** Who changed their main language to or from an edition since a year, by the other edition. Counts only years with both directions known. */
 export function exchanges({pairs, snapshot}, wiki, since) {
   const others = new Map();
-  for (const [year, from, to, people] of pairs) {
-    if (year < since || !isWhole(year + 1, snapshot) || (from !== wiki && to !== wiki)) continue;
-    const other = from === wiki ? to : from;
-    const row = others.get(other) ?? {wiki: other, arrived: 0, left: 0};
-    row[from === wiki ? "left" : "arrived"] += people;
-    others.set(other, row);
+  const own = pairs.filter(([year, from, to]) => year >= since && isWhole(year + 1, snapshot) && (from === wiki || to === wiki));
+  for (const [year, from, to, left] of own.filter(([, from]) => from === wiki)) {
+    const back = own.find(pair => pair[0] === year && pair[1] === to && pair[2] === from);
+    if (!back) continue;
+    const row = others.get(to) ?? {wiki: to, years: 0, arrived: 0, left: 0};
+    others.set(to, {...row, years: row.years + 1, arrived: row.arrived + back[3], left: row.left + left});
   }
   return [...others.values()].sort((a, b) => b.arrived + b.left - a.arrived - a.left);
 }

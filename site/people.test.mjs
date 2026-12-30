@@ -74,7 +74,8 @@ test("every edition gets its file, and a project its shared numbers", () => {
   const together = JSON.parse(peopleTogether(output, "wikipedia"));
   assert.deepEqual(countedOnce(together, "articles", 5).at(-1), {date: new Date("2002-12-01"), sum: 100, people: 60, several: 30});
   assert.deepEqual(moves(together, "lvwiki").map(({move, people}) => [move, people]), [["Stayed", 100], ["Hardly active", 30], ["Stopped", 40], [HIDDEN, 30]]);
-  assert.deepEqual(exchanges(together, "lvwiki", 2001), [{wiki: "ruwiki", arrived: 25, left: 40}]);
+  assert.deepEqual(exchanges(together, "lvwiki", 2001), [{wiki: "ruwiki", years: 1, arrived: 25, left: 40}]);
+  assert.deepEqual(exchanges({...together, pairs: together.pairs.filter(([, from]) => from === "lvwiki")}, "lvwiki", 2001), [], "one direction is not known");
   assert.deepEqual(alsoEnglish(together, "lvwiki"), [{year: 2001, people: 200, also: 50, share: .25}]);
   const other = JSON.parse(peopleTogether(output, "wiktionary"));
   assert.deepEqual([other.pairs.length, Object.keys(other.beside[2001]), countedOnce(other, "articles", 5)[0].people], [1, ["lvwiktionary"], null]);
