@@ -266,6 +266,11 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   logging dump. The report, `account_creations.json`, sits next to the
   edition's other results. A failed count is repeated once; after that the
   edition keeps its previous report and the admin page shows a warning.
+  The job `wiki-econ-people` counts what each account did in every edition, and
+  from that makes the tables about people (`_people`) and roles (`_roles`). It
+  looks every night from the 3rd to the 20th until the dumps of the month are
+  complete. The counts per account stay in `data/people`, for the tool only,
+  and are deleted once newer tables exist.
   The daily `wiki-econ-log-trim` job shortens every `wiki-econ-*.out` and
   `wiki-econ-*.err` log above 10 MiB to its newest 2 MiB. Logs written to in the
   last three minutes wait until the next day. It also deletes job and run logs

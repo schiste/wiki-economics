@@ -97,6 +97,7 @@ esac
       `jobs load --job wiki-econ-log-trim ${manifest}`,
       `jobs load --job wiki-econ-fingerprint-check ${manifest}`,
       `jobs load --job wiki-econ-match-quote-pages ${manifest}`,
+      `jobs load --job wiki-econ-people ${manifest}`,
     ]);
     for (const name of [
       "wiki-econ-publish-ready", "wiki-econ-prepare-nlwiki", "wiki-econ-prepare-ptwiki", "wiki-econ-prepare-frwiki",

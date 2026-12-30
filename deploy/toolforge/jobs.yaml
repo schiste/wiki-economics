@@ -176,6 +176,18 @@
   mem: 1Gi
   cpu: "0.5"
 
+# Counts people and their roles over the months, once Wikimedia has published the
+# history and the logs of a month. That takes some days, so the job looks every
+# night in between; a start with nothing to do ends within seconds.
+- name: wiki-econ-people
+  image: tool-wiki-economics/tool-wiki-economics:latest
+  command: deploy/toolforge/run-people.sh
+  schedule: "40 2 3-20 * *"
+  filelog: true
+  mount: all
+  mem: 4Gi
+  cpu: "2"
+
 # Legacy on-demand-only jobs (no `schedule:`): trigger with
 # `toolforge jobs restart <name>`, e.g. after a site/docs-only change that
 # doesn't need a fresh fetch or compute. See README.md's "On-demand stage jobs"
