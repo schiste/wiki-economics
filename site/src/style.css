@@ -1075,6 +1075,16 @@ body.wk-loading .wk-progress-status {
   font-family: var(--wk-sans);
   width: 200px;
   left: -200px;
+  /* The controls stay at the bottom while the links scroll above them. */
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+  scrollbar-width: thin;
+  scroll-padding: 4.5rem 0 7rem;
+}
+
+#observablehq-sidebar summary {
+  padding-left: 1rem;
 }
 
 .mobile-masthead,
@@ -1099,20 +1109,24 @@ body.wk-loading .wk-progress-status {
 /* ── Sidebar bottom controls ─────────────────────────────── */
 
 .sidebar-bottom {
-  position: absolute;
+  position: sticky;
   bottom: 0;
-  left: 0;
-  right: 0;
-  padding: 0.75rem 1rem;
+  z-index: 1;
+  flex-shrink: 0;
+  margin: auto -0.5rem 0;
+  padding: 0.6rem 1rem;
   border-top: 1px solid var(--wk-border, var(--theme-foreground-faintest));
   background: inherit;
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
 }
 
 /* Theme segmented control */
 .sidebar-theme {
+  flex: 1 0 100%;
+  box-sizing: border-box;
   display: flex;
   background: var(--wk-surface, var(--theme-background));
   border: 1px solid var(--wk-border-accent, var(--theme-foreground-fainter));
@@ -1213,16 +1227,18 @@ body.wk-loading .wk-progress-status {
   outline-offset: 1px;
 }
 
-/* Give sidebar room for bottom controls */
-#observablehq-sidebar {
-  padding-bottom: 5.5rem;
-}
-
 /* match Observable's responsive breakpoints but with narrower sidebar */
 @media (min-width: calc(840px + 6rem)) {
   #observablehq-sidebar-toggle:checked ~ #observablehq-center,
   #observablehq-sidebar-toggle:indeterminate ~ #observablehq-center {
     --observablehq-inset-left: calc(200px + 1rem);
+  }
+}
+
+/* Keep the text clear of the strip that opens a collapsed sidebar */
+@media (min-width: 1008px) {
+  #observablehq-sidebar-toggle:not(:checked, :indeterminate) ~ #observablehq-center {
+    padding-left: 1rem;
   }
 }
 
@@ -1381,9 +1397,6 @@ body.wk-loading .wk-progress-status {
     z-index: 901;
     width: min(20rem, 86vw);
     left: calc(-1 * min(20rem, 86vw));
-    padding-bottom: 0;
-    display: flex;
-    flex-direction: column;
     background: var(--wk-mobile-menu-surface);
     overscroll-behavior: contain;
     transition: visibility 0.18s 0ms, left 0.18s ease;
@@ -1438,10 +1451,6 @@ body.wk-loading .wk-progress-status {
   }
 
   #observablehq-sidebar .sidebar-bottom {
-    position: sticky;
-    bottom: 0;
-    margin-top: auto;
-    flex-shrink: 0;
     background: var(--wk-mobile-menu-surface);
   }
 
@@ -1895,7 +1904,7 @@ body.wk-loading .wk-progress-status {
   background:var(--wk-surface); color:var(--wk-text-secondary);
   font:var(--wk-control-font); cursor:pointer;
 }
-.sidebar-search { width:calc(100% - 1.5rem); min-height:36px; gap:.4rem; margin:.75rem .75rem .25rem; padding:.25rem .5rem; text-align:left; }
+.sidebar-search { min-height:36px; gap:.4rem; margin:.75rem .5rem .25rem; padding:.25rem .5rem; text-align:left; }
 .sidebar-search span { flex:1; white-space:nowrap; }
 .sidebar-search kbd { font:.75rem/1 var(--wk-mono); }
 .masthead-search { justify-content:center; min-width:44px; min-height:44px; color:var(--wk-text-primary); }
