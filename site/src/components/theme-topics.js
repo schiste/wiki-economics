@@ -20,7 +20,7 @@ export const THEME_TOPICS = {
   science: {about: "Science, medicine, technology, computing and software.",
     topics: [...["STEM*", "Biology", "Chemistry", "Computing", "Earth_and_environment", "Engineering", "Libraries_&_Information", "Mathematics",
       "Medicine_&_Health", "Physics", "Space", "Technology"].map(name => "STEM." + name), "Culture.Media.Software"]},
-  other: {about: "Articles without a known topic, disambiguation pages, redirects and deleted articles.", topics: []},
+  other: {about: "Articles without a known topic, and disambiguation pages.", topics: []},
 };
 
 /** "Culture.Media.Video_games" as "Video games"; a star marks the general topic of a group. */

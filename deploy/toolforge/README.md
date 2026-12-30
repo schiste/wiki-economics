@@ -252,6 +252,11 @@ monthly enwiki snapshot sequentially within the existing per-job ceilings.
   people and for bots. Wikipedia and Wikiquote are divided by topic, Wiktionary
   by the language names in `config/wiktionary-languages.json`, and Wikisource by
   the namespaces in `config/wikisource-sections.json`; Wikibooks has no trees.
+  An edit to a redirect counts for the page it leads to. Edits to pages that no
+  longer exist are reported apart, as `gone`. Wikiquote pages without a Wikidata
+  item get the one of the Wikipedia article with the same title. The scheduled
+  job `wiki-econ-match-quote-pages` looks these up on the 1st of each month and
+  writes `matched-quote-pages.tsv` next to the subject topics.
   If the count fails, the edition is still published and
   keeps its previous themes; the admin page then shows a warning. Themes are
   defined in `config/article-themes.json`; after changing them, use "Rebuild

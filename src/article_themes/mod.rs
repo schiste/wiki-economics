@@ -18,6 +18,7 @@ use crate::wikimedia_projects::{self, Themes};
 use anyhow::{Context, Result};
 use edits::Placement;
 use report::Report;
+use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use tracing::{info, warn};
@@ -91,12 +92,12 @@ fn count(request: ThemeRequest<'_>, sources: &ThemeSources, themes: Themes) -> R
         Themes::Topics => {
             let subjects = subjects::Subjects::load(&sources.subjects, wiki)?;
             let read = subjects::page_themes(&subjects)?;
-            let (week, pages) = search::page_themes(dumps, wiki, &subjects.unlinked, read)?;
+            let (week, pages) = search::pages(dumps, wiki, &subjects.unlinked, read)?;
             (topics::directions(), week, Placement::Pages(pages))
         }
         Themes::Languages => {
             let read = languages::page_themes(wiki)?;
-            let (week, pages) = search::page_themes(dumps, wiki, &[], read)?;
+            let (week, pages) = search::pages(dumps, wiki, &HashMap::new(), read)?;
             (languages::directions(), week, Placement::Pages(pages))
         }
         Themes::Sections => {

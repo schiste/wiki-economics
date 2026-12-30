@@ -1,9 +1,9 @@
 //! The published report, checked month by month against the edition's own totals.
 
 use super::ThemeRequest;
-use super::edits::{Counts, Placement};
+use super::edits::{Counts, GONE, Placement};
 use super::subjects::each_batch;
-use super::topics::{month_index, share_edits};
+use super::topics::{MASKS, month_index, share_edits};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -23,6 +23,9 @@ pub(super) struct Report {
     themes: Vec<String>,
     people: Vec<Vec<u64>>,
     bots: Vec<Vec<u64>>,
+    /// Edits of people and of bots on pages that were deleted since, per month. No theme has them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    gone: Published,
     surges: BTreeMap<String, Vec<String>>,
 }
 
@@ -49,7 +52,7 @@ impl Report {
             counts
                 .months
                 .iter()
-                .map(|month| share_edits(&month[who]))
+                .map(|month| share_edits(&month[who][..MASKS]))
                 .collect()
         };
         let names = |mask: u8| {
@@ -57,6 +60,11 @@ impl Report {
             let named = named.filter(|(bit, _)| mask >> bit & 1 == 1);
             named.map(|(_, id)| id.clone()).collect()
         };
+        let gone = |month: &[Vec<u64>; 2]| month.each_ref().map(|edits| edits[usize::from(GONE)]);
+        let mut gone: Published = counts.months.iter().map(gone).collect();
+        if gone.iter().flatten().all(|edits| *edits == 0) {
+            gone.clear();
+        }
         let surges = counts.surges.iter();
         Ok(Self {
             schema_version: 1,
@@ -67,6 +75,7 @@ impl Report {
             themes: directions.to_vec(),
             people: shared(0),
             bots: shared(1),
+            gone,
             surges: surges
                 .map(|(title, mask)| (title.clone(), names(*mask)))
                 .collect(),
@@ -90,7 +99,10 @@ pub(super) fn published_edits(
             .column("total_edits")?
             .cast(&polars::prelude::DataType::UInt64)?;
         let edits = edits.u64()?;
-        let counted = |row: &usize| placement.mask(namespaces.get(*row), None).is_some();
+        let counted = |row: &usize| {
+            let namespace = namespaces.get(*row);
+            placement.mask(namespace, None, None).is_some()
+        };
         for row in (0..batch.height()).filter(counted) {
             let month = months
                 .get(row)

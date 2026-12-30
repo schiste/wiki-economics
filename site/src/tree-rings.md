@@ -59,6 +59,8 @@ display(themeTable())
 3. **Several themes share an edit.** An article about a footballer belongs to Biographies and to Sport, so each edit counts half for one and half for the other.
 4. **Without a theme, it goes to “Other”.**
 
+Many Wikiquote pages are not linked to a subject. They get the subject of the Wikipedia article with the same title, in their own language or in English.
+
 ## Wiktionary: the language of the word
 
 ```js
@@ -68,7 +70,8 @@ display(directionTable("languages", "Direction"))
 - Every edition names languages in its own way. We read them from the headings of an entry, and otherwise from its templates or categories.
 - An entry that describes a word in several groups of languages shares its edits equally between them.
 - “Own language” is taken out of its family. In the French Wiktionary, French counts as its own language and not as Romance.
-- Some editions rarely say which language a word belongs to. Most of their edits go to “Not recognised”.
+- Some editions name a language only when it is not their own. There, an entry without one counts as “Own language”.
+- Where that is not certain, an entry without a language we know goes to “Not recognised”.
 
 ## Wikisource: the part of the library
 
@@ -84,7 +87,9 @@ display(directionTable("sections", "Direction"))
 - Themes and languages are those of the page today. Past edits follow them, even if the page was different then.
 - Topics are predictions made by a computer model, so some articles are in the wrong place.
 - Outside Wikisource, only edits to articles, entries and quote pages count. Talk pages, user pages and files are left out.
-- “Other” is not a subject. It is large in editions with many redirects, deleted articles or articles without a known topic.
+- A redirect counts for the page it leads to.
+- **Deleted pages are not in the tree.** Nothing tells us what they were about, so their edits are given beside it. Some editions lost most of their pages this way, often ones that bots had made.
+- “Other” is not a subject. It holds pages without a known topic.
 
 ## Sources
 

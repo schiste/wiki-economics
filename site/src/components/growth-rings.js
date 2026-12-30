@@ -3,6 +3,7 @@ import {homeEdition, projectOf} from "./edition-home.js";
 import {editionName, fullEditionName} from "./edition-name.js";
 import {articleUrl} from "./article-url.js";
 import {forest} from "./forest.js";
+import {goneNote} from "./gone-note.js";
 import {growthRings, ringOutline, ringPoint, yearlyTotals} from "./ring-geometry.js";
 import {svgImage} from "./save-image.js";
 import {pictureButton, savePicture, shareBar} from "./share-bar.js";
@@ -84,12 +85,13 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
   function describe(focus) {
     const total = tree.totals[focus - 2001];
     const edits = total.people + total.bots;
-    const {people, bots, months} = editions[root.value].themes;
+    const {people, bots, gone, months} = editions[root.value].themes;
     const knots = tree.knots.filter(knot => knot.year === focus).sort((a, b) => b.edits - a.edits).slice(0, 3);
     const partial = focus === tree.last && months % 12;
     caption.replaceChildren(html`<p class="rings-year">${focus}</p>
       ${edits ? html`<p><strong>${count.format(edits)} ${words.edits}${partial ? " so far" : ""}</strong>, ${botShare(total)} made by bots.</p>${themeBars(directions, people[focus - 2001], bots[focus - 2001])}`
-        : html`<p>${fullEditionName(root.value)} had no recorded ${words.edits} yet.</p>`}
+        : html`<p>${fullEditionName(root.value)} had no ${words.edits} in the tree this year.</p>`}
+      ${gone ? goneNote([gone[focus - 2001]], edits, words) : null}
       ${knots.length ? html`<p>Pages that suddenly drew a crowd:</p><ul>${knots.map(({title, edits: n, month}) =>
         html`<li><a href=${articleUrl(root.value, title)} dir="auto">${title.replaceAll("_", " ")}</a> <span>${count.format(n)} edits in one week, ${MONTHS[month]}</span></li>`)}</ul>` : null}`);
     for (const node of [...tree.groups, ...tree.marks]) {
@@ -112,7 +114,7 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
   function animate() {
     stop();
     if (still) return show(tree.last);
-    show(tree.totals.find(d => d.people + d.bots).year);
+    show(tree.totals.find(d => d.people + d.bots)?.year ?? tree.last);
     timer = setInterval(() => {
       if (year >= tree.last) stop();
       else show(year + 1);
@@ -141,7 +143,8 @@ export function growthRingsExplorer({editions: all}, shared, {invalidation, onWi
     trees.mark(wiki);
     const overall = tree.totals.reduce((sum, d) => ({people: sum.people + d.people, bots: sum.bots + d.bots}));
     stage.replaceChildren(html`<h3>${fullEditionName(wiki)}</h3>
-      <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of ${words.edits}</span><span class="key-knot">A page surge</span><a href=${words.guide}>How to read a tree</a></p>`, tree.drawing);
+      <p class="exp-legend"><span class="key-people">People</span><span class="key-bots">Bots, ${botShare(overall)} of ${words.edits}</span><span class="key-knot">A page surge</span><a href=${words.guide}>How to read a tree</a></p>`,
+      tree.drawing, goneNote(editions[wiki].themes.gone ?? [], overall.people + overall.bots, words) ?? "");
     themeTips(stage, tree.drawing, directions, words);
     tree.drawing.addEventListener("pointermove", event => {
       const target = event.target.closest("[data-year]");

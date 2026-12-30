@@ -20,7 +20,7 @@ const LANGUAGES = [
   {id: "europe", label: "Rest of Europe", about: "Greek, Finnish, Hungarian, Basque, Albanian, Irish, Welsh and other languages of Europe."},
   {id: "asia", label: "Asia & Middle East", about: "Languages of Asia, the Middle East and the Caucasus, with all Turkic languages, Arabic and Hebrew."},
   {id: "world", label: "Rest of the world", about: "Languages of Africa, the Americas and Oceania, constructed languages such as Esperanto, and signs used in every language."},
-  {id: "other", label: "Not recognised", about: "Entries whose page does not name a language we recognise, redirects and deleted entries."},
+  {id: "other", label: "Not recognised", about: "Entries that name no language, or none that we know."},
 ];
 const SECTIONS = [
   {id: "texts", label: "Texts", about: "The works as readers see them, translations by the community included."},

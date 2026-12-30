@@ -7,17 +7,22 @@
 use anyhow::{Context, Result};
 use regex::bytes::Regex;
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
 /// The first field that names a language decides, because it says so most directly.
 const FIELDS: [&str; 3] = ["heading", "template", "category"];
+
+/// The first direction is the language of the dictionary itself.
+const OWN: u8 = 1;
 
 #[derive(Debug, Deserialize)]
 struct Config {
     directions: Vec<String>,
     /// The labels of each direction, per edition.
     editions: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    /// Editions that name a language only when it is not their own.
+    own_if_unnamed: BTreeSet<String>,
 }
 
 static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -38,6 +43,7 @@ pub(super) fn page_themes(wiki: &str) -> Result<impl Fn(&[u8]) -> Option<u8> + S
         let names = labels.get(direction).into_iter().flatten();
         masks.extend(names.map(|name| (name.as_str(), 1_u8 << bit)));
     }
+    let unnamed = CONFIG.own_if_unnamed.contains(wiki).then_some(OWN);
     // Quotes inside article text are escaped, so a quoted key can only be a real field.
     let fields = FIELDS.map(|field| Regex::new(&format!(r#""{field}": \["#)));
     let fields = fields.into_iter().collect::<Result<Vec<_>, _>>()?;
@@ -49,7 +55,7 @@ pub(super) fn page_themes(wiki: &str) -> Result<impl Fn(&[u8]) -> Option<u8> + S
             let named = names.iter().filter_map(|name| language(name, &masks));
             Some(named.fold(0, |all, one| all | one)).filter(|mask| *mask != 0)
         };
-        fields.iter().find_map(mask)
+        fields.iter().find_map(mask).or(unnamed)
     })
 }
 

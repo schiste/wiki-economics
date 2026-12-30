@@ -164,6 +164,18 @@
   mem: 1Gi
   cpu: "0.25"
 
+# Finds the Wikidata item of Wikiquote pages without a link to one, before the
+# month's candidates are prepared. It needs the database client, which only the
+# mariadb image has, so it runs from the installed site source on shared storage.
+- name: wiki-econ-match-quote-pages
+  image: mariadb
+  command: /data/project/wiki-economics/site-sources/current/site/data-build/match_quote_pages.py /data/project/wiki-economics/config/wiki-lifecycle.json /data/project/wiki-economics/data/article-topics/2024-07
+  schedule: "20 0 1 * *"
+  filelog: true
+  mount: all
+  mem: 1Gi
+  cpu: "0.5"
+
 # Legacy on-demand-only jobs (no `schedule:`): trigger with
 # `toolforge jobs restart <name>`, e.g. after a site/docs-only change that
 # doesn't need a fresh fetch or compute. See README.md's "On-demand stage jobs"
