@@ -80,6 +80,13 @@ fn latvian(root: &Path) -> Result<()> {
         // In charge since before there was a log.
         edits(9, "2004-01", 1),
         change("17", "2005-05", 11, "bot,sysop"),
+        // A bot from before the log.
+        line(
+            "130",
+            "2003-05",
+            true,
+            &[("event_user_id", "13"), ("event_user_is_bot_by", "group")],
+        ),
         // Never edited, so there is no career to follow.
         change("19", "2006-10", 12, "sysop"),
         change("18", "2007-01", 7, ""),
@@ -91,8 +98,7 @@ fn latvian(root: &Path) -> Result<()> {
         "short\n".to_string(),
     ];
     pack_dump(root, VERSION, "lvwiki", "all-time", &history.concat())?;
-    let listed =
-        "(7,'sysop',NULL),(9,'sysop',NULL),(9,'extendedconfirmed',NULL),(10,'sysop',NULL);";
+    let listed = "(7,'sysop',NULL),(9,'sysop',NULL),(9,'extendedconfirmed',NULL),(10,'sysop',NULL),(13,'bot',NULL);";
     write_table(root, "lvwiki", NEXT, listed)?;
     let event = |number: &str, kind: &str, params: &str| {
         format!(
@@ -170,6 +176,9 @@ fn roles_are_followed_until_they_end() -> Result<()> {
         (json!(1), json!(0))
     );
     assert_eq!(held("suppress", 2006, 12), 1);
+    let bots = [(2004, 12), (2005, 1), (2005, 5)];
+    let bots = bots.map(|(year, month)| held("bot", year, month));
+    assert_eq!(json!(bots), json!([0, 1, 2]));
     assert_eq!(roles["sysop"]["gained"][4], 3);
     assert_eq!(roles["sysop"]["lost"][4], 2);
     assert_eq!(roles["sysop"]["edited"][at(2005, 4)], 1);
