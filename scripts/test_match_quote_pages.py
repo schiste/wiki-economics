@@ -1,5 +1,7 @@
 """Tests for site/data-build/match_quote_pages.py, with the database replaced by a function."""
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -36,6 +38,20 @@ class MatchQuotePages(unittest.TestCase):
                     match.replace_table(table, rows)
             self.assertEqual(table.read_text(), "a\nb\nc\n")
             self.assertEqual([path.name for path in Path(folder).iterdir()], [match.TABLE])
+
+    def test_a_run_adds_nothing_to_the_release(self):
+        with tempfile.TemporaryDirectory() as folder:
+            release = Path(folder)
+            for name in ("match_quote_pages.py", "wikidata_items.py"):
+                shutil.copy(Path(match.__file__).with_name(name), release)
+            wikis = release / "wikis.json"
+            wikis.write_text('{"wikis": []}')
+            before = sorted(release.rglob("*"))
+            run = subprocess.run([sys.executable, release / "match_quote_pages.py", wikis, release],
+                                 capture_output=True, text=True, check=False,
+                                 env={"PATH": "/usr/bin:/bin"})
+            self.assertIn("Only 0 matched pages", run.stderr)
+            self.assertEqual(sorted(release.rglob("*")), before)
 
 
 if __name__ == "__main__":
