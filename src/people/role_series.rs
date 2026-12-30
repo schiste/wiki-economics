@@ -82,7 +82,12 @@ pub(super) fn edition(
     };
     let first_edit = |account| rows(account).first().map(|row| usize::from(row.month));
     let (listed, ends) = (&sources.listed, &sources.ends);
-    let stints = role_stints::all(&sources.log, ends, listed, first_edit, months - 1);
+    // The edits of bots are not in the file, only that they exist.
+    let started = |account| {
+        let edited = shared.contains_key(&account);
+        first_edit(account).or_else(|| edited.then_some(role_stints::LOG_START))
+    };
+    let stints = role_stints::all(&sources.log, ends, listed, started, months - 1);
     let years = months.div_ceil(12);
 
     let mut roles = Map::new();

@@ -178,11 +178,12 @@
 
 # Counts people and their roles over the months, once Wikimedia has published the
 # history and the logs of a month. That takes some days, so the job looks every
-# night in between; a start with nothing to do ends within seconds.
+# night in between; a start with nothing to do ends within seconds. It starts when
+# neither a publication nor the isolated worker needs the memory of the tool.
 - name: wiki-econ-people
   image: tool-wiki-economics/tool-wiki-economics:latest
   command: deploy/toolforge/run-people.sh
-  schedule: "40 2 3-20 * *"
+  schedule: "15 3 3-20 * *"
   filelog: true
   mount: all
   mem: 4Gi
