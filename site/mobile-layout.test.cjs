@@ -81,3 +81,14 @@ test("the sidebar controls never cover a link and the current page is in view", 
   assert.doesNotMatch(rule("\\.sidebar-bottom"), /absolute/);
   assert.match(await renderedHead(), /activeLinks\[activeLinks\.length-1\]\.scrollIntoView\(\{block:"nearest"\}\)/);
 });
+
+test("the sidebar has a small theme picker and collapse button, and no admin link", async () => {
+  const head = await renderedHead();
+
+  assert.match(head, /themePicker=document\.createElement\("select"\)/);
+  assert.match(head, /themePicker\.setAttribute\("aria-label","Theme"\)/);
+  assert.match(head, /localStorage\.setItem\("wk-theme",theme\)/);
+  assert.match(head, /collapse=document\.createElement\("button"\)/);
+  assert.match(head, /collapse\.setAttribute\("aria-label","Collapse menu"\)/);
+  assert.doesNotMatch(head, /href="\/admin"/);
+});

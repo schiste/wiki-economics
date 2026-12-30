@@ -190,42 +190,31 @@ document.addEventListener("DOMContentLoaded",function(){
   syncMobileNavigation();
   var bottom=document.createElement("div");
   bottom.className="sidebar-bottom";
-  var themeDiv=document.createElement("div");
-  themeDiv.className="sidebar-theme";
-  var themes=[{v:"light",l:"\Light"},{v:"auto",l:"\Auto"},{v:"dark",l:"\Dark"}];
-  var current=localStorage.getItem("wk-theme")||"auto";
-  function applyTheme(theme){
+  var themePicker=document.createElement("select");
+  themePicker.className="sidebar-theme";
+  themePicker.title="Theme";
+  themePicker.setAttribute("aria-label","Theme");
+  ["Auto","Light","Dark"].forEach(function(name){themePicker.add(new Option(name,name.toLowerCase()));});
+  themePicker.value=localStorage.getItem("wk-theme")||"auto";
+  themePicker.addEventListener("change",function(){
+    var theme=themePicker.value;
     var h=document.documentElement;
     if(theme==="auto"){h.removeAttribute("data-theme");h.style.removeProperty("color-scheme");}
     else{h.setAttribute("data-theme",theme);h.style.colorScheme=theme;}
-  }
-  themes.forEach(function(t){
-    var btn=document.createElement("button");
-    btn.className="theme-btn"+(t.v===current?" active":"");
-    btn.setAttribute("data-theme-value",t.v);
-    btn.title=t.v.charAt(0).toUpperCase()+t.v.slice(1);
-    btn.textContent=t.l;
-    btn.addEventListener("click",function(){
-      applyTheme(t.v);
-      localStorage.setItem("wk-theme",t.v);
-      themeDiv.querySelectorAll(".theme-btn").forEach(function(b){
-        b.classList.toggle("active",b.getAttribute("data-theme-value")===t.v);
-      });
-    });
-    themeDiv.appendChild(btn);
+    localStorage.setItem("wk-theme",theme);
   });
-  var adminLink=document.createElement("a");
-  adminLink.className="sidebar-admin-link";
-  adminLink.href="/admin";
-  adminLink.title="Admin";
-  adminLink.textContent="\\u2699 Admin";
-  var collapse=document.createElement("label");
-  collapse.className="sidebar-collapse-btn";
-  collapse.setAttribute("for","observablehq-sidebar-toggle");
-  collapse.title="Collapse sidebar";
-  collapse.textContent="\\u25C2 Collapse";
-  bottom.appendChild(themeDiv);
-  bottom.appendChild(adminLink);
+  var collapse=document.createElement("button");
+  collapse.type="button";
+  collapse.className="sidebar-collapse";
+  collapse.title="Collapse menu";
+  collapse.setAttribute("aria-label","Collapse menu");
+  collapse.innerHTML='<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 3 8l5 5M13 3 8 8l5 5"/></svg>';
+  collapse.addEventListener("click",function(event){
+    sidebarToggle.click();
+    // From the keyboard, go on with the control that opens the menu again.
+    if(event.detail===0)sidebarToggle.focus();
+  });
+  bottom.appendChild(themePicker);
   bottom.appendChild(collapse);
   sidebar.appendChild(bottom);
   if(!mobileQuery.matches&&activeLinks.length)activeLinks[activeLinks.length-1].scrollIntoView({block:"nearest"});
