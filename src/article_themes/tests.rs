@@ -152,7 +152,7 @@ impl Fixture {
             page(4, r#""weighted_tags": []"#.to_string()),
             page(
                 902,
-                r#""page_type": "redirect", "redirect_target": {"title": "Page 2"}, "title": "Page 902""#.to_string(),
+                r#""page_type": "redirect", "redirect_target": {"title": "Page 2", "fragment": "\"a}"}, "title": "Page 902""#.to_string(),
             ),
             page(903, r#""redirect_target": {"title": "Nowhere"}, "title": "Page 903""#.to_string()),
         ];
