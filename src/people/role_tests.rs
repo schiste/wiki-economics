@@ -170,7 +170,7 @@ fn roles_are_followed_until_they_end() -> Result<()> {
         (json!(1), json!(0))
     );
     assert_eq!(held("suppress", 2006, 12), 1);
-    assert_eq!(roles["sysop"]["gained"][4], 4);
+    assert_eq!(roles["sysop"]["gained"][4], 3);
     assert_eq!(roles["sysop"]["lost"][4], 2);
     assert_eq!(roles["sysop"]["edited"][at(2005, 4)], 1);
     let april = at(2005, 4);
@@ -192,8 +192,8 @@ fn roles_are_followed_until_they_end() -> Result<()> {
     assert_eq!(group["people"][at(2006, 5)], json!([32, 0]));
     // One person is in both editions now, which the total would give away.
     assert_eq!(group["people"][at(2006, 6)], Value::Null);
-    assert_eq!(group["months_before"][4], json!([63, 12, 12, 12]));
-    assert_eq!(group["kept"][4], json!([100, 51]));
+    assert_eq!(group["months_before"][4], json!([62, 12, 12, 12]));
+    assert_eq!(group["kept"][4], json!([100, 50]));
     // One admin started in 2005. The total is known, so 28 would give that away.
     let years = [2003, 2004, 2005].map(|year| &group["first_edit_years"][year - 2001]);
     assert_eq!(json!(years), json!([0, null, null]));

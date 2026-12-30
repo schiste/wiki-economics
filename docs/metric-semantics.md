@@ -69,3 +69,15 @@ calendar period before assigning the tier. Period thresholds scale by one,
 three, or twelve months. Counts and per-editor ratios derived from this family
 therefore use exact period populations rather than sums of monthly distinct
 counts.
+
+## Roles
+
+`wiki-econ people count` keeps the role changes and the admin work of an edition while it reads the history for the tables about people. `wiki-econ people roles` turns them into `_roles/<wiki>.json` and `_roles/all.json`.
+
+- **Holding a role** in a month means having it at the end of the month. Changes come from the `altergroups` events of the history. The history does not tell when a role given for a limited time ran out, so that date is read from the public log and joined by event number.
+- **Before the log.** Role changes are logged since the end of 2004. An admin of today without a log entry counts from their first edit, at the earliest January 2005, and not as an arrival. Admins from that time who had left before the log are unknown.
+- **Left out:** accounts of the software, which never edited, bots in every role except bot roles, and roles that everyone gets automatically.
+- **Used the tools** counts deleting and restoring pages, blocking, and changing roles, by an account that was admin at that moment. Protecting pages is not counted.
+- **Half of the work** is the smallest number of people who together made half of these actions in a year.
+- **Months before** is the time from the first edit in that edition to the first logged appointment as admin.
+- **Small numbers.** Counts within one edition are shown in full, because each wiki publishes its role holders, their logged actions and their edits. Medians need five people. In `all.json`, which follows people between editions and over the years, groups below 25 people are withheld.

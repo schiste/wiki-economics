@@ -15,6 +15,8 @@ pub(super) struct Stint {
     pub(super) from: usize,
     /// The month in which the role ended, or none if the account still has it.
     pub(super) to: Option<usize>,
+    /// Whether the log tells when it started, or this is only assumed.
+    pub(super) logged: bool,
 }
 
 impl Stint {
@@ -66,6 +68,7 @@ fn of_account(changes: &[Change], ends: &Ends, last: usize) -> Vec<Stint> {
         account,
         from,
         to,
+        logged: true,
     };
     stints.into_iter().map(stint).collect()
 }
@@ -98,6 +101,7 @@ pub(super) fn all(
             account: *account,
             from: from.max(LOG_START),
             to: None,
+            logged: false,
         }));
     }
     stints.retain(|stint| stint.from <= last);

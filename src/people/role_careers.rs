@@ -18,6 +18,9 @@ pub(super) fn report(editions: &[&[Admin]], months: usize) -> Value {
         person.0 = person.0.min(admin.first_edit);
         let held = (0..months).filter(|month| holds(*month));
         held.for_each(|month| person.1[month] += 1);
+        if !admin.stints[0].logged {
+            continue;
+        }
         let start = admin.stints[0].from;
         waits[start / 12].push(start.saturating_sub(admin.first_edit));
         for (after, still) in kept[start / 12].iter_mut().enumerate() {

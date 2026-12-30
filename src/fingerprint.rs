@@ -896,6 +896,25 @@ fn article_theme_inputs(
     Ok(inputs)
 }
 
+// The reports about roles are made for all editions at once, after their history.
+fn role_inputs(output_dir: &Path) -> Result<Vec<TrackedPath>> {
+    let folder = output_dir.join("_roles");
+    let mut inputs = Vec::new();
+    if folder.try_exists()? {
+        for entry in std::fs::read_dir(&folder)? {
+            let path = entry?.path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if name.ends_with(".json") {
+                inputs.push(TrackedPath::new(
+                    format!("data/_roles/{name}"),
+                    path.clone(),
+                ));
+            }
+        }
+    }
+    Ok(inputs)
+}
+
 fn dashboard_defaults_inputs(output_dir: &Path, workspace_dir: &Path) -> Result<Vec<TrackedPath>> {
     let mut inputs = Vec::new();
     for name in dashboard_default_metric_inputs() {
@@ -1046,6 +1065,7 @@ fn site_stage_inputs(output_dir: &Path, site_dir: &Path) -> Result<Vec<TrackedPa
         .collect();
     inputs.extend(registration_inputs(output_dir, &selected)?);
     inputs.extend(article_theme_inputs(output_dir, &selected)?);
+    inputs.extend(role_inputs(output_dir)?);
     inputs.extend(site_source_inputs(site_dir)?);
     inputs.sort_by(|left, right| left.identity.cmp(&right.identity));
     Ok(inputs)
@@ -2006,6 +2026,13 @@ mod tests {
             record_site(&output, &site, &dist)?;
             assert!(site_is_reusable(&output, &site, &dist)?);
         }
+
+        fs::create_dir_all(output.join("_roles"))?;
+        fs::write(output.join("_roles/unfinished.tmp"), "")?;
+        assert!(site_is_reusable(&output, &site, &dist)?);
+        fs::write(output.join("_roles/all.json"), "{}")?;
+        assert!(!site_is_reusable(&output, &site, &dist)?);
+        record_site(&output, &site, &dist)?;
 
         let defaults_receipt = output.join("_stages/dashboard-defaults.json");
         let original_defaults_receipt = fs::read(&defaults_receipt)?;

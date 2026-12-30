@@ -24,6 +24,7 @@ const REQUIRED_PAGES = [
   "cohorts.html",
   "legal.html",
   "patrol.html",
+  "roles.html",
 ];
 const REQUIRED_ROOT_FILES = ["robots.txt"];
 const GENERATED_ATTACHMENTS = ["account-data.json"];

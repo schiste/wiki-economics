@@ -31,6 +31,13 @@ const FILES = {
     wikiquote: () => FileAttachment("../projects/wikiquote/surges.json"),
     wikibooks: () => FileAttachment("../projects/wikibooks/surges.json"),
   },
+  roles: {
+    wikipedia: () => FileAttachment("../projects/wikipedia/roles.json"),
+    wiktionary: () => FileAttachment("../projects/wiktionary/roles.json"),
+    wikisource: () => FileAttachment("../projects/wikisource/roles.json"),
+    wikiquote: () => FileAttachment("../projects/wikiquote/roles.json"),
+    wikibooks: () => FileAttachment("../projects/wikibooks/roles.json"),
+  },
   overview: {
     wikipedia: () => FileAttachment("../portfolio.json"),
     wiktionary: () => FileAttachment("../projects/wiktionary/overview.json"),
