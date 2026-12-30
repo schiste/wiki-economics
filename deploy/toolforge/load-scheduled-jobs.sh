@@ -26,6 +26,7 @@ scheduled_jobs=(
   wiki-econ-log-trim
   wiki-econ-fingerprint-check
   wiki-econ-match-quote-pages
+  wiki-econ-people
 )
 on_demand_jobs=(
   wiki-econ-publish-ready
