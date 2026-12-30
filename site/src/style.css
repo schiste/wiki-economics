@@ -1080,7 +1080,7 @@ body.wk-loading .wk-progress-status {
   flex-direction: column;
   padding-bottom: 0;
   scrollbar-width: thin;
-  scroll-padding: 4.5rem 0 7rem;
+  scroll-padding: 4.5rem 0 4rem;
 }
 
 #observablehq-sidebar summary {
@@ -1114,115 +1114,51 @@ body.wk-loading .wk-progress-status {
   z-index: 1;
   flex-shrink: 0;
   margin: auto -0.5rem 0;
-  padding: 0.6rem 1rem;
+  padding: 0.4rem 1rem;
   border-top: 1px solid var(--wk-border, var(--theme-foreground-faintest));
   background: inherit;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.25rem 0.5rem;
-}
-
-/* Theme segmented control */
-.sidebar-theme {
-  flex: 1 0 100%;
-  box-sizing: border-box;
-  display: flex;
-  background: var(--wk-surface, var(--theme-background));
-  border: 1px solid var(--wk-border-accent, var(--theme-foreground-fainter));
-  border-radius: var(--wk-radius);
-  padding: 2px;
-  gap: 0;
-}
-
-.theme-btn {
-  min-height: var(--wk-control-height);
-  flex: 1;
-  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.25rem;
-  padding: .25rem .1rem;
-  font-family: var(--wk-sans);
-  font-size: .8rem;
-  font-weight: 500;
+  justify-content: space-between;
+}
+
+.sidebar-theme,
+.sidebar-collapse {
+  box-sizing: border-box;
+  height: 1.75rem;
+  margin: 0;
+  padding: 0 0.35rem;
   color: var(--wk-text-tertiary, var(--theme-foreground-faint));
   background: transparent;
-  border: none;
+  border: 0;
   border-radius: var(--wk-radius);
+  font: 500 0.75rem/1 var(--wk-sans);
   cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-  line-height: 1.3;
 }
 
-.theme-btn:hover {
+.sidebar-theme {
+  margin-left: -0.35rem;
+}
+
+.sidebar-theme option {
+  color: var(--theme-foreground);
+  background: var(--theme-background);
+}
+
+.sidebar-collapse {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  margin-right: -0.35rem;
+  padding: 0;
+}
+
+:is(.sidebar-theme, .sidebar-collapse):hover {
   color: var(--wk-text-primary, var(--theme-foreground));
-}
-
-.theme-btn:focus-visible {
-  outline: 2px solid var(--wk-blue);
-  outline-offset: 1px;
-}
-
-.theme-btn.active {
-  background: var(--wk-blue);
-  color: #fff;
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.15);
-}
-
-/* Admin link */
-.sidebar-admin-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
-  padding: 0.3rem 0.5rem;
-  font-family: var(--wk-sans);
-  font-size: .8rem;
-  font-weight: 500;
-  color: var(--wk-text-tertiary, var(--theme-foreground-faint));
-  text-decoration: none;
-  cursor: pointer;
-  border-radius: var(--wk-radius);
-  transition: all 0.15s ease;
-  user-select: none;
-}
-
-.sidebar-admin-link:hover {
-  color: var(--wk-text-secondary, var(--theme-foreground-muted));
   background: color-mix(in srgb, var(--wk-blue) 6%, transparent);
 }
 
-.sidebar-admin-link:focus-visible {
-  outline: 2px solid var(--wk-blue);
-  outline-offset: 1px;
-}
-
-/* Collapse button */
-.sidebar-collapse-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
-  padding: 0.3rem 0.5rem;
-  font-family: var(--wk-sans);
-  font-size: .8rem;
-  font-weight: 500;
-  color: var(--wk-text-tertiary, var(--theme-foreground-faint));
-  cursor: pointer;
-  border-radius: var(--wk-radius);
-  transition: all 0.15s ease;
-  user-select: none;
-}
-
-.sidebar-collapse-btn:hover {
-  color: var(--wk-text-secondary, var(--theme-foreground-muted));
-  background: color-mix(in srgb, var(--wk-blue) 6%, transparent);
-}
-
-.sidebar-collapse-btn:focus-visible {
+:is(.sidebar-theme, .sidebar-collapse):focus-visible {
   outline: 2px solid var(--wk-blue);
   outline-offset: 1px;
 }
@@ -1454,13 +1390,13 @@ body.wk-loading .wk-progress-status {
     background: var(--wk-mobile-menu-surface);
   }
 
-  #observablehq-sidebar .theme-btn,
-  #observablehq-sidebar .sidebar-admin-link {
-    min-height: 44px;
-    box-sizing: border-box;
+  /* Text of 16px keeps phones from zooming in on the picker. */
+  #observablehq-sidebar .sidebar-theme {
+    height: 44px;
+    font-size: 1rem;
   }
 
-  #observablehq-sidebar .sidebar-collapse-btn {
+  #observablehq-sidebar .sidebar-collapse {
     display: none;
   }
 
