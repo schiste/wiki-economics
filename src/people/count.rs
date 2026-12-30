@@ -2,11 +2,11 @@
 
 use super::role_log::RoleLog;
 use super::{Run, dump, file, role_dates, roles};
-use crate::atomic_json;
 use crate::in_parallel::map_in_order;
 use crate::snapshot_plan::WikiId;
 use anyhow::{Result, ensure};
-use std::fs;
+use std::fs::{self, DirBuilder};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::info;
@@ -16,7 +16,10 @@ use tracing::info;
 /// An edition that already has its file is skipped, so a stopped run can go on.
 pub(super) fn editions(wikis: &[String], run: &Run, private: &Path) -> Result<()> {
     let months = run.months()?;
-    fs::create_dir_all(private)?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(private)?;
     let alone = wikis.len() == 1;
     let (outer, inner) = if alone {
         (1, run.workers)
@@ -44,7 +47,8 @@ pub(super) fn editions(wikis: &[String], run: &Run, private: &Path) -> Result<()
         }
         let (people_months, seconds) = (rows.len(), started.elapsed().as_secs());
         file::write(&target, rows, unlinked)?;
-        atomic_json::write(&log, &RoleLog::together(changes))?;
+        let changes = RoleLog::together(changes);
+        file::replace(&log, |file| Ok(serde_json::to_writer(file, &changes)?))?;
         info!(wiki, people_months, unlinked, seconds, "counted accounts");
         Ok(())
     };

@@ -1,4 +1,9 @@
 //! The tables of one edition about roles, and the careers of its admins.
+//!
+//! These counts are shown however small they are. Every wiki publishes who holds
+//! a role, what each of them did with it and all their edits, so a count of two
+//! admins tells nothing new. What follows people between editions or over the
+//! years is in `role_careers`, and small groups are withheld there.
 
 use super::file::{BUCKETS, EditionFile, Row};
 use super::role_dates::Ends;

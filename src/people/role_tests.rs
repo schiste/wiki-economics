@@ -3,6 +3,7 @@ use super::*;
 use crate::test_support::TestDir;
 use serde_json::{Value, json};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 const VERSION: &str = "2006-12";
 const NEXT: &str = "20070101";
@@ -113,12 +114,15 @@ fn latvian(root: &Path) -> Result<()> {
     write_log(root, "lvwiki", NEXT, "pages-logging1.xml", &log)
 }
 
-/// Thirty admins who started in January 2004, three of whom stop within a year.
+/// Sixty admins who started in January 2004, half of whom stop within a year. Later
+/// one from the other edition joins them.
 fn estonian(root: &Path) -> Result<()> {
-    let people = 100..130;
+    let people = 100..160;
     let mut history: String = people.clone().map(|id| edits(id, "2004-01", 1)).collect();
     history.extend(people.map(|id| change("1", "2005-01", id, "sysop")));
-    history.extend((100..103).map(|id| change("2", "2005-07", id, "")));
+    history.extend((100..130).map(|id| change("2", "2005-07", id, "")));
+    history.push_str(&edits(9, "2004-01", 1));
+    history.push_str(&change("3", "2006-06", 9, "sysop"));
     pack_dump(root, VERSION, "etwiki", "all-time", &history)?;
     write_table(root, "etwiki", NEXT, "")?;
     write_log(root, "etwiki", NEXT, "pages-logging.xml", "")
@@ -135,6 +139,13 @@ fn roles_are_followed_until_they_end() -> Result<()> {
         run,
     })?;
     step(root.path(), |run| PeopleStep::Roles { run })?;
+
+    let private = root.path().join("data/people").join(VERSION);
+    let mode = |path: &Path| fs::metadata(path).map(|file| file.permissions().mode() & 0o777);
+    assert_eq!(mode(&private)?, 0o700);
+    for name in ["lvwiki.bin", "lvwiki.roles.json"] {
+        assert_eq!(mode(&private.join(name))?, 0o600, "{name}");
+    }
 
     let lv = read(root.path(), "lvwiki.json")?;
     let roles = lv["roles"].as_object().expect("a table for each role");
@@ -176,9 +187,11 @@ fn roles_are_followed_until_they_end() -> Result<()> {
 
     let all = read(root.path(), "all.json")?;
     let group = &all["admins"]["wiki"];
-    assert_eq!(group["people"][at(2006, 12)], json!([29, 0]));
-    assert_eq!(group["months_before"][4], json!([33, 12, 12, 12]));
-    assert_eq!(group["kept"][4], json!([33, 29]));
+    assert_eq!(group["people"][at(2006, 5)], json!([32, 0]));
+    // One person is in both editions now, which the total would give away.
+    assert_eq!(group["people"][at(2006, 6)], Value::Null);
+    assert_eq!(group["months_before"][4], json!([63, 12, 12, 12]));
+    assert_eq!(group["kept"][4], json!([100, 51]));
     // One admin started in 2005. The total is known, so 28 would give that away.
     let years = [2003, 2004, 2005].map(|year| &group["first_edit_years"][year - 2001]);
     assert_eq!(json!(years), json!([0, null, null]));

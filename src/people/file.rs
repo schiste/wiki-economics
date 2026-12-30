@@ -40,19 +40,30 @@ pub(super) fn write(path: &Path, mut rows: Vec<Row>, unlinked: u64) -> Result<()
     let mut header = vec![0_u64; BUCKETS + 1];
     header[0] = unlinked;
     rows.iter().for_each(|row| header[bucket(row) + 1] += 1);
+    replace(path, |file| {
+        for number in header {
+            file.write_all(&number.to_le_bytes())?;
+        }
+        for row in rows {
+            file.write_all(&row.person.to_le_bytes())?;
+            file.write_all(&row.month.to_le_bytes())?;
+            file.write_all(&row.edits.to_le_bytes())?;
+            file.write_all(&row.articles.to_le_bytes())?;
+        }
+        Ok(())
+    })
+}
+
+/// Put a complete file in place that only the tool itself can read.
+pub(super) fn replace(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true).mode(0o600);
     let mut file = BufWriter::with_capacity(1 << 20, options.open(&temporary)?);
-    for number in header {
-        file.write_all(&number.to_le_bytes())?;
-    }
-    for row in rows {
-        file.write_all(&row.person.to_le_bytes())?;
-        file.write_all(&row.month.to_le_bytes())?;
-        file.write_all(&row.edits.to_le_bytes())?;
-        file.write_all(&row.articles.to_le_bytes())?;
-    }
+    write(&mut file)?;
     file.into_inner()?.sync_all()?;
     Ok(fs::rename(temporary, path)?)
 }

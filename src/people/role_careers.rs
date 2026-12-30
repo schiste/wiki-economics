@@ -33,6 +33,11 @@ pub(super) fn report(editions: &[&[Admin]], months: usize) -> Value {
         }
         generations[first_edit / 12] += u32::from(held[last] > 0);
     }
+    let few = |people: u32| (1..FEWEST).contains(&people);
+    // The admins of each edition are public. Together with the number of people they
+    // would show how many are in several editions, so both are withheld.
+    let shown = |people: [u32; 2]| (!few(people[1])).then_some(people);
+    let once: Vec<_> = once.into_iter().map(shown).collect();
     let enough = |people: usize| people >= FEWEST as usize;
     let quartiles = |mut waits: Vec<usize>| {
         waits.sort_unstable();
@@ -44,7 +49,13 @@ pub(super) fn report(editions: &[&[Admin]], months: usize) -> Value {
     let kept = kept.into_iter().enumerate().map(|(year, mut still)| {
         still.truncate(seen(year));
         let first = still.first().copied().unwrap_or(0);
-        enough(first as usize).then_some(still)
+        // Whole percentages, and none where only a few stayed or only a few left.
+        let percent = |still: u32| {
+            let shown = !few(still) && !few(first - still);
+            shown.then(|| (100 * still + first / 2) / first)
+        };
+        let percent = || still.into_iter().map(percent).collect::<Vec<_>>();
+        enough(first as usize).then(percent)
     });
     let sums = [generations.iter().copied().map(u64::from).collect()];
     json!({
