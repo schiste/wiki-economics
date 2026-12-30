@@ -25,6 +25,7 @@ scheduled_jobs=(
   wiki-econ-artifact-scrub
   wiki-econ-log-trim
   wiki-econ-fingerprint-check
+  wiki-econ-match-quote-pages
 )
 on_demand_jobs=(
   wiki-econ-publish-ready

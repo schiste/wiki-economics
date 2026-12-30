@@ -12,6 +12,8 @@ use std::fs;
 use std::path::Path;
 
 const TAG: &str = "classification.prediction.articletopic/";
+/// Written every month by scripts/match_quote_pages.py.
+const MATCHED: &str = "matched-quote-pages.tsv";
 const BATCH_ROWS: usize = 1 << 20;
 
 #[derive(Debug, Deserialize)]
@@ -22,8 +24,9 @@ struct TopicNames {
 pub(super) struct Subjects {
     items: Vec<u32>,
     masks: Vec<u8>,
-    /// This wiki's articles that had no Wikidata item when the table was made.
-    pub(super) unlinked: Vec<(u32, u8)>,
+    /// This wiki's pages without a Wikidata item: articles when the table was made, and quote
+    /// pages with the title of a Wikipedia article.
+    pub(super) unlinked: HashMap<u32, u8>,
 }
 
 impl Subjects {
@@ -40,7 +43,7 @@ impl Subjects {
                 theme_mask(&set.map(|(_, name)| name.as_str()).collect::<Vec<_>>())
             })
         };
-        let (mut items, mut masks, mut unlinked) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut items, mut masks, mut unlinked) = (Vec::new(), Vec::new(), HashMap::new());
         each_batch(&directory.join("subjects.parquet"), |batch| {
             let nonarticle = batch.column("nonarticle")?.u8()?;
             let topics = batch.column("topics")?.u64()?;
@@ -60,11 +63,28 @@ impl Subjects {
             Ok(())
         })?;
         ensure!(items.is_sorted(), "subjects are not sorted");
-        Ok(Self {
+        let mut subjects = Self {
             items,
             masks,
             unlinked,
-        })
+        };
+        let matched = directory.join(MATCHED);
+        if matched.is_file() {
+            // One line per page: edition, page number, Wikidata item.
+            for line in fs::read_to_string(matched)?.lines() {
+                let Some(page) = line
+                    .strip_prefix(wiki)
+                    .and_then(|line| line.strip_prefix('\t'))
+                else {
+                    continue;
+                };
+                let (page, item) = page.split_once('\t').context("no item in matched page")?;
+                let page = page.parse()?;
+                let themes = subjects.themes(item.parse()?);
+                subjects.unlinked.extend(themes.map(|mask| (page, mask)));
+            }
+        }
+        Ok(subjects)
     }
 
     /// Themes of a known subject; a known subject without themes is "other".

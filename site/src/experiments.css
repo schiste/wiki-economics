@@ -58,6 +58,7 @@
 #observablehq-main .ring.is-future, #observablehq-main .knot.is-future { opacity: 0; pointer-events: none; }
 #observablehq-main .rings-caption { min-height: 17rem; margin-top: 1rem; }
 #observablehq-main .rings-poster { grid-column: 1 / -1; margin-top: 0; }
+#observablehq-main .rings-gone { margin: .35rem 0; font-size: .875rem; color: var(--wk-text-secondary); }
 #observablehq-main .rings-year { margin: 0; font: 600 clamp(3.5rem, 8vw, 6rem)/1 var(--wk-serif); }
 #observablehq-main .rings-caption ul { margin: 0; padding: 0; list-style: none; }
 #observablehq-main .rings-caption li { margin: 0 0 .6rem; }

@@ -72,6 +72,10 @@ test("the projection adds people and bots separately and pads missing months", (
     assert.deepEqual(drawn, {months: 13, people: [[0, 0, 24, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 3]],
       bots: [[0, 0, 0, 0, 0, 0, 12, 0], [0, 0, 0, 0, 0, 0, 1, 0]]});
     assert.deepEqual(surges, [[2, "Lune", 40, 6]]);
+    report.gone = [...Array(12).fill([1, 2]), [0, 5]];
+    save();
+    assert.deepEqual(JSON.parse(experimentsData(directory)).editions.frwiki.themes.gone, [[12, 24], [0, 5]],
+      "edits to deleted pages stay outside the eight directions");
     report.themes = themes.slice(1);
     save();
     assert.throws(() => experimentsData(directory), /Invalid article themes/);

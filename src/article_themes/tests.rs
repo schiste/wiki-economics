@@ -102,6 +102,9 @@ impl Fixture {
             ("2024-02-03", "3", "0", "name"),
             ("2024-02-04", "4", "0", ""),
             ("2024-02-05", "900", "0", ""),
+            ("2024-02-06", "901", "0", ""),
+            ("2024-02-07", "902", "0", ""),
+            ("2024-02-08", "903", "0", ""),
             ("2024-03-01", "1", "0", ""),
         ];
         let rows: String = edits
@@ -138,7 +141,7 @@ impl Fixture {
             page(
                 2,
                 format!(
-                    r#""text": "\"weighted_tags\": [", {}"#,
+                    r#""text": "\"weighted_tags\": [", "title": "Page 2", "redirect": [{{"namespace": 0, "title": "Page 901"}}], {}"#,
                     tags("Culture.Sports")
                 ),
             ),
@@ -147,6 +150,11 @@ impl Fixture {
                 format!(r#""wikibase_item": "Q9", {}"#, tags("Culture.Sports")),
             ),
             page(4, r#""weighted_tags": []"#.to_string()),
+            page(
+                902,
+                r#""page_type": "redirect", "redirect_target": {"title": "Page 2"}, "title": "Page 902""#.to_string(),
+            ),
+            page(903, r#""redirect_target": {"title": "Nowhere"}, "title": "Page 903""#.to_string()),
         ];
         fixture.write_search("20240301", &search.concat())?;
         fs::create_dir_all(fixture.root.path().join("dumps/20240308"))?;
@@ -251,10 +259,18 @@ fn a_candidate_gets_themes_that_match_its_published_edits() -> Result<()> {
     assert_eq!(report["people"][january], json!([2, 0, 0, 2, 0, 0, 0, 0]));
     assert_eq!(
         report["people"][january + 1],
-        json!([0, 1, 0, 0, 0, 0, 0, 1])
+        json!([0, 1, 0, 2, 0, 0, 0, 0]),
+        "edits to redirects count for their target, found by its title or by the number of the redirect"
     );
     assert_eq!(report["bots"][january + 1], json!([0, 0, 0, 1, 0, 0, 0, 1]));
     assert_eq!(report["people"].as_array().map(Vec::len), Some(january + 2));
+    let gone = report["gone"].as_array().context("gone")?;
+    assert_eq!(
+        gone[january + 1],
+        json!([2, 0]),
+        "900 was deleted, 903 leads nowhere"
+    );
+    assert_eq!(gone.len(), january + 2);
     assert_eq!(report["surges"], json!({"Page 1": ["people", "sport"]}));
 
     // Without its summary the surges come from the weekly table itself.
@@ -307,7 +323,7 @@ fn a_failed_count_keeps_the_previous_report_and_never_fails_the_candidate() -> R
     let partitions = edits::published_partitions(fixture.request(), totals.len())?;
     let counts = edits::count(
         &partitions,
-        &Placement::Pages(Vec::new()),
+        &Placement::Pages(search::Pages::default()),
         &[0],
         &[],
         totals.len(),
@@ -334,6 +350,12 @@ fn a_wiktionary_page_belongs_to_the_languages_it_describes() -> Result<()> {
     assert_eq!(page(r#""text": "\"heading\": [\"Allemand\"]""#), None);
     assert_eq!(page(r#""heading": [1]"#), None);
     assert!(languages::page_themes("tinywiktionary").is_err());
+    let khmer = languages::page_themes("kmwiktionary")?;
+    assert_eq!(
+        khmer(br#"{"heading": []}"#),
+        Some(1),
+        "its own words go unnamed"
+    );
     Ok(())
 }
 
@@ -367,5 +389,24 @@ fn a_wikisource_candidate_counts_every_namespace_by_its_section() -> Result<()> 
     assert_eq!(masks, [2, 4, 8, 1, 32, 64, 0]);
     assert_eq!((sections.mask(Some(105)), sections.mask(None)), (16, 0));
     assert!(sections::Sections::load("tinywikisource").is_err());
+    Ok(())
+}
+
+#[test]
+fn a_quote_page_without_a_link_gets_the_subject_of_the_article_with_its_title() -> Result<()> {
+    let fixture = Fixture::of("tlwikiquote")?;
+    let row =
+        |id: u32| format!("{{\"index\": {{\"_id\": \"{id}\"}}}}\n{{\"title\": \"Page {id}\"}}\n");
+    fixture.write_search("20240301", &(row(1) + &row(2)))?;
+    let matched = fixture.root.path().join("subjects/matched-quote-pages.tsv");
+    // Subject 77 is not in the table, and the last line is another edition's page.
+    fs::write(
+        &matched,
+        "tlwikiquote\t1\t8\ntlwikiquote\t2\t77\nfrwikiquote\t2\t8\n",
+    )?;
+    prepare_from(fixture.request(), Some(fixture.sources()));
+    let report = fixture.report()?;
+    let january = month_index("2024-01").context("January")?;
+    assert_eq!(report["people"][january], json!([0, 0, 0, 3, 0, 0, 0, 1]));
     Ok(())
 }

@@ -1,6 +1,7 @@
 //! Counts article edits by month, people or bots, and combination of themes.
 
 use super::ThemeRequest;
+use super::search::Pages;
 use super::sections::Sections;
 use super::topics::{MASKS, month_index};
 use crate::storage::{GenerationLayer, PartitionSpec, SequentialParquetReader};
@@ -8,6 +9,9 @@ use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 const BATCH_ROWS: usize = 250_000;
+
+/// Stands for the themes of a page that is gone; real combinations are smaller.
+pub(super) const GONE: u8 = MASKS as u8;
 
 /// Edits as `counts[month][people or bots][mask]`, and the themes of pages that surged.
 pub(super) struct Counts {
@@ -17,18 +21,23 @@ pub(super) struct Counts {
 
 /// How an edit finds its themes: by its page, or by the part of the edition it is in.
 pub(super) enum Placement {
-    Pages(Vec<u8>),
+    Pages(Pages),
     Sections(Sections),
 }
 
 impl Placement {
     /// The themes of an edit, or nothing if edits there are not counted.
-    pub(super) fn mask(&self, namespace: Option<i32>, page: Option<i64>) -> Option<u8> {
+    pub(super) fn mask(
+        &self,
+        namespace: Option<i32>,
+        page: Option<i64>,
+        title: Option<&str>,
+    ) -> Option<u8> {
         match self {
             Self::Sections(sections) => Some(sections.mask(namespace)),
             Self::Pages(pages) => (namespace == Some(0)).then(|| {
                 let page = page.and_then(|page| usize::try_from(page).ok());
-                page.and_then(|page| pages.get(page)).copied().unwrap_or(0)
+                pages.themes(page, title).unwrap_or(GONE)
             }),
         }
     }
@@ -72,7 +81,7 @@ pub(super) fn count(
     };
     let counted = crate::storage::side_by_side(partitions, count)?;
     let mut total = Counts {
-        months: vec![[vec![0; MASKS], vec![0; MASKS]]; months],
+        months: vec![[vec![0; MASKS + 1], vec![0; MASKS + 1]]; months],
         surges: BTreeMap::new(),
     };
     for (month, (counts, surges)) in counted {
@@ -95,11 +104,12 @@ fn count_month(
     (placement, content): (&Placement, &[i64]),
     wanted: Option<&BTreeSet<&str>>,
 ) -> Result<MonthCounts> {
-    let mut counts = [vec![0; MASKS], vec![0; MASKS]];
+    let mut counts = [vec![0; MASKS + 1], vec![0; MASKS + 1]];
     let mut surges = BTreeMap::new();
-    // Titles are the largest column, so they are read only for months that need them.
+    // Titles are the largest column, so they are read only where they are needed.
+    let named = wanted.is_some() || matches!(placement, Placement::Pages(_));
     let mut columns = vec!["page_namespace", "page_id", "event_user_is_bot_by"];
-    columns.extend(wanted.map(|_| "page_title"));
+    columns.extend(named.then_some("page_title"));
     for file in &partition.files {
         let columns = columns.iter().map(ToString::to_string).collect();
         let mut reader = SequentialParquetReader::new(file, Some(columns), BATCH_ROWS)?;
@@ -107,18 +117,18 @@ fn count_month(
             let namespaces = batch.column("page_namespace")?.i32()?.iter();
             let ids = batch.column("page_id")?.i64()?.iter();
             let bots = batch.column("event_user_is_bot_by")?.str()?.iter();
-            let titles = wanted
-                .map(|_| batch.column("page_title")?.str())
+            let titles = named
+                .then(|| batch.column("page_title")?.str())
                 .transpose()?;
             for (row, ((namespace, id), bot)) in namespaces.zip(ids).zip(bots).enumerate() {
-                let Some(mask) = placement.mask(namespace, id) else {
+                let title = titles.and_then(|titles| titles.get(row));
+                let Some(mask) = placement.mask(namespace, id, title) else {
                     continue;
                 };
                 counts[usize::from(bot.is_some_and(|bot| !bot.is_empty()))][usize::from(mask)] += 1;
                 // A talk page has the title of its page, but only the page can surge.
                 let listed = namespace.is_some_and(|space| content.contains(&i64::from(space)));
-                let title = titles.filter(|_| listed);
-                let title = title.and_then(|titles| titles.get(row));
+                let title = title.filter(|_| listed && mask != GONE);
                 let surge = title.filter(|title| wanted.is_some_and(|names| names.contains(title)));
                 surges.extend(surge.map(|title| (title.to_string(), mask)));
             }

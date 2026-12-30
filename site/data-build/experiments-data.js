@@ -26,7 +26,11 @@ function themeReport(directory, wiki, directions) {
       report.themes.length !== directions.length || columns.includes(-1)) throw new Error("Invalid article themes for " + wiki);
   const yearly = months => Array.from({length: Math.ceil(months.length / 12)}, (_, year) =>
     columns.map(column => months.slice(year * 12, year * 12 + 12).reduce((sum, month) => sum + month[column], 0)));
-  return {people: yearly(report.people), bots: yearly(report.bots), months: report.people.length, surges: report.surges};
+  const drawn = {people: yearly(report.people), bots: yearly(report.bots), months: report.people.length, surges: report.surges};
+  // Edits by people and by bots on pages that no longer exist. Older reports count them as "other".
+  if (report.gone) drawn.gone = drawn.people.map((_, year) => [0, 1].map(who =>
+    report.gone.slice(year * 12, year * 12 + 12).reduce((sum, month) => sum + month[who], 0)));
+  return drawn;
 }
 
 /** The direction that places a page on the tree. Being about a person says least, so it comes last. */
