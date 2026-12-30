@@ -38,6 +38,13 @@ const FILES = {
     wikiquote: () => FileAttachment("../projects/wikiquote/roles.json"),
     wikibooks: () => FileAttachment("../projects/wikibooks/roles.json"),
   },
+  people: {
+    wikipedia: () => FileAttachment("../projects/wikipedia/people.json"),
+    wiktionary: () => FileAttachment("../projects/wiktionary/people.json"),
+    wikisource: () => FileAttachment("../projects/wikisource/people.json"),
+    wikiquote: () => FileAttachment("../projects/wikiquote/people.json"),
+    wikibooks: () => FileAttachment("../projects/wikibooks/people.json"),
+  },
   overview: {
     wikipedia: () => FileAttachment("../portfolio.json"),
     wiktionary: () => FileAttachment("../projects/wiktionary/overview.json"),
@@ -53,4 +60,12 @@ export function loadProjectFile(kind, {id}) {
   const file = FILES[kind][id];
   if (!loaded.has(file)) loaded.set(file, file().json().catch(error => { loaded.delete(file); throw error; }));
   return loaded.get(file);
+}
+
+/** The people of one edition, or null if they are not counted yet. */
+export async function loadEditionPeople(wiki) {
+  const response = await fetch(`/people-data/${encodeURIComponent(wiki)}.json`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`The people of ${wiki} could not be read (${response.status})`);
+  return response.json();
 }

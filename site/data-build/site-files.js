@@ -3,6 +3,7 @@ import path from "node:path";
 import {cohortData} from "./cohort-data.js";
 import {experimentsData} from "./experiments-data.js";
 import {roleData} from "./role-data.js";
+import {peopleTogether} from "./people-files.js";
 import {accountData, accountReports} from "./account-data.js";
 import {projectOverview} from "./project-overview.js";
 import {PROJECTS, parseWiki} from "../src/components/wiki-projects.js";
@@ -30,6 +31,7 @@ export function* siteFiles(output, inputs) {
     const surges = byWiki.filter(({wiki}) => parseWiki(wiki)?.project.id === id);
     yield [`projects/${id}/surges.json`, JSON.stringify({byWiki: surges})];
     yield [`projects/${id}/roles.json`, roleData(output, id)];
+    yield [`projects/${id}/people.json`, peopleTogether(output, id)];
     if (id === "wikipedia") continue;
     yield [`projects/${id}/cohorts.json`, cohortData(output, id)];
     yield [`projects/${id}/experiments.json`, experimentsData(output, id)];
