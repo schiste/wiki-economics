@@ -29,3 +29,10 @@ export function roleMoves({editions}, wiki, role, step) {
   return gained.map((people, i) => ({start: new Date(Date.UTC(START_YEAR, step === "year" ? i * 12 : i)), gained: people, lost: lost[i]}))
     .slice(Math.max(0, step === "year" ? Math.floor(first / 12) : first));
 }
+
+/** Who became an administrator and who stopped in some full years, as a sentence. */
+export function arrivals(years) {
+  const [gained, lost] = ["gained", "lost"].map(change => years.reduce((sum, year) => sum + year[change], 0));
+  const people = number => number === 0 ? "nobody" : number === 1 ? "one person" : `${number.toLocaleString("en-US")} people`;
+  return `In the last ${years.length === 1 ? "full year" : `${years.length} full years`}, ${people(gained)} became ${gained > 1 ? "administrators" : "an administrator"} and ${people(lost)} stopped.`;
+}
