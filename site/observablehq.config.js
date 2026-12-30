@@ -211,8 +211,10 @@ document.addEventListener("DOMContentLoaded",function(){
   collapse.innerHTML='<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 3 8l5 5M13 3 8 8l5 5"/></svg>';
   collapse.addEventListener("click",function(event){
     sidebarToggle.click();
-    // From the keyboard, go on with the control that opens the menu again.
+    // The menu stays open while it holds the focus, so move the focus out. From the
+    // keyboard, go on with the control that opens the menu again.
     if(event.detail===0)sidebarToggle.focus();
+    else collapse.blur();
   });
   bottom.appendChild(themePicker);
   bottom.appendChild(collapse);
