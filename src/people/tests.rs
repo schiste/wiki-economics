@@ -4,6 +4,7 @@ use super::*;
 use crate::schema;
 use crate::test_support::{TestDir, init_test_tracing};
 use bzip2::{Compression, write::BzEncoder};
+use clap::Parser;
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::Write;
@@ -133,6 +134,27 @@ fn mode(path: &Path) -> Result<u32> {
 }
 
 #[test]
+fn the_command_line_reaches_this_module() -> Result<()> {
+    let root = TestDir::new()?;
+    let place = |name: &str| root.path().join(name).display().to_string();
+    let (data, output, dumps) = (place("data"), place("output"), place("dumps"));
+    let options = ["wiki-econ", "--data-dir", &data, "--output-dir", &output];
+    let step = [
+        "people",
+        "tables",
+        "--version",
+        VERSION,
+        "--dumps-dir",
+        &dumps,
+    ];
+    let cli = crate::Cli::try_parse_from(options.into_iter().chain(step))?;
+    fs::create_dir_all(root.path().join("data/people").join(VERSION))?;
+    let error = crate::run_with_ops(cli, &crate::RealOps).expect_err("nothing has been counted");
+    assert_eq!(error.to_string(), "no edition has been counted");
+    Ok(())
+}
+
+#[test]
 fn a_run_needs_a_month_a_history_and_a_known_project() -> Result<()> {
     let root = TestDir::new()?;
     fs::create_dir_all(root.path().join("dumps/mediawiki_history/2004-02/lvwiki"))?;
@@ -223,7 +245,9 @@ fn people_can_pause_return_change_edition_or_edit_little() -> Result<()> {
     let lv = people(0..120, "2002-01", 5)
         + &people(0..30, "2002-06", 1)
         + &people(30..60, "2003-03", 5)
-        + &people(60..90, "2003-01", 2);
+        + &people(60..90, "2003-01", 2)
+        // Nobody knows yet where people of the last year go.
+        + &people(300..301, "2004-01", 5);
     write_dump(root.path(), "lvwiki", "all-time", &lv)?;
     write_dump(
         root.path(),
