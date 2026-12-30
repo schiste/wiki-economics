@@ -55,7 +55,7 @@ export function keyBoard(states, name, {width, invalidation}) {
       slider.value = Number(slider.value) + 1;
       show();
       if (Number(slider.value) === states.length - 1) stop();
-    }, 140);
+    }, 60);
   });
   slider.addEventListener("input", () => { stop(); show(); });
   invalidation?.then(stop);

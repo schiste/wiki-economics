@@ -10,9 +10,9 @@ export function roleList({editions}, wiki) {
   return list.filter(({most}) => most > 0).sort((a, b) => rank(a.role) - rank(b.role) || b.people - a.people);
 }
 
-/** The newest year of every edition, averaged over four quarters so that one quiet month does not decide. */
+/** The newest year of every edition, averaged over twelve months so that one quiet month does not decide. */
 export function compareEditions({editions}, fewestActive = 10) {
-  const mean = values => values.slice(-4).reduce((sum, value) => sum + value, 0) / 4;
+  const mean = values => values.slice(-12).reduce((sum, value) => sum + value, 0) / 12;
   return Object.entries(editions).map(([wiki, {roles: {sysop: [held]}, active, used, hands}]) => ({
     wiki,
     admins: held.at(-1),

@@ -23,9 +23,10 @@ import {fullEditionName} from "./components/edition-name.js"
 import {withExport} from "./components/exports.js"
 import {keyBoard} from "./components/key-board.js"
 import {loadProjectFile} from "./components/project-files.js"
-import {keyStates, monthName, roleSeries, roleYears} from "./components/role-history.js"
+import {keyStates, monthName, openRoles, roleSeries} from "./components/role-history.js"
 import {roleName} from "./components/role-names.js"
 import {compareEditions, duration, keptCurves, roleList} from "./components/role-summaries.js"
+import {roleMoves, roleYears} from "./components/role-years.js"
 import {roleTable} from "./components/role-table.js"
 
 const {published} = await loadEditions()
@@ -39,7 +40,7 @@ const wiki = Generators.input(wikiInput)
 
 ```js
 const project = projectOf(wiki)
-const data = await loadProjectFile("roles", project)
+const data = openRoles(await loadProjectFile("roles", project))
 const known = Boolean(data?.editions[wiki])
 const name = fullEditionName(wiki)
 const states = known ? keyStates(data, wiki) : []
@@ -122,23 +123,29 @@ if (rated.length) display(withExport(Plot.plot({
 ## Are new administrators still arriving?
 
 ```js
-const moves = whole.flatMap(d => [{year: d.year, change: "Became administrator", people: d.gained}, {year: d.year, change: "Stopped", people: -d.lost}])
 const recent = whole.slice(-5)
 if (recent.length) display(html`<p class="role-finding">In the last ${recent.length} full years, ${fmtNum(d3.sum(recent, d => d.gained))} became administrators and ${fmtNum(d3.sum(recent, d => d.lost))} stopped.</p>`)
+const stepInput = Inputs.radio(new Map([["Per year", "year"], ["Per month", "month"]]), {label: "Show", value: "year"})
+const step = known ? view(stepInput) : "year"
 ```
 
 ```js
+const moves = known ? roleMoves(data, wiki, role, step) : []
+const both = moves.flatMap(({start, gained, lost}) => [{start, change: "Got the role", people: gained}, {start, change: "Lost it", people: -lost}])
+const when = d3.utcFormat(step === "year" ? "%Y" : "%B %Y")
 if (moves.length) display(withExport(Plot.plot({
   width, height: 300, marginLeft: countAxis.marginLeft,
-  color: {legend: true, domain: ["Became administrator", "Stopped"], range: [brass, grey]},
-  x: {type: "band", ...yearAxis, tickRotate: width < 640 ? -60 : 0}, y: {grid: true, label: "People", tickFormat: d => fmtNum(Math.abs(d))},
+  color: {legend: true, domain: ["Got the role", "Lost it"], range: [brass, grey]},
+  x: {type: "utc", label: null}, y: {grid: true, label: roleName(role), tickFormat: d => fmtNum(Math.abs(d))},
   marks: [
-    Plot.barY(moves, {x: "year", y: "people", fill: "change", inset: 1}),
+    Plot.rectY(both, {x: "start", y: "people", interval: step, fill: "change", inset: step === "year" ? 1 : 0}),
     Plot.ruleY([0]),
-    Plot.tip(moves, Plot.pointerX({x: "year", y: "people", title: d => `${d.year}\n${d.change}: ${fmtNum(Math.abs(d.people))}`})),
+    Plot.tip(moves, Plot.pointerX({x: "start", y: "gained", title: d => `${when(d.start)}\nGot the role: ${fmtNum(d.gained)}\nLost it: ${fmtNum(d.lost)}`})),
   ],
-}), whole.map(({year, gained, lost}) => ({year, gained, lost})), "administrators_gained_and_lost"))
+}), moves.map(({start, ...people}) => ({period: start.toISOString().slice(0, step === "year" ? 4 : 7), ...people})), "roles_gained_and_lost"))
 ```
+
+<p class="note">This chart follows the role chosen above.</p>
 
 </div>
 
@@ -191,7 +198,7 @@ if (share.length) display(withExport(Plot.plot({
 display(data ? html`<h2 class="role-together">All of ${project.name} together</h2>` : "")
 const waits = (data?.project.months_before ?? []).flatMap((wait, i) => wait ? [{year: 2001 + i, people: wait[0], quarter: wait[1], middle: wait[2], three_quarters: wait[3]}] : [])
 const kept = data ? keptCurves(data.project) : []
-const once = (data?.project.people ?? []).flatMap((people, i) => people?.[0] ? [{year: 2001 + data.ends[i] / 12, period: monthName(data.ends[i]), people: people[0], several: people[1]}] : [])
+const once = (data?.project.people ?? []).flatMap((people, i) => people?.[0] ? [{year: 2001 + i / 12, period: monthName(i), people: people[0], several: people[1]}] : [])
 ```
 
 <div class="chart-section" data-needs="project">

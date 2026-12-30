@@ -179,8 +179,12 @@ fn roles_are_followed_until_they_end() -> Result<()> {
     let bots = [(2004, 12), (2005, 1), (2005, 5)];
     let bots = bots.map(|(year, month)| held("bot", year, month));
     assert_eq!(json!(bots), json!([0, 1, 2]));
-    assert_eq!(roles["sysop"]["gained"][4], 3);
-    assert_eq!(roles["sysop"]["lost"][4], 2);
+    let moves =
+        |change: &str| [2, 3, 5, 10].map(|month| roles["sysop"][change][at(2005, month)].clone());
+    assert_eq!(
+        json!([moves("gained"), moves("lost")]),
+        json!([[1, 1, 0, 0], [0, 0, 1, 1]])
+    );
     assert_eq!(roles["sysop"]["edited"][at(2005, 4)], 1);
     let april = at(2005, 4);
     let of_admins = &lv["admins"];
