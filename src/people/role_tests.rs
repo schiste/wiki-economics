@@ -80,6 +80,8 @@ fn latvian(root: &Path) -> Result<()> {
         // In charge since before there was a log.
         edits(9, "2004-01", 1),
         change("17", "2005-05", 11, "bot,sysop"),
+        // Never edited, so there is no career to follow.
+        change("19", "2006-10", 12, "sysop"),
         change("18", "2007-01", 7, ""),
         work(7, "2005-04", "page", "delete", "sysop").repeat(3),
         work(7, "2005-04", "user", "alterblocks", "sysop"),
