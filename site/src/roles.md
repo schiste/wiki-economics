@@ -157,7 +157,7 @@ if (moves.length) display(withExport(Plot.plot({
 const busy = whole.filter(d => d.actions > 0)
 const hands = busy.flatMap(d => [{year: d.year, who: "Did half of it", people: d.half_done_by, actions: d.actions}, {year: d.year, who: "Did any of it", people: d.admins_at_work, actions: d.actions}])
 const latest = busy.at(-1)
-if (latest) display(html`<p class="role-finding">In ${latest.year}, ${fmtNum(latest.admins_at_work)} people made ${fmtNum(latest.actions)} deletions, blocks and role changes. ${fmtNum(latest.half_done_by)} of them did half.</p>`)
+if (latest) display(html`<p class="role-finding">In ${latest.year}, ${latest.admins_at_work === 1 ? "one person" : `${fmtNum(latest.admins_at_work)} people`} made ${fmtNum(latest.actions)} deletions, blocks and role changes.${latest.admins_at_work === 1 ? "" : ` ${fmtNum(latest.half_done_by)} of them did half.`}</p>`)
 ```
 
 ```js
