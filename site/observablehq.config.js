@@ -228,6 +228,7 @@ document.addEventListener("DOMContentLoaded",function(){
   bottom.appendChild(adminLink);
   bottom.appendChild(collapse);
   sidebar.appendChild(bottom);
+  if(!mobileQuery.matches&&activeLinks.length)activeLinks[activeLinks.length-1].scrollIntoView({block:"nearest"});
 });
 </script>`,
   pages: adminStandalone ? [] : [

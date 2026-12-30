@@ -72,3 +72,12 @@ test("320px layouts wrap filters and bound wide content locally", () => {
   assert.match(variation, /html`<div class="wide-table"><table>/);
   assert.match(variation, /<\/table><\/div>`/);
 });
+
+test("the sidebar controls never cover a link and the current page is in view", async () => {
+  const rule = name => style.match(new RegExp(`\\n${name} \\{([^}]*)\\}`))[1];
+
+  assert.match(rule("#observablehq-sidebar"), /display: flex;\s*flex-direction: column;/);
+  assert.match(rule("\\.sidebar-bottom"), /position: sticky;\s*bottom: 0;[\s\S]*margin: auto/);
+  assert.doesNotMatch(rule("\\.sidebar-bottom"), /absolute/);
+  assert.match(await renderedHead(), /activeLinks\[activeLinks\.length-1\]\.scrollIntoView\(\{block:"nearest"\}\)/);
+});
