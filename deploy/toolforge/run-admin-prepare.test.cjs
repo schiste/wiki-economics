@@ -37,6 +37,8 @@ if [ -f "$receipt" ]; then
 else
   printf 'retention:missing\\n' >> "$CALLS"
 fi
+profile="$WIKI_ECON_DATA_DIR/snapshots/afwiki/2026-11/workload-profile.json"
+[ ! -f "$profile" ] || printf 'profile:%s\\n' "$(cat "$profile")" >> "$CALLS"
 exit "\${PREPARE_EXIT:-0}"
 `, {mode: 0o755});
   fs.writeFileSync(binary, `#!/usr/bin/env bash
@@ -113,6 +115,26 @@ test("incomplete selected generations stage their retention receipt before prepa
 });
 
 
+test("a rebuild sizes its work with the production profile", t => {
+  const {run, data, calls} = fixture(t);
+  const profile = "snapshots/afwiki/2026-11/workload-profile.json";
+  const source = path.join(data, profile);
+  const staged = path.join(data, ".admin-candidate-data/afwiki/2026-11", profile);
+  for (const [file, text] of [[source, "large"], [staged, "small"]]) {
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(file, text);
+  }
+  const result = run("selected-incomplete");
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(fs.readFileSync(calls, "utf8").includes("profile:large\n"));
+  assert.equal(fs.readFileSync(source, "utf8"), "large");
+
+  fs.rmSync(source);
+  fs.symlinkSync(path.join(data, "elsewhere.json"), source);
+  const refused = run("selected-incomplete");
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /Refusing to stage a symlinked workload profile/);
+});
 
 test("incomplete preparation refuses a conflicting staged retention receipt", t => {
   const {run, data, calls} = fixture(t);

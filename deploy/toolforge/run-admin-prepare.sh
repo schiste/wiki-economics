@@ -178,6 +178,20 @@ elif [ -e "$stage_retention" ]; then
   exit 1
 fi
 
+# The profile sizes the work from earlier runs, which the isolated root does not
+# know. The receipts name it, so publication only accepts the production profile.
+source_profile="$data_dir/snapshots/$wiki/$snapshot/workload-profile.json"
+stage_profile="$stage_data/snapshots/$wiki/$snapshot/workload-profile.json"
+if [ -L "$source_profile" ] || [ -L "$stage_profile" ]; then
+  echo "Refusing to stage a symlinked workload profile" >&2
+  exit 1
+fi
+if [ -f "$source_profile" ]; then
+  mkdir -p -- "${stage_profile%/*}"
+  cp -- "$source_profile" "$stage_profile.tmp"
+  mv -- "$stage_profile.tmp" "$stage_profile"
+fi
+
 export WIKI_ECON_DATA_DIR="$stage_data"
 "$ROOT/deploy/toolforge/run-prepare-wiki.sh" "$wiki"
 
