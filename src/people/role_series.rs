@@ -93,14 +93,14 @@ pub(super) fn edition(
     let mut roles = Map::new();
     for stints in stints.chunk_by(|one, other| one.role == other.role) {
         let (mut held, mut edited) = (vec![0; months], vec![0; months]);
-        let (mut gained, mut lost) = (vec![0; years], vec![0; years]);
+        let (mut gained, mut lost) = (vec![0; months], vec![0; months]);
         for stint in stints {
             (stint.from..stint.to.unwrap_or(months)).for_each(|month| held[month] += 1);
             let own = rows(stint.account).iter().map(|row| usize::from(row.month));
             own.filter(|month| stint.covers(*month))
                 .for_each(|month| edited[month] += 1);
-            gained[stint.from / 12] += u32::from(stint.logged);
-            stint.to.into_iter().for_each(|to| lost[to / 12] += 1);
+            gained[stint.from] += u32::from(stint.logged);
+            stint.to.into_iter().for_each(|to| lost[to] += 1);
         }
         let table = json!({"held": held, "edited": edited, "gained": gained, "lost": lost});
         roles.insert(stints[0].role.clone(), table);
