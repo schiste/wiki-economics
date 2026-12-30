@@ -4,6 +4,7 @@ use super::changes::STATES;
 use super::edition::{EditionCounts, LEVELS, SCOPES, STEPS};
 use super::movement::{self, OUTCOMES};
 use super::once::{LEAST, Once};
+use super::pairs::tellable;
 use super::privacy::{FEWEST, Known, show};
 use super::tables::{Editions, Totals};
 use super::tally::Tally;
@@ -96,6 +97,7 @@ pub(super) fn together(
 ) -> Value {
     let (movement, number) = (&totals.movement, editions.wikis.len());
     let few = u64::from(FEWEST);
+    // The editions of a project, with the sum of their people and what can be shown of the outcomes.
     let outcomes = |project: usize, group: usize, year: usize| {
         let own = |edition: &usize| editions.places[*edition].project == project;
         let numbers: Vec<_> = (0..number).filter(own).collect();
@@ -108,34 +110,39 @@ pub(super) fn together(
             .iter()
             .map(|row| row.iter().copied().map(u64::from).collect())
             .collect();
-        let mut rows = Map::new();
-        for ((edition, sums), shown) in
-            numbers
-                .iter()
-                .zip(&sums)
-                .zip(show(&sums, &people, Known::Rows))
-        {
-            let all = sums.iter().sum::<u64>();
-            if all >= few {
-                rows.insert(editions.wikis[*edition].clone(), json!([all, shown]));
-            }
-        }
-        Value::Object(rows)
+        let shown = show(&sums, &people, Known::Rows);
+        let all = sums.iter().map(|row| row.iter().sum::<u64>());
+        numbers
+            .into_iter()
+            .zip(all)
+            .zip(shown)
+            .collect::<Vec<((usize, u64), Vec<Option<u64>>)>>()
     };
     let years = |last: usize| FIRST_YEAR..FIRST_YEAR + last;
-    let pairs = |group: usize| {
-        let same = movement.pairs.iter().filter(|(pair, _)| pair[0] == group);
-        let enough = same.filter(|(_, people)| **people >= FEWEST);
-        let pair = |(pair, people): (&[usize; 4], &u32)| {
-            let [_, year, from, to] = *pair;
-            json!([
-                FIRST_YEAR + year,
-                editions.wikis[from],
-                editions.wikis[to],
-                people
-            ])
+    let table = |project: usize, group: usize, year: usize| {
+        let rows = outcomes(project, group, year).into_iter();
+        let enough = rows.filter(|((_, all), _)| *all >= few);
+        let row = |((edition, all), shown): ((usize, u64), _)| {
+            (editions.wikis[edition].clone(), json!([all, shown]))
         };
-        json!(enough.map(pair).collect::<Vec<_>>())
+        Value::Object(enough.map(row).collect())
+    };
+    let pairs = |group: usize| {
+        let mut rows = Vec::new();
+        for year in 0..movement.years - 1 {
+            for project in 0..editions.projects.len() {
+                for ((from, _), shown) in outcomes(project, group, year) {
+                    let own = [group, year, from, 0]..=[group, year, from, number];
+                    let own = movement.pairs.range(own);
+                    let own = own.map(|(pair, people)| (pair[3], *people));
+                    for (to, people) in tellable(own, editions.places[from].english, &shown) {
+                        let (from, to) = (&editions.wikis[from], &editions.wikis[to]);
+                        rows.push(json!([FIRST_YEAR + year, from, to, people]));
+                    }
+                }
+            }
+        }
+        json!(rows)
     };
     let beside = |year: usize| {
         let row = &movement.beside[year * number..(year + 1) * number];
@@ -156,7 +163,7 @@ pub(super) fn together(
         "people_once": by_name(groups, |group| people_once(&totals.once, group)),
         "movement": by_name(&editions.projects, |project| {
             by_name(movement::LEAST, |group| {
-                by_name(years(movement.years - 1), |year| outcomes(project, group, year))
+                by_name(years(movement.years - 1), |year| table(project, group, year))
             })
         }),
         "pairs": by_name(movement::LEAST, pairs),

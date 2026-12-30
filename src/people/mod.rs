@@ -12,6 +12,7 @@ mod edition;
 mod file;
 mod movement;
 mod once;
+mod pairs;
 mod privacy;
 mod report;
 mod role_careers;
