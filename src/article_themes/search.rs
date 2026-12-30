@@ -111,7 +111,7 @@ struct Found {
 fn scan(file: &Path, themes: &impl Fn(u32, &[u8]) -> Option<u8>) -> Result<Found> {
     let page_number = Regex::new(r#"^\{"index":.*"_id": "?(\d+)"#)?;
     // Quotes inside text are escaped, so a quoted key can only be a real field.
-    let target = Regex::new(r#""redirect_target": (\{[^{}]*\})"#)?;
+    let target = Regex::new(r#"(?s-u)"redirect_target": (\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\})"#)?;
     // The title of the page itself and of each redirect to it.
     let title = Regex::new(r#"(?s-u)"title": ("(?:[^"\\]|\\.)*")"#)?;
     let mut reader = Bz2Reader::new(ReadAhead::open(file)?);
