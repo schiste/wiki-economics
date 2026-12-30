@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// The log of roles starts here, so nobody is known to hold one before.
 pub(super) const LOG_START: usize = 4 * 12;
 
+/// Roles that global volunteers take for minutes and give back on another wiki.
+const VISITED: [&str; 2] = ["checkuser", "suppress"];
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct Stint {
     pub(super) role: String,
@@ -73,6 +76,22 @@ fn of_account(changes: &[Change], ends: &Ends, last: usize) -> Vec<Stint> {
     stints.into_iter().map(stint).collect()
 }
 
+/// End what the log leaves open but the list of today does not have. When it
+/// ended is unknown, so it counts until the newest month. A visit is left out.
+fn close(stints: &mut Vec<Stint>, listed: &HashMap<u32, HashSet<String>>, last: usize) {
+    // Every edition has an account of the software with a role.
+    if listed.is_empty() {
+        return;
+    }
+    let gone = |stint: &Stint| {
+        let roles = listed.get(&stint.account);
+        stint.to.is_none() && !roles.is_some_and(|roles| roles.contains(&stint.role))
+    };
+    stints.retain(|stint| !gone(stint) || !VISITED.contains(&stint.role.as_str()));
+    let ended = stints.iter_mut().filter(|stint| gone(stint));
+    ended.for_each(|stint| stint.to = Some(last.max(stint.from)));
+}
+
 /// All stints of an edition.
 ///
 /// `first_edit` is the month in which an account started, if it ever edited. A
@@ -91,6 +110,7 @@ pub(super) fn all(
     let mut stints: Vec<_> = accounts
         .flat_map(|changes| of_account(changes, ends, last))
         .collect();
+    close(&mut stints, listed, last);
     let logged: HashSet<u32> = changes.iter().map(|change| change.account).collect();
     for (account, roles) in listed {
         let from = first_edit(*account).filter(|_| !logged.contains(account));
