@@ -256,7 +256,8 @@ fn people_are_followed_over_years_levels_and_editions() -> Result<()> {
     // The three who stopped are hidden, and so is the next smallest count.
     assert_eq!(moved("5")["lvwiki"], json!([73, [40, null, 0, 0, null]]));
     assert_eq!(moved("60")["lvwiki"], json!([40, [40, 0, 0, 0, 0]]));
-    assert_eq!(all["pairs"]["5"], json!([[2002, "lvwiki", "enwiki", 30]]));
+    // A pair would tell the count for English, and with it the three who stopped.
+    assert_eq!(all["pairs"]["5"], json!([]));
     let beside = json!([73, 26, 150 + 2_400 + 156 + 21, 156]);
     assert_eq!(all["beside_english"]["2002"]["lvwiki"], beside);
     Ok(())
