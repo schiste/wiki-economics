@@ -88,7 +88,7 @@ display(directionTable("sections", "Direction"))
 - Topics are predictions made by a computer model, so some articles are in the wrong place.
 - Outside Wikisource, only edits to articles, entries and quote pages count. Talk pages, user pages and files are left out.
 - A redirect counts for the page it leads to.
-- **Deleted pages are not in the tree.** Nothing tells us what they were about, so their edits are given beside it. Some editions lost most of their pages this way, often ones that bots had made.
+- **Pages that no longer exist are not in the tree.** Nothing tells us what a deleted page was about, or a redirect that leads nowhere, so their edits are given beside the tree. Some editions lost most of their pages this way, often ones that bots had made.
 - “Other” is not a subject. It holds pages without a known topic.
 
 ## Sources

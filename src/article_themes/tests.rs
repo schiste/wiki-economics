@@ -103,6 +103,8 @@ impl Fixture {
             ("2024-02-04", "4", "0", ""),
             ("2024-02-05", "900", "0", ""),
             ("2024-02-06", "901", "0", ""),
+            ("2024-02-07", "902", "0", ""),
+            ("2024-02-08", "903", "0", ""),
             ("2024-03-01", "1", "0", ""),
         ];
         let rows: String = edits
@@ -139,7 +141,7 @@ impl Fixture {
             page(
                 2,
                 format!(
-                    r#""text": "\"weighted_tags\": [", "redirect": [{{"namespace": 0, "title": "Page 901"}}], {}"#,
+                    r#""text": "\"weighted_tags\": [", "title": "Page 2", "redirect": [{{"namespace": 0, "title": "Page 901"}}], {}"#,
                     tags("Culture.Sports")
                 ),
             ),
@@ -148,6 +150,11 @@ impl Fixture {
                 format!(r#""wikibase_item": "Q9", {}"#, tags("Culture.Sports")),
             ),
             page(4, r#""weighted_tags": []"#.to_string()),
+            page(
+                902,
+                r#""page_type": "redirect", "redirect_target": {"title": "Page 2"}, "title": "Page 902""#.to_string(),
+            ),
+            page(903, r#""redirect_target": {"title": "Nowhere"}, "title": "Page 903""#.to_string()),
         ];
         fixture.write_search("20240301", &search.concat())?;
         fs::create_dir_all(fixture.root.path().join("dumps/20240308"))?;
@@ -252,13 +259,17 @@ fn a_candidate_gets_themes_that_match_its_published_edits() -> Result<()> {
     assert_eq!(report["people"][january], json!([2, 0, 0, 2, 0, 0, 0, 0]));
     assert_eq!(
         report["people"][january + 1],
-        json!([0, 1, 0, 1, 0, 0, 0, 0]),
-        "the edit to a redirect counts for its target"
+        json!([0, 1, 0, 2, 0, 0, 0, 0]),
+        "edits to redirects count for their target, found by its title or by the number of the redirect"
     );
     assert_eq!(report["bots"][january + 1], json!([0, 0, 0, 1, 0, 0, 0, 1]));
     assert_eq!(report["people"].as_array().map(Vec::len), Some(january + 2));
     let gone = report["gone"].as_array().context("gone")?;
-    assert_eq!(gone[january + 1], json!([1, 0]), "page 900 was deleted");
+    assert_eq!(
+        gone[january + 1],
+        json!([2, 0]),
+        "900 was deleted, 903 leads nowhere"
+    );
     assert_eq!(gone.len(), january + 2);
     assert_eq!(report["surges"], json!({"Page 1": ["people", "sport"]}));
 
