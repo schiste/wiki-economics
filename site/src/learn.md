@@ -32,6 +32,10 @@ An arrival is a first observed edit. A last observed edit can move when new data
 
 A **cohort** groups editors by first edit year. If 40 of 100 starters have an edit in Year 3 or later, survival to Year 3 is 40%. Gaps are allowed. A 2020 starter reaches Year 3 in 2023. [Compare survival curves](/cohorts?retention=age).
 
+## Roles
+
+Every wiki gives some editors extra tools. An **administrator** can delete pages and block people, and is chosen by the other editors of that wiki. "One for 50 active editors" compares administrators with people who made at least five edits in the month. A small wiki without administrators is looked after by volunteers from other wikis. [See who holds the keys](/roles).
+
 ## Concentration
 
 - **Gini** measures unevenness. Zero means equal counts and a value closer to one means more concentration.

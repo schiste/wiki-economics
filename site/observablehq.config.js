@@ -238,6 +238,7 @@ document.addEventListener("DOMContentLoaded",function(){
       { name: "Community", path: "/labor" },
       { name: "Editor cohorts", path: "/cohorts" },
       { name: "Account creation", path: "/account-creations" },
+      { name: "Roles", path: "/roles" },
     ] },
     { name: "Content", pages: [
       { name: "Content production", path: "/gdp" },

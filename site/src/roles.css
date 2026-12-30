@@ -1,0 +1,35 @@
+/* Roles page only. Brass for keys in use, paler as they rest. */
+#observablehq-main { --key-used: #a8741a; --key-edited: #d9b778; --key-silent: #8a8f98; }
+:root[data-theme="dark"] #observablehq-main { --key-used: #e0a83f; --key-edited: #7d6231; --key-silent: #7d838d; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #observablehq-main { --key-used: #e0a83f; --key-edited: #7d6231; --key-silent: #7d838d; }
+}
+.keys { margin: 1.5rem 0 3rem; }
+#observablehq-main .key-line { max-width: 34ch; min-height: 3.6em; margin: 0 0 1.25rem; font: 600 clamp(1.4rem, 3vw, 2.1rem)/1.2 var(--wk-serif); }
+.key-board { display: block; max-width: 100%; height: auto; }
+.key-board path { fill: var(--key-used); transition: fill .15s; }
+.key-board [data-state="edited"] { fill: var(--key-edited); }
+.key-board [data-state="silent"] { fill: transparent; stroke: var(--key-silent); stroke-width: .7; }
+.key-board [data-state="none"] { fill: none; }
+.key-controls { display: flex; gap: 1rem; align-items: center; margin: 1rem 0; font: 1rem/1.3 var(--wk-sans); }
+.key-controls input { flex: 1; min-width: 6rem; min-height: 2.5rem; accent-color: var(--key-used); }
+.key-controls output { min-width: 9.5rem; font-variant-numeric: tabular-nums; }
+#observablehq-main .key-play { min-width: 5rem; min-height: 2.5rem; border: 1px solid var(--wk-border-accent); border-radius: var(--wk-radius); background: transparent; color: var(--wk-text-primary); font: 500 .9rem var(--wk-sans); cursor: pointer; }
+.key-controls :is(button, input):focus-visible { outline: 2px solid var(--key-used); outline-offset: 2px; }
+#observablehq-main .key-legend { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; max-width: none; margin: 0; padding: 0; list-style: none; font: .95rem/1.4 var(--wk-sans); }
+.key-dot { display: inline-block; width: .7rem; height: .7rem; margin-right: .45rem; border-radius: 50%; background: var(--key-used); }
+[data-state="edited"] .key-dot { background: var(--key-edited); }
+[data-state="silent"] .key-dot { background: transparent; border: 1.5px solid var(--key-silent); }
+#observablehq-main .role-table { width: 100%; max-width: none; font: .95rem/1.4 var(--wk-sans); }
+.role-table td { vertical-align: middle; }
+.role-table small { display: block; color: var(--wk-text-secondary); }
+.role-table td:is(:nth-child(2), :nth-child(3), :nth-child(4)) { text-align: right; font-variant-numeric: tabular-nums; }
+.role-table svg { display: block; width: 100%; min-width: 7rem; height: 2rem; overflow: visible; }
+.role-table path { fill: none; stroke: var(--key-used); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#observablehq-main .role-finding { max-width: 62ch; margin: 0 0 1rem; font: 1.05rem/1.5 var(--wk-sans); }
+#observablehq-main .role-together { margin: 4rem 0 1rem; font: 600 clamp(1.6rem, 3vw, 2.1rem)/1.2 var(--wk-serif); }
+@media (max-width: 640px) {
+  .role-table small, .role-table :is(th, td):nth-child(3) { display: none; }
+  .key-controls { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .key-board path { transition: none; } }

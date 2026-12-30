@@ -94,7 +94,7 @@ pub(super) fn edition(
             let own = rows(stint.account).iter().map(|row| usize::from(row.month));
             own.filter(|month| stint.covers(*month))
                 .for_each(|month| edited[month] += 1);
-            gained[stint.from / 12] += 1;
+            gained[stint.from / 12] += u32::from(stint.logged);
             stint.to.into_iter().for_each(|to| lost[to / 12] += 1);
         }
         let table = json!({"held": held, "edited": edited, "gained": gained, "lost": lost});
@@ -133,7 +133,9 @@ pub(super) fn edition(
             continue;
         };
         let start = stints[0].from;
-        waits[start / 12].push(start.saturating_sub(first_edit));
+        if stints[0].logged {
+            waits[start / 12].push(start.saturating_sub(first_edit));
+        }
         for (year, experience) in experience.iter_mut().enumerate() {
             let month = (year * 12 + 11).min(months - 1);
             if stints.iter().any(|stint| stint.covers(month)) {
