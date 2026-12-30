@@ -14,7 +14,9 @@ import os
 from pathlib import Path
 import sys
 
-from wikidata_items import items_of, query
+# The site release this runs from is checked file by file, so nothing may be added to it.
+sys.dont_write_bytecode = True
+from wikidata_items import items_of, query  # noqa: E402
 
 TABLE = "matched-quote-pages.tsv"
 # Toolforge allows ten connections; the other jobs need some of them.
