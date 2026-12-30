@@ -1,8 +1,8 @@
 /* Roles page only. Brass for keys in use, paler as they rest. */
-#observablehq-main { --key-used: #a8741a; --key-edited: #d9b778; --key-silent: #8a8f98; }
-:root[data-theme="dark"] #observablehq-main { --key-used: #e0a83f; --key-edited: #7d6231; --key-silent: #7d838d; }
+#observablehq-main { --key-used: #a8741a; --key-edited: #d9b778; --key-silent: #8a8f98; --key-away: #d5d7da; }
+:root[data-theme="dark"] #observablehq-main { --key-used: #e0a83f; --key-edited: #7d6231; --key-silent: #7d838d; --key-away: #3c414a; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) #observablehq-main { --key-used: #e0a83f; --key-edited: #7d6231; --key-silent: #7d838d; }
+  :root:not([data-theme="light"]) #observablehq-main { --key-used: #e0a83f; --key-edited: #7d6231; --key-silent: #7d838d; --key-away: #3c414a; }
 }
 .keys { margin: 1.5rem 0 3rem; }
 #observablehq-main .key-line { max-width: 34ch; min-height: 3.6em; margin: 0 0 1.25rem; font: 600 clamp(1.4rem, 3vw, 2.1rem)/1.2 var(--wk-serif); }
@@ -21,15 +21,24 @@
 [data-state="edited"] .key-dot { background: var(--key-edited); }
 [data-state="silent"] .key-dot { background: transparent; border: 1.5px solid var(--key-silent); }
 #observablehq-main .role-table { width: 100%; max-width: none; font: .95rem/1.4 var(--wk-sans); }
-.role-table td { vertical-align: middle; }
+.role-table :is(td, th) { vertical-align: middle; }
+.role-table :is(td, th):not(:first-child, :last-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .role-table small { display: block; color: var(--wk-text-secondary); }
-.role-table td:is(:nth-child(2), :nth-child(3), :nth-child(4)) { text-align: right; font-variant-numeric: tabular-nums; }
-.role-table svg { display: block; width: 100%; min-width: 7rem; height: 2rem; overflow: visible; }
+.role-table [data-selected="true"] { background: color-mix(in srgb, var(--key-used) 10%, transparent); }
+#observablehq-main .role-table button { padding: 0; border: 0; background: none; color: var(--theme-foreground-focus); font: inherit; text-align: left; cursor: pointer; }
+.role-table button:hover { text-decoration: underline; }
+.role-table button:focus-visible { outline: 2px solid var(--key-used); outline-offset: 2px; }
+#observablehq-main .role-table :is(td, th):last-child { width: 45%; padding-left: 1.5rem; }
+.role-line { cursor: crosshair; }
+.role-table svg { display: block; width: 100%; height: 2.25rem; overflow: visible; }
 .role-table path { fill: none; stroke: var(--key-used); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.role-table line { stroke: var(--wk-text-tertiary); stroke-width: 1; vector-effect: non-scaling-stroke; }
+#observablehq-main .role-story { max-width: 46ch; margin: 0 0 1.25rem; font: 1.35rem/1.4 var(--wk-serif); }
 #observablehq-main .role-finding { max-width: 62ch; margin: 0 0 1rem; font: 1.05rem/1.5 var(--wk-sans); }
 #observablehq-main .role-together { margin: 4rem 0 1rem; font: 600 clamp(1.6rem, 3vw, 2.1rem)/1.2 var(--wk-serif); }
 @media (max-width: 640px) {
-  .role-table small, .role-table :is(th, td):nth-child(3) { display: none; }
+  .role-table small, .role-table :is(th, td):is(:nth-child(3), :nth-child(5), :nth-child(6)) { display: none; }
   .key-controls { flex-wrap: wrap; }
+  #observablehq-main .later-select select { max-width: 8.25rem; }
 }
 @media (prefers-reduced-motion: reduce) { .key-board path { transition: none; } }

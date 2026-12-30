@@ -1,5 +1,6 @@
 import {html, svg} from "npm:htl@1.0.0";
 import {fmtNum} from "./filters.js";
+import {monthPlayer} from "./month-player.js";
 
 const STATES = [["used", "Used the tools"], ["edited", "Edited, tools at rest"], ["silent", "Away"]];
 /** A key that hangs from its ring, in a box of 10 by 22. */
@@ -28,37 +29,14 @@ export function keyBoard(states, name, {width, invalidation}) {
   const picture = svg`<svg class="key-board" viewBox=${`0 0 ${width} ${height}`} width=${width} height=${height} role="img">${keys}</svg>`;
   const line = html`<p class="key-line" aria-live="polite"></p>`;
   const legend = html`<ul class="key-legend">${STATES.map(([state, label]) => html`<li data-state=${state}><span class="key-dot"></span><span>${label}</span> <strong></strong></li>`)}</ul>`;
-  const slider = html`<input type="range" min="0" max=${states.length - 1} value=${states.length - 1} step="1" aria-label="Month">`;
-  const month = html`<output></output>`;
-  const play = html`<button type="button" class="key-play">Play</button>`;
-
-  function show() {
-    const now = states[slider.value];
-    const [year, number] = now.period.split("-");
-    const when = new Date(Date.UTC(year, number - 1)).toLocaleString("en", {month: "long", year: "numeric", timeZone: "UTC"});
-    month.textContent = when;
-    slider.setAttribute("aria-valuetext", when);
+  function show(month) {
+    const now = states[month];
     line.textContent = `${fmtNum(now.people)} ${now.people === 1 ? "person" : "people"} held the keys to ${name}. ${now.used === 0 ? "Nobody" : percent(now.used, now.people)} used them that month.`;
     picture.setAttribute("aria-label", line.textContent);
     const turns = [now.used, now.used + now.edited, now.people];
     keys.forEach((key, i) => { key.dataset.state = STATES[turns.findIndex(end => i < end)]?.[0] ?? "none"; });
     for (const item of legend.children) item.querySelector("strong").textContent = fmtNum(now[item.dataset.state]);
   }
-  let timer;
-  const stop = () => { clearInterval(timer); timer = undefined; play.textContent = "Play"; };
-  play.addEventListener("click", () => {
-    if (timer) return stop();
-    if (Number(slider.value) === states.length - 1) slider.value = 0;
-    play.textContent = "Pause";
-    show();
-    timer = setInterval(() => {
-      slider.value = Number(slider.value) + 1;
-      show();
-      if (Number(slider.value) === states.length - 1) stop();
-    }, 60);
-  });
-  slider.addEventListener("input", () => { stop(); show(); });
-  invalidation?.then(stop);
-  show();
-  return html`<div class="keys">${line}${picture}<div class="key-controls">${play}${slider}${month}</div>${legend}</div>`;
+  const player = monthPlayer(states.map(({period}) => period), show, invalidation);
+  return html`<div class="keys">${line}${picture}${player}${legend}</div>`;
 }

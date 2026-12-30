@@ -23,7 +23,7 @@ export function roleYears({snapshot, editions}, wiki) {
 
 /** Who got a role and who no longer has it, per month or per year, with the date on which the period starts. */
 export function roleMoves({editions}, wiki, role, step) {
-  const [held, , ...moves] = editions[wiki].roles[role];
+  const [held, , ...moves] = editions[wiki].roles[role] ?? [[], [], [], []];
   const [gained, lost] = step === "year" ? moves.map(yearSums) : moves;
   const first = held.findIndex(people => people > 0);
   return gained.map((people, i) => ({start: new Date(Date.UTC(START_YEAR, step === "year" ? i * 12 : i)), gained: people, lost: lost[i]}))

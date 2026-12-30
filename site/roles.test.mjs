@@ -5,8 +5,11 @@ import path from "node:path";
 import {after, test} from "node:test";
 import {roleData} from "./data-build/role-data.js";
 import {packMonths, unpackMonths} from "./src/components/month-series.js";
-import {keyStates, openRoles, roleSeries} from "./src/components/role-history.js";
-import {compareEditions, duration, keptCurves, roleList} from "./src/components/role-summaries.js";
+import {editionChanges, editionsByYear} from "./src/components/role-editions.js";
+import {monthWords, openRoles, roleSeries} from "./src/components/role-history.js";
+import {keyStates, roleStates} from "./src/components/role-states.js";
+import {roleStory, rolesInPeriod, yearsBetween} from "./src/components/role-periods.js";
+import {duration, keptCurves, roleList} from "./src/components/role-summaries.js";
 import {arrivals, roleMoves, roleYears} from "./src/components/role-years.js";
 
 const MONTHS = 14;
@@ -54,8 +57,22 @@ test("the page gets every month of people, and years of the work", () => {
   const [first, second] = roleYears(data, "lvwiki");
   assert.deepEqual([first.year, first.complete, first.gained, first.share_of_edits, first.half_done_by], [2001, true, 2, .1, 1]);
   assert.deepEqual([second.complete, second.lost, second.months_before], [false, 1, 7]);
-  assert.deepEqual(compareEditions(data), [{wiki: "lvwiki", admins: 4, active_editors: 20, active_per_admin: 20 / (44 / 12), using_tools: 1 / (44 / 12), half_done_by: 1}]);
-  assert.deepEqual(compareEditions(data, 50), []);
+
+  const all = yearsBetween("2002", "2001", data.months);
+  assert.deepEqual([all.from, all.to, all.start, all.end, all.has(2002), all.has(2003)], [2001, 2002, 0, 14, true, false], "years in either order");
+  const later = yearsBetween(2002, 2002, data.months);
+  assert.deepEqual([later.start, later.end], [12, 14]);
+  assert.deepEqual(rolesInPeriod(data, "lvwiki", later)[0], {role: "sysop", people: [4, 4], most: 4, change: 0, gained: 1, lost: 1});
+  assert.deepEqual(rolesInPeriod(data, "lvwiki", all).map(({role, change}) => [role, change]), [["sysop", 4], ["zebra", 2]]);
+  assert.deepEqual(roleStates(data, "lvwiki", "sysop", series).slice(-3).map(({state, people, share}) => [state, people, share]), [["Used the tools", 1, .25], ["Edited", 2, .5], ["Did not edit", 1, .25]]);
+  assert.deepEqual(roleStates(data, "lvwiki", "zebra", roleSeries(data, "lvwiki", "zebra")).slice(-2).map(({state, people}) => [state, people]), [["Edited", 1], ["Did not edit", 1]]);
+  assert.deepEqual(roleMoves(data, "lvwiki", "checkuser", "year"), [], "a role this edition never had");
+
+  const editions = editionsByYear(data, "sysop", all);
+  assert.deepEqual(editions, [{wiki: "lvwiki", year: 2001, people: 3, active_editors: 20, active_per_person: 20 / 3}, {wiki: "lvwiki", year: 2002, people: 4, active_editors: 20, active_per_person: 5}]);
+  assert.deepEqual(editionChanges(editions), [{wiki: "lvwiki", since: 2001, people_then: 3, people_now: 4, active_editors: 20, editors_each_then: 20 / 3, editors_each_now: 5}]);
+  assert.deepEqual(editionChanges(editionsByYear(data, "sysop", all, 50)), [], "too small to compare");
+  assert.deepEqual(editionChanges(editionsByYear(data, "checkuser", all)), []);
   assert.deepEqual(keptCurves(data.project), [{started: 2001, after: 0, percent: 100, began: 40}, {started: 2001, after: 1, percent: null, began: 40}]);
 
   save("lvwiki", report("lvwiki", {sysop: {held, edited: held, gained: [4, 0], lost: [0, 0]}}));
@@ -81,4 +98,15 @@ test("months are packed without loss", () => {
 test("the sentence about arrivals fits one, none and many", () => {
   assert.equal(arrivals([{gained: 1, lost: 0}, {gained: 0, lost: 0}]), "In the last 2 full years, one person became an administrator and nobody stopped.");
   assert.equal(arrivals([{gained: 1200, lost: 2}]), "In the last full year, 1,200 people became administrators and 2 people stopped.");
+});
+
+test("the story of a role names its peak and who still edits", () => {
+  const month = (period, people, edited) => ({period, people, edited});
+  assert.equal(monthWords("2005-03"), "March 2005");
+  assert.equal(roleStory([month("2005-03", 10, 9), month("2011-05", 1500, 900), month("2026-11", 750, 600)]),
+    "750 in November 2026, 50% fewer than the 1,500 of May 2011. 80% of them edited that month; in May 2011 it was 60%.");
+  assert.equal(roleStory([month("2005-03", 1, 1), month("2005-04", 2, 1)]), "2 in April 2005, as many as ever in this period. 50% of them edited that month; in March 2005 it was 100%.");
+  assert.match(roleStory([month("2005-03", 2, 1), month("2005-04", 4, 2)]), / 50% of them edited that month, as in March 2005\.$/);
+  assert.equal(roleStory([month("2005-03", 2, 1)]), "2 in March 2005, as many as ever in this period. 50% of them edited that month.");
+  assert.equal(roleStory([month("2005-03", 4, 4), month("2005-04", 0, 0)]), "0 in April 2005, 100% fewer than the 4 of March 2005.");
 });
