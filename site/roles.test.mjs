@@ -7,7 +7,7 @@ import {roleData} from "./data-build/role-data.js";
 import {packMonths, unpackMonths} from "./src/components/month-series.js";
 import {keyStates, openRoles, roleSeries} from "./src/components/role-history.js";
 import {compareEditions, duration, keptCurves, roleList} from "./src/components/role-summaries.js";
-import {roleMoves, roleYears} from "./src/components/role-years.js";
+import {arrivals, roleMoves, roleYears} from "./src/components/role-years.js";
 
 const MONTHS = 14;
 const output = mkdtempSync(path.join(tmpdir(), "roles-"));
@@ -76,4 +76,9 @@ test("months are packed without loss", () => {
   }
   assert.deepEqual(packMonths([0, ...Array(30).fill(5), 0]), {at: [1, 31], to: [5, 0]});
   assert.deepEqual(packMonths([0, 3, 1, 4]), [1, 3, 1, 4]);
+});
+
+test("the sentence about arrivals fits one, none and many", () => {
+  assert.equal(arrivals([{gained: 1, lost: 0}, {gained: 0, lost: 0}]), "In the last 2 full years, one person became an administrator and nobody stopped.");
+  assert.equal(arrivals([{gained: 1200, lost: 2}]), "In the last full year, 1,200 people became administrators and 2 people stopped.");
 });

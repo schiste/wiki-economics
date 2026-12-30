@@ -26,7 +26,7 @@ import {loadProjectFile} from "./components/project-files.js"
 import {keyStates, monthName, openRoles, roleSeries} from "./components/role-history.js"
 import {roleName} from "./components/role-names.js"
 import {compareEditions, duration, keptCurves, roleList} from "./components/role-summaries.js"
-import {roleMoves, roleYears} from "./components/role-years.js"
+import {arrivals, roleMoves, roleYears} from "./components/role-years.js"
 import {roleTable} from "./components/role-table.js"
 
 const {published} = await loadEditions()
@@ -40,7 +40,8 @@ const wiki = Generators.input(wikiInput)
 
 ```js
 const project = projectOf(wiki)
-const data = openRoles(await loadProjectFile("roles", project))
+const reading = display(html`<p class="note" role="status">Reading the numbers of ${project.name}…</p>`)
+const data = openRoles(await loadProjectFile("roles", project).finally(() => reading.remove()))
 const known = Boolean(data?.editions[wiki])
 const name = fullEditionName(wiki)
 const states = known ? keyStates(data, wiki) : []
@@ -63,9 +64,9 @@ for (const part of document.querySelectorAll("[data-needs]")) part.hidden = part
 if (states.length) display(keyBoard(states, name, {width, invalidation}))
 ```
 
-<p class="note" data-needs="edition">Each key is an administrator. Tools here means deleting or restoring pages, blocking people and changing roles. Protecting pages and reading hidden data leave no trace in this source, so a resting key is not proof of idleness.</p>
+<p class="note" data-needs="edition" hidden>Each key is an administrator. Tools here means deleting or restoring pages, blocking people and changing roles. Protecting pages and reading hidden data leave no trace in this source, so a resting key is not proof of idleness.</p>
 
-<div class="chart-section" data-needs="edition">
+<div class="chart-section" data-needs="edition" hidden>
 
 ## Every role, from the most trusted down
 
@@ -75,7 +76,7 @@ if (known) display(roleTable(roleList(data, wiki), data.editions[wiki].active.at
 
 </div>
 
-<div class="chart-section" data-needs="edition">
+<div class="chart-section" data-needs="edition" hidden>
 
 ## Is there one administrator for ten active editors, or for a thousand?
 
@@ -118,13 +119,13 @@ if (rated.length) display(withExport(Plot.plot({
 
 </div>
 
-<div class="chart-section" data-needs="edition">
+<div class="chart-section" data-needs="edition" hidden>
 
 ## Are new administrators still arriving?
 
 ```js
 const recent = whole.slice(-5)
-if (recent.length) display(html`<p class="role-finding">In the last ${recent.length} full years, ${fmtNum(d3.sum(recent, d => d.gained))} became administrators and ${fmtNum(d3.sum(recent, d => d.lost))} stopped.</p>`)
+if (recent.length) display(html`<p class="role-finding">${arrivals(recent)}</p>`)
 const stepInput = Inputs.radio(new Map([["Per year", "year"], ["Per month", "month"]]), {label: "Show", value: "year"})
 const step = known ? view(stepInput) : "year"
 ```
@@ -149,7 +150,7 @@ if (moves.length) display(withExport(Plot.plot({
 
 </div>
 
-<div class="chart-section" data-needs="edition">
+<div class="chart-section" data-needs="edition" hidden>
 
 ## How few people do half of the work?
 
@@ -175,7 +176,7 @@ if (hands.length) display(withExport(Plot.plot({
 
 </div>
 
-<div class="chart-section" data-needs="edition">
+<div class="chart-section" data-needs="edition" hidden>
 
 ## How much of the editing do administrators do themselves?
 
@@ -201,7 +202,7 @@ const kept = data ? keptCurves(data.project) : []
 const once = (data?.project.people ?? []).flatMap((people, i) => people?.[0] ? [{year: 2001 + i / 12, period: monthName(i), people: people[0], several: people[1]}] : [])
 ```
 
-<div class="chart-section" data-needs="project">
+<div class="chart-section" data-needs="project" hidden>
 
 ## How long does it take to become an administrator?
 
@@ -225,14 +226,14 @@ if (waits.length) display(withExport(Plot.plot({
 
 </div>
 
-<div class="chart-section" data-needs="project">
+<div class="chart-section" data-needs="project" hidden>
 
 ## How long do they keep the role?
 
 ```js
 if (kept.length) display(withExport(Plot.plot({
   width, height: 340, marginLeft: countAxis.marginLeft,
-  color: {legend: true, type: "linear", range: ["#8a8f98", "#c98a1c"], label: "Year they were chosen", tickFormat: "d"},
+  color: {legend: true, type: "linear", range: ["#8a8f98", "#c98a1c"], label: "Year they were chosen", tickFormat: "d", marginLeft: 16},
   x: {label: "Years later", tickFormat: "d"}, y: {grid: true, domain: [0, 100], label: "Still administrator (%)"},
   marks: [
     Plot.lineY(kept, {x: "after", y: "percent", z: "started", stroke: "started", strokeWidth: 1.75}),
@@ -247,7 +248,7 @@ else display(html`<p class="note">The groups are too small to follow.</p>`)
 
 </div>
 
-<div class="chart-section" data-needs="project">
+<div class="chart-section" data-needs="project" hidden>
 
 ## How many people is that, counted once?
 
@@ -270,7 +271,7 @@ if (once.length) display(withExport(Plot.plot({
 
 </div>
 
-<div class="chart-section" data-needs="project">
+<div class="chart-section" data-needs="project" hidden>
 
 ## Which editions rest on the fewest shoulders?
 
