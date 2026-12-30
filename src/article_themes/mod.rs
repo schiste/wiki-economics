@@ -23,6 +23,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use tracing::{info, warn};
 
+pub(crate) use topics::month_index;
+
 pub(crate) const REPORT_FILE: &str = "article_themes.json";
 const STAGE: &str = "article_themes";
 

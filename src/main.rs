@@ -33,6 +33,7 @@ mod orchestration;
 #[cfg(test)]
 mod parity_tests;
 mod patrol;
+mod people;
 mod publication;
 mod read_ahead;
 mod registrations;
@@ -112,6 +113,13 @@ enum Commands {
         /// Write generated JSON outside the receipt-covered metric input tree
         #[arg(long)]
         destination_dir: Option<PathBuf>,
+    },
+
+    /// Follow accounts across years, activity levels and editions
+    #[command(hide = true)]
+    People {
+        #[command(subcommand)]
+        step: people::PeopleStep,
     },
 
     /// Exit successfully only when Rust-generated dashboard defaults are reusable
@@ -1345,6 +1353,7 @@ fn run_with_ops(cli: Cli, ops: &impl ApplicationOps) -> Result<()> {
         } => {
             fingerprint::record_dashboard_defaults(&output_dir, &workspace_dir, &defaults_dir)?;
         }
+        Commands::People { step } => people::run(&step, &data_dir, &output_dir)?,
         Commands::SiteFixture => dashboard::write_site_fixture(&output_dir)?,
         Commands::MetricCatalog {
             workspace_dir,
