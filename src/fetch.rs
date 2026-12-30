@@ -3636,8 +3636,8 @@ mod tests {
     #[test]
     fn reqwest_transport_successfully_reads_head_and_get_responses() -> Result<()> {
         let responses = vec![
-            "HTTP/1.1 200 OK\r\nContent-Length: 13\r\nAccept-Ranges: bytes\r\n\r\n".to_string(),
-            "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\n\r\nbytes".to_string(),
+            "HTTP/1.1 200 OK\r\nContent-Length: 13\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n".to_string(),
+            "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nConnection: close\r\n\r\nbytes".to_string(),
         ];
         let (url, requests, server) = spawn_test_server(responses)?;
         let transport = build_transport()?;

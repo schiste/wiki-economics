@@ -14,6 +14,14 @@ mod movement;
 mod once;
 mod privacy;
 mod report;
+mod role_careers;
+mod role_dates;
+mod role_log;
+mod role_series;
+mod role_stints;
+#[cfg(test)]
+mod role_tests;
+mod roles;
 mod tables;
 mod tally;
 #[cfg(test)]
@@ -37,6 +45,11 @@ pub(crate) enum PeopleStep {
         #[command(flatten)]
         run: Run,
     },
+    /// Make the published tables about admins and other roles
+    Roles {
+        #[command(flatten)]
+        run: Run,
+    },
 }
 
 #[derive(Clone, Debug, clap::Args)]
@@ -49,6 +62,9 @@ pub(crate) struct Run {
     /// Mounted copy of https://dumps.wikimedia.org/other/
     #[arg(long, default_value = "/public/dumps/public/other")]
     dumps_dir: PathBuf,
+    /// Mounted copy of https://dumps.wikimedia.org/
+    #[arg(long, default_value = "/public/dumps/public")]
+    logs_dir: PathBuf,
 }
 
 impl Run {
@@ -64,6 +80,9 @@ pub(crate) fn run(step: &PeopleStep, data_dir: &Path, output_dir: &Path) -> Resu
         PeopleStep::Count { wikis, run } => count::editions(wikis, run, &private(data_dir, run)),
         PeopleStep::Tables { run } => {
             tables::write(run, &private(data_dir, run), &output_dir.join("_people"))
+        }
+        PeopleStep::Roles { run } => {
+            roles::write(run, &private(data_dir, run), &output_dir.join("_roles"))
         }
     }
 }

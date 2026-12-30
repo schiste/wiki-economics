@@ -1,10 +1,12 @@
 //! Turns the history of each edition into its private file.
 
-use super::{Run, dump, file};
+use super::role_log::RoleLog;
+use super::{Run, dump, file, role_dates, roles};
 use crate::in_parallel::map_in_order;
 use crate::snapshot_plan::WikiId;
 use anyhow::{Result, ensure};
-use std::fs;
+use std::fs::{self, DirBuilder};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::info;
@@ -14,7 +16,10 @@ use tracing::info;
 /// An edition that already has its file is skipped, so a stopped run can go on.
 pub(super) fn editions(wikis: &[String], run: &Run, private: &Path) -> Result<()> {
     let months = run.months()?;
-    fs::create_dir_all(private)?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(private)?;
     let alone = wikis.len() == 1;
     let (outer, inner) = if alone {
         (1, run.workers)
@@ -24,20 +29,26 @@ pub(super) fn editions(wikis: &[String], run: &Run, private: &Path) -> Result<()
     let count = |wiki: &String| {
         WikiId::new(wiki)?;
         let target = private.join(format!("{wiki}.bin"));
-        if target.try_exists()? {
+        let log = roles::log_file(private, wiki);
+        if target.try_exists()? && log.try_exists()? {
             return Ok(());
         }
         let started = Instant::now();
         let parts = dump_files(wiki, run)?;
-        let counted = map_in_order(&parts, inner, |path| dump::count(path, months));
-        let (mut rows, mut unlinked) = (Vec::new(), 0);
+        let listed = role_dates::listed(&roles::dump_folder(wiki, run)?)?;
+        let listed = listed.into_keys().collect();
+        let counted = map_in_order(&parts, inner, |path| dump::count(path, months, &listed));
+        let (mut rows, mut unlinked, mut changes) = (Vec::new(), 0, Vec::new());
         for part in counted {
-            let (more, edits) = part?;
-            rows.extend(more);
-            unlinked += edits;
+            let part = part?;
+            rows.extend(part.rows);
+            unlinked += part.unlinked;
+            changes.push(part.roles);
         }
         let (people_months, seconds) = (rows.len(), started.elapsed().as_secs());
         file::write(&target, rows, unlinked)?;
+        let changes = RoleLog::together(changes);
+        file::replace(&log, |file| Ok(serde_json::to_writer(file, &changes)?))?;
         info!(wiki, people_months, unlinked, seconds, "counted accounts");
         Ok(())
     };
