@@ -7,7 +7,7 @@ const KEY = "M5 0a4.5 4.5 0 0 0-1.2 8.8V21l1.2 1 1.2-1v-2.2h2.3v-2H6.2v-1.6h1.6v
 const HEIGHT = 340;
 
 /** The largest size at which all keys fit on the board. */
-export function boardLayout(keys, width, height = HEIGHT) {
+function boardLayout(keys, width, height = HEIGHT) {
   for (let size = 56; size > 3; size -= 1) {
     const columns = Math.floor(width / (size * .72));
     if (columns > 0 && Math.ceil(keys / columns) * size * 1.18 <= height) return {size, columns};

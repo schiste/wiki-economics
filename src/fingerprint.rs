@@ -905,7 +905,10 @@ fn role_inputs(output_dir: &Path) -> Result<Vec<TrackedPath>> {
             let path = entry?.path();
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             if name.ends_with(".json") {
-                inputs.push(TrackedPath::new(format!("data/_roles/{name}"), path.clone()));
+                inputs.push(TrackedPath::new(
+                    format!("data/_roles/{name}"),
+                    path.clone(),
+                ));
             }
         }
     }
