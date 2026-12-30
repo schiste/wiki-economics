@@ -101,7 +101,7 @@ if (starts.length) display(withExport(Plot.plot({
 }), starts, "active_people_by_start_year"))
 ```
 
-<p class="note">The colour is the year of the first edit in this edition. Someone active in every month of a year counts twelve times. The palest part stands for groups of fewer than 25 people.</p>
+<p class="note">The colour is the year of the first edit in this edition. Someone active in every month of a year counts twelve times. The faintest part stands for groups of fewer than 25 people.</p>
 
 </div>
 
@@ -185,13 +185,13 @@ if (traded.length) display(withExport(Plot.plot({
   marks: [
     Plot.barX(flows.filter(d => traded.slice(0, 15).some(row => row.wiki === d.wiki)), {y: "wiki", x: "people", fill: "way", insetTop: 2, insetBottom: 2}),
     Plot.ruleX([0]),
-    Plot.tip(traded.slice(0, 15), Plot.pointerY({y: "wiki", x: "arrived", title: d => `${editionName(d.wiki)}\nArrived: ${fmtNum(d.arrived)}\nLeft: ${fmtNum(d.left)}`})),
+    Plot.tip(traded.slice(0, 15), Plot.pointerY({y: "wiki", x: "arrived", title: d => `${editionName(d.wiki)}\nArrived: ${fmtNum(d.arrived)}\nLeft: ${fmtNum(d.left)}\nYears counted: ${d.years}`})),
   ],
 }), traded, "languages_exchanged"))
-else display(html`<p class="note">In no year did 25 people move between this language and any other one.</p>`)
+else display(html`<p class="note">In no year did at least 25 people move each way between this language and another one.</p>`)
 ```
 
-<p class="note">The main language is the one with the most edits in a year. Only people with five or more edits in the year are followed. Between two languages, only years with at least 25 moves count, so small exchanges are missing.</p>
+<p class="note">The main language is the one with the most edits in a year. Only people with five or more edits in the year are followed. Between two languages, only years with at least 25 people each way count, so small exchanges are missing.</p>
 
 </div>
 
