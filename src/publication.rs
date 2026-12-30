@@ -1,6 +1,6 @@
 mod drift;
 use anyhow::{Context, Result, ensure};
-use drift::stable_version_value_drift_messages;
+use drift::{record_candidate_fingerprint_drift, stable_version_value_drift_messages};
 use polars::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -3902,7 +3902,7 @@ pub(crate) fn fingerprint_check(
         .collect::<BTreeMap<_, _>>();
     let same_snapshot = !gate_snapshots.is_empty() && snapshots == gate_snapshots;
     let mut drift = if same_snapshot {
-        stable_version_value_drift_messages(&current, Some(&gate.wiki_proofs))
+        stable_version_value_drift_messages(output_dir, &current, Some(&gate.wiki_proofs))
     } else {
         Vec::new()
     };
@@ -5009,52 +5009,6 @@ pub(crate) fn write_publication_recovery_report(
     atomic_json(path, report)
 }
 
-fn record_candidate_fingerprint_drift(
-    wiki: &str,
-    reference: &ReadyCandidateReference,
-    previous: &WikiPublicationProof,
-    artifacts: &[PreparedArtifact],
-    candidate_proofs: Result<BTreeMap<String, FamilyPublicationProof>>,
-    blockers: &mut Vec<String>,
-) {
-    let verified = candidate_proofs.and_then(|proofs| {
-        let mut metrics = BTreeMap::new();
-        for artifact in artifacts {
-            ensure!(
-                metrics
-                    .insert(prepared_metric_name(artifact)?, artifact.clone())
-                    .is_none(),
-                "duplicate candidate metric"
-            );
-        }
-        Ok((proofs, metrics))
-    });
-    match verified {
-        Ok((candidate_proofs, metrics)) => {
-            let drift = stable_version_value_drift_messages(
-                &BTreeMap::from([(
-                    wiki.to_string(),
-                    WikiPublicationProof {
-                        snapshot: reference.snapshot.clone(),
-                        candidate_run_id: reference.run_id.clone(),
-                        candidate_relative: reference.candidate_relative.clone(),
-                        ready_receipt_sha256: reference.ready_receipt_sha256.clone(),
-                        retention_source_ready_sha256: None,
-                        families: candidate_proofs,
-                        artifacts: metrics,
-                        quality_signals: None,
-                    },
-                )]),
-                Some(&BTreeMap::from([(wiki.to_string(), previous.clone())])),
-            );
-            blockers.extend(drift);
-        }
-        Err(error) => blockers.push(format!(
-            "{wiki} candidate value fingerprints could not be authenticated: {error:#}"
-        )),
-    }
-}
-
 /// Whether a wiki that is not publishable yet blocks the whole publication or
 /// is deferred to the next one.
 ///
@@ -5253,6 +5207,7 @@ pub(crate) fn publication_preflight_with_mode(
         // dataset that no single wiki's fix repairs.
         if let Some(previous) = previous.filter(|proof| proof.snapshot == reference.snapshot) {
             record_candidate_fingerprint_drift(
+                output_dir,
                 wiki,
                 reference,
                 previous,
@@ -7446,6 +7401,7 @@ pub fn validate(
         "publication proof set does not cover every published wiki"
     );
     let stable_version_drifts = stable_version_value_drift_messages(
+        output_dir,
         &wiki_proofs,
         previous_gate.as_ref().map(|receipt| &receipt.wiki_proofs),
     );
@@ -10139,13 +10095,17 @@ mod tests {
             .expect("lifecycle proof")
             .receipt_identity = "value-after".to_string();
 
-        let messages = stable_version_value_drift_messages(&current, Some(&previous));
+        let messages =
+            stable_version_value_drift_messages(Path::new(""), &current, Some(&previous));
         assert_eq!(messages.len(), 1);
         assert!(messages[0].contains("dewiki/lifecycle"));
         assert!(messages[0].contains("bump the algorithm version"));
 
         current.get_mut("dewiki").expect("dewiki proof").snapshot = "2026-09".to_string();
-        assert!(stable_version_value_drift_messages(&current, Some(&previous)).is_empty());
+        assert!(
+            stable_version_value_drift_messages(Path::new(""), &current, Some(&previous))
+                .is_empty()
+        );
 
         current.get_mut("dewiki").expect("dewiki proof").snapshot = "2026-08".to_string();
         current
@@ -10155,8 +10115,11 @@ mod tests {
             .get_mut("lifecycle")
             .expect("lifecycle proof")
             .algorithm_version = "lifecycle-v5".to_string();
-        assert!(stable_version_value_drift_messages(&current, Some(&previous)).is_empty());
-        assert!(stable_version_value_drift_messages(&current, None).is_empty());
+        assert!(
+            stable_version_value_drift_messages(Path::new(""), &current, Some(&previous))
+                .is_empty()
+        );
+        assert!(stable_version_value_drift_messages(Path::new(""), &current, None).is_empty());
 
         let mut with_unseen_proofs = current.clone();
         with_unseen_proofs.insert("frwiki".to_string(), current["dewiki"].clone());
@@ -10172,7 +10135,12 @@ mod tests {
                 },
             );
         assert!(
-            stable_version_value_drift_messages(&with_unseen_proofs, Some(&previous)).is_empty()
+            stable_version_value_drift_messages(
+                Path::new(""),
+                &with_unseen_proofs,
+                Some(&previous)
+            )
+            .is_empty()
         );
     }
 
@@ -10199,6 +10167,7 @@ mod tests {
         };
         let mut blockers = Vec::new();
         record_candidate_fingerprint_drift(
+            Path::new(""),
             "nlwiki",
             &reference,
             &previous,
@@ -12070,7 +12039,10 @@ mod tests {
         assert!(!old.matches_retained_family(&old.ready_receipt_sha256, "patrol", "changed"));
         assert!(!old.matches_retained_family("another-ready", "patrol", &digest));
         let current = BTreeMap::from([("nlwiki".to_string(), proof.clone())]);
-        assert!(stable_version_value_drift_messages(&current, Some(&gate.wiki_proofs)).is_empty());
+        assert!(
+            stable_version_value_drift_messages(Path::new(""), &current, Some(&gate.wiki_proofs))
+                .is_empty()
+        );
         let authorized_ready_sha256 =
             crate::retention::validate_purged_snapshot(fixture.data.path(), "nlwiki", "2026-03")?
                 .authorized_ready_sha256;
