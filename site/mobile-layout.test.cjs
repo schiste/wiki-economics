@@ -91,4 +91,6 @@ test("the sidebar has a small theme picker and collapse button, and no admin lin
   assert.match(head, /collapse=document\.createElement\("button"\)/);
   assert.match(head, /collapse\.setAttribute\("aria-label","Collapse menu"\)/);
   assert.doesNotMatch(head, /href="\/admin"/);
+  // Focus left inside the menu would keep it open.
+  assert.match(head, /if\(event\.detail===0\)sidebarToggle\.focus\(\);\s*else collapse\.blur\(\);/);
 });
