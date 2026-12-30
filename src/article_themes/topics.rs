@@ -33,7 +33,7 @@ pub(super) fn directions() -> Vec<String> {
 }
 
 /// Months since January 2001, the month Wikipedia started.
-pub(super) fn month_index(month: &str) -> Option<usize> {
+pub(crate) fn month_index(month: &str) -> Option<usize> {
     let (year, month) = month.get(..7)?.split_once('-')?;
     let year = year.parse::<usize>().ok()?.checked_sub(2001)?;
     Some(year * 12 + month.parse::<usize>().ok()?.checked_sub(1)?)
