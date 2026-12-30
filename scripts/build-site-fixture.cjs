@@ -24,6 +24,7 @@ const REQUIRED_PAGES = [
   "cohorts.html",
   "legal.html",
   "patrol.html",
+  "people.html",
   "roles.html",
 ];
 const REQUIRED_ROOT_FILES = ["robots.txt"];

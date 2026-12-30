@@ -70,6 +70,19 @@ three, or twelve months. Counts and per-editor ratios derived from this family
 therefore use exact period populations rather than sums of monthly distinct
 counts.
 
+## People
+
+`wiki-econ people count` keeps, for every account and month, the number of edits to articles and to all pages. `wiki-econ people tables` turns them into `_people/<wiki>.json` and `_people/all.json`.
+
+- **People** are registered accounts, joined over editions by their shared login. Bots, temporary accounts, visitors, and edits on deleted pages are left out.
+- **Levels** are 1 to 4, 5 to 24, 25 to 99, and 100 or more edits in a month. They are shown in full.
+- **Start years** use the first edit, in this edition (`here`) or in any (`anywhere`). A year adds up its months, so someone active in all of them counts twelve times.
+- **Changes** compare a month with the one 1, 3 or 12 months later. "Stopped" means no edit in between and none in the later month, "paused" means edits in between only. Both may still come back.
+- **Movement** compares the edition in which someone made most edits in a year with that of the next year, for people with at least 5 or 60 edits a year.
+- **Small numbers.** Where people are followed, groups below 25 are `null`. If one of them could be worked out from a total, another one is withheld too. A pair of editions is given only if it tells no more than the movement table. The page gets people with five or more edits a year only, because the difference to those with 60 could be small.
+
+The page reads one file per edition, `people-data/<wiki>.json`, which `publish-people-data.mjs` writes during the site build.
+
 ## Roles
 
 `wiki-econ people count` keeps the role changes and the admin work of an edition while it reads the history for the tables about people. `wiki-econ people roles` turns them into `_roles/<wiki>.json` and `_roles/all.json`.

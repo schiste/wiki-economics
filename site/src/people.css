@@ -1,0 +1,20 @@
+/* Coming and going only. One blue for activity, darker as people do more; greys for those who are gone. */
+#observablehq-main {
+  --gone: #a3a7ad; --paused: #cfd2d6; --hidden: #ececea;
+  --step-1: #c3d9ec; --step-2: #86b1d6; --step-3: #447fb3; --step-4: #1b4f7d; --step-5: #0f3557; --step-6: #082036;
+  --to-english: #c27a1a; --to-other: #3d9b82;
+}
+:root[data-theme="dark"] #observablehq-main {
+  --gone: #6d737c; --paused: #474c54; --hidden: #262b33;
+  --step-1: #24425e; --step-2: #35658f; --step-3: #5490c4; --step-4: #8dbbe2; --step-5: #bad7ef; --step-6: #e2eff9;
+  --to-english: #e0a045; --to-other: #55b89d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #observablehq-main {
+    --gone: #6d737c; --paused: #474c54; --hidden: #262b33;
+    --step-1: #24425e; --step-2: #35658f; --step-3: #5490c4; --step-4: #8dbbe2; --step-5: #bad7ef; --step-6: #e2eff9;
+    --to-english: #e0a045; --to-other: #55b89d;
+  }
+}
+#observablehq-main .finding { max-width: 62ch; margin: 0 0 1rem; font: 1.05rem/1.5 var(--wk-sans); }
+#observablehq-main .together { margin: 4rem 0 1rem; font: 600 clamp(1.6rem, 3vw, 2.1rem)/1.2 var(--wk-serif); }
