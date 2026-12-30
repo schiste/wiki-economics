@@ -1,6 +1,8 @@
 //! Turns the history of each edition into its private file.
 
-use super::{Run, dump, file};
+use super::role_log::RoleLog;
+use super::{Run, dump, file, role_dates, roles};
+use crate::atomic_json;
 use crate::in_parallel::map_in_order;
 use crate::snapshot_plan::WikiId;
 use anyhow::{Result, ensure};
@@ -24,20 +26,25 @@ pub(super) fn editions(wikis: &[String], run: &Run, private: &Path) -> Result<()
     let count = |wiki: &String| {
         WikiId::new(wiki)?;
         let target = private.join(format!("{wiki}.bin"));
-        if target.try_exists()? {
+        let log = roles::log_file(private, wiki);
+        if target.try_exists()? && log.try_exists()? {
             return Ok(());
         }
         let started = Instant::now();
         let parts = dump_files(wiki, run)?;
-        let counted = map_in_order(&parts, inner, |path| dump::count(path, months));
-        let (mut rows, mut unlinked) = (Vec::new(), 0);
+        let listed = role_dates::listed(&roles::dump_folder(wiki, run)?)?;
+        let listed = listed.into_keys().collect();
+        let counted = map_in_order(&parts, inner, |path| dump::count(path, months, &listed));
+        let (mut rows, mut unlinked, mut changes) = (Vec::new(), 0, Vec::new());
         for part in counted {
-            let (more, edits) = part?;
-            rows.extend(more);
-            unlinked += edits;
+            let part = part?;
+            rows.extend(part.rows);
+            unlinked += part.unlinked;
+            changes.push(part.roles);
         }
         let (people_months, seconds) = (rows.len(), started.elapsed().as_secs());
         file::write(&target, rows, unlinked)?;
+        atomic_json::write(&log, &RoleLog::together(changes))?;
         info!(wiki, people_months, unlinked, seconds, "counted accounts");
         Ok(())
     };

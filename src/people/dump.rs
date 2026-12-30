@@ -1,16 +1,22 @@
 //! Reads who edited, and when, straight from a history dump.
 
 use super::file::Row;
+use super::role_log::RoleLog;
 use crate::article_themes::month_index;
 use crate::bz2_blocks::Bz2Reader;
 use crate::read_ahead::ReadAhead;
 use anyhow::{Context, Result};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::BufRead;
 use std::path::Path;
 
-/// The rows of one dump file, and the edits of accounts without a shared number.
-pub(super) type Counted = (Vec<Row>, u64);
+/// What one dump file tells.
+pub(super) struct Counted {
+    pub(super) rows: Vec<Row>,
+    /// Edits of accounts without a shared number.
+    pub(super) unlinked: u64,
+    pub(super) roles: RoleLog,
+}
 
 struct Edit {
     /// The account number shared by all editions, if it is known.
@@ -51,13 +57,17 @@ fn edit(line: &[u8]) -> Option<Edit> {
 }
 
 /// Add up the edits of a dump file. Edits after the last month are left out.
-pub(super) fn count(path: &Path, months: usize) -> Result<Counted> {
+///
+/// `listed` has the accounts that have a role now.
+pub(super) fn count(path: &Path, months: usize, listed: &HashSet<u32>) -> Result<Counted> {
     let mut lines = Bz2Reader::new(ReadAhead::open(path)?);
     let mut line = Vec::new();
     let mut unlinked = 0;
+    let mut roles = RoleLog::default();
     let mut people: HashMap<(u32, usize), (u32, u32)> = HashMap::new();
     let failed = || format!("{} could not be read", path.display());
     while lines.read_until(b'\n', &mut line).with_context(failed)? > 0 {
+        roles.add(&line, listed);
         let edit = edit(&line).filter(|edit| edit.month < months);
         line.clear();
         let Some(edit) = edit else { continue };
@@ -75,5 +85,9 @@ pub(super) fn count(path: &Path, months: usize) -> Result<Counted> {
         edits,
         articles,
     };
-    Ok((people.into_iter().map(row).collect(), unlinked))
+    Ok(Counted {
+        rows: people.into_iter().map(row).collect(),
+        unlinked,
+        roles: RoleLog::together([roles]),
+    })
 }

@@ -5,6 +5,7 @@ use crate::schema;
 use crate::test_support::{TestDir, init_test_tracing};
 use bzip2::{Compression, write::BzEncoder};
 use clap::Parser;
+use flate2::write::GzEncoder;
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::Write;
@@ -12,7 +13,7 @@ use std::io::Write;
 const VERSION: &str = "2004-02";
 
 /// A line of the history dump, with the columns that matter filled in.
-fn line(person: &str, month: &str, article: bool, changes: &[(&str, &str)]) -> String {
+pub(super) fn line(person: &str, month: &str, article: bool, changes: &[(&str, &str)]) -> String {
     let time = format!("{month}-15 12:00:00.0");
     let mut row = vec![""; schema::COLUMNS.len()];
     let usual = [
@@ -34,6 +35,21 @@ fn line(person: &str, month: &str, article: bool, changes: &[(&str, &str)]) -> S
     row.join("\t") + "\n"
 }
 
+/// The list of people with a role now.
+pub(super) fn write_table(root: &Path, wiki: &str, date: &str, rows: &str) -> Result<()> {
+    write_log(root, wiki, date, "user_groups.sql", rows)
+}
+
+pub(super) fn write_log(root: &Path, wiki: &str, date: &str, name: &str, text: &str) -> Result<()> {
+    let folder = root.join("logs").join(wiki).join(date);
+    fs::create_dir_all(&folder)?;
+    let file = File::create(folder.join(format!("{wiki}-{date}-{name}.gz")))?;
+    let mut encoder = GzEncoder::new(file, flate2::Compression::fast());
+    encoder.write_all(text.as_bytes())?;
+    encoder.finish()?;
+    Ok(())
+}
+
 /// Edits as (person, month, edits), all of them in articles.
 fn history(edits: &[(u32, &str, usize)]) -> String {
     let lines = edits.iter();
@@ -43,12 +59,21 @@ fn history(edits: &[(u32, &str, usize)]) -> String {
 }
 
 fn write_dump(root: &Path, wiki: &str, part: &str, text: &str) -> Result<()> {
-    let folder = root
-        .join("dumps/mediawiki_history")
-        .join(VERSION)
-        .join(wiki);
+    pack_dump(root, VERSION, wiki, part, text)?;
+    write_table(root, wiki, "20040301", "")
+}
+
+pub(super) fn pack_dump(
+    root: &Path,
+    version: &str,
+    wiki: &str,
+    part: &str,
+    text: &str,
+) -> Result<()> {
+    let folder = root.join("dumps/mediawiki_history");
+    let folder = folder.join(version).join(wiki);
     fs::create_dir_all(&folder)?;
-    let file = File::create(folder.join(format!("{VERSION}.{wiki}.{part}.tsv.bz2")))?;
+    let file = File::create(folder.join(format!("{version}.{wiki}.{part}.tsv.bz2")))?;
     let mut encoder = BzEncoder::new(file, Compression::fast());
     encoder.write_all(text.as_bytes())?;
     encoder.finish()?;
@@ -60,6 +85,7 @@ fn options(root: &Path) -> Run {
         version: VERSION.to_string(),
         workers: 2,
         dumps_dir: root.join("dumps"),
+        logs_dir: root.join("logs"),
     }
 }
 
@@ -158,6 +184,7 @@ fn the_command_line_reaches_this_module() -> Result<()> {
 fn a_run_needs_a_month_a_history_and_a_known_project() -> Result<()> {
     let root = TestDir::new()?;
     fs::create_dir_all(root.path().join("dumps/mediawiki_history/2004-02/lvwiki"))?;
+    write_table(root.path(), "lvwiki", "20040301", "")?;
     let failure = |wikis: &[&str]| step(root.path(), wikis).map_err(|error| error.to_string());
     assert_eq!(
         failure(&["lvwiki"]),
