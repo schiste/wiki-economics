@@ -58,6 +58,8 @@ jobs:
               - 'config/site-dependency-closure.json'
               - 'config/wiki-lifecycle.json'
               - 'config/wikimedia-projects.json'
+              - 'config/wikisource-sections.json'
+              - 'config/wiktionary-languages.json'
               - 'tests/fixtures/adversarial-metric-parity.json'
             site:
               - 'config/generated/metric-catalog.json'
